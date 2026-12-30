@@ -123,6 +123,27 @@ class StoreError(Exception):
     """The database cannot be used."""
 
 
+def _copy_at_rest(path: Path) -> bytes:
+    """The database if nobody has it open, else nothing.
+
+    SQLite needs the file "-wal" to read it, and cannot create one without write access.
+    The copy only counts if nobody began to write while it was made.
+    """
+    log = path.with_name(path.name + "-wal")
+    try:
+        before = path.stat()
+        if log.exists():
+            return b""
+        data = path.read_bytes()
+        after = path.stat()
+    except OSError:
+        return b""
+    if log.exists() or (before.st_mtime_ns, before.st_size) != (after.st_mtime_ns, after.st_size):
+        return b""
+    # Bytes 18 and 19 say that there is a WAL file, which a database in memory cannot have.
+    return data[:18] + b"\1\1" + data[20:] if len(data) >= 100 else b""
+
+
 class Store:
     """One connection. Every thread needs its own."""
 
@@ -142,6 +163,26 @@ class Store:
                 self._db.execute(f"PRAGMA user_version = {VERSION}")
         except sqlite3.Error as error:
             raise StoreError(f"{path}: {error}") from error
+
+    @classmethod
+    def reading(cls, path: Path) -> Store:
+        """A connection that cannot change anything, also on a disk without write access."""
+        store = cls.__new__(cls)
+        try:
+            if copy := _copy_at_rest(path):
+                store._db = sqlite3.connect(":memory:", isolation_level=None)
+                store._db.deserialize(copy)
+            else:
+                store._db = sqlite3.connect(f"{path.absolute().as_uri()}?mode=ro", uri=True, isolation_level=None,
+                                            timeout=5)
+            store._db.row_factory = sqlite3.Row
+            version = store._db.execute("PRAGMA user_version").fetchone()[0]
+        except sqlite3.Error as error:
+            raise StoreError(f"the database is not readable, the service may not have run yet: {error}") from error
+        if version != VERSION:
+            store.close()
+            raise StoreError(f"the database has schema {version}, this version needs {VERSION}")
+        return store
 
     def close(self) -> None:
         self._db.close()
@@ -206,6 +247,23 @@ class Store:
     def jobs(self, limit: int = 50) -> list[Job]:
         rows = self._db.execute("SELECT * FROM jobs WHERE state != 'before' ORDER BY id DESC LIMIT ?", (limit,))
         return [_job(row) for row in rows]
+
+    def queue(self) -> list[Job]:
+        """What runs or waits, in the order in which it will probably start."""
+        rows = self._db.execute(
+            "SELECT * FROM jobs WHERE state IN ('running', 'waiting', 'batch') "
+            "ORDER BY state != 'running', ready_at, id LIMIT 200")
+        return [_job(row) for row in rows]
+
+    def finished(self, limit: int, before: int | None = None) -> list[sqlite3.Row]:
+        """Jobs that ended, the newest first, only with an ID below ``before``."""
+        return self._db.execute(
+            "SELECT jobs.id, repository, number, title, state, reason, lines, COALESCE(at, created) AS at, "
+            "(SELECT TOTAL(dollars) FROM spending WHERE job = jobs.id) AS dollars, "
+            "json_extract(data, '$.verdict') AS verdict, json_array_length(data, '$.findings') AS findings "
+            "FROM jobs LEFT JOIN reviews ON reviews.job = jobs.id "
+            "WHERE state NOT IN ('before', 'running', 'waiting', 'batch') AND jobs.id < ? "
+            "ORDER BY jobs.id DESC LIMIT ?", (before or 2**62, limit)).fetchall()
 
     def next_job(self, now: float) -> Job | None:
         """Takes the oldest job that is ready and marks it as running."""
@@ -294,6 +352,12 @@ class Store:
 
     def spent(self) -> list[tuple[float, float]]:
         return [(row["at"], row["dollars"]) for row in self._db.execute("SELECT at, dollars FROM spending ORDER BY at")]
+
+    def spending(self, since: float) -> list[sqlite3.Row]:
+        """Every call with its repository. ``read`` counts all input tokens."""
+        return self._db.execute(
+            "SELECT at, repository, spending.model, input + cache_write + cache_read AS read, output, dollars "
+            "FROM spending JOIN jobs ON jobs.id = job WHERE at >= ? ORDER BY at", (since,)).fetchall()
 
     def keep_review(self, job: Job, model: str, lines: int, dollars: float, data: dict[str, Any], text: str,
                     now: float, publish: bool = False) -> None:
