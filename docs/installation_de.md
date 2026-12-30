@@ -102,6 +102,7 @@ effort: medium
 requirements:
   need_parent: [SYS-*]      # StrictDoc: Anforderungen mit diesen UIDs brauchen einen Parent
 batch: [outside]            # wessen automatische Reviews über die Batch API laufen
+rules: []                   # zusätzliche Regeln: kicad, vhdl, embedded, freertos, arduino, automotive
 after_push: true            # nach jedem Push den neuen Teil prüfen
 # model: ...                # nur Modelle, die die Installation erlaubt
 # enabled: false            # keine Reviews in diesem Repository
@@ -275,6 +276,8 @@ voraussichtlichen Kosten, und nichts startet, bevor du sie bestätigst.
   Limits.
 - Beendest du es, werden die fertigen Teile zum Ergebnis.
 - Daten, erzeugte Dateien, Zeichnungen und Dateien über 400 kB bleiben außen vor.
+- Mit den zusätzlichen Regeln für `kicad` zählen Schaltpläne und Platinen mit der Größe ihrer
+  Beschreibung in Worten. So werden auch größere geprüft.
 
 In Repositories aus der Liste `publish` wird das Ergebnis ein **Issue**. In einem öffentlichen
 Repository kann es jeder lesen. Befunde, die Sicherheitslücken sein könnten, stehen darum nicht
@@ -287,6 +290,38 @@ nicht anbietet, stehen diese Befunde nur auf der Webseite.
 Ergänzt du das Recht später, bestätige es auch für die Installation. Danach schreibt
 `docker compose exec service clawdigger publish AUFTRAG` den Entwurf und bringt das Issue auf den
 neuen Stand. Die Nummer des Auftrags steht in der Adresse seiner Seite.
+
+### Zusätzliche Regeln für Hardware, eingebettete Systeme und Fahrzeuge
+
+Diese Regeln sind als Vorgabe ausgeschaltet. Wähle die aus, die zum Repository passen:
+
+```yaml
+rules: [kicad, vhdl]
+```
+
+| Name | Regeln für | Zusätzlich |
+| --- | --- | --- |
+| `kicad` | Schaltungen, Platinen und Stücklisten in KiCad ab Version 6 | das Modell bekommt Schaltpläne und Platinen in Worten beschrieben |
+| `vhdl` | Taktübergänge, Resets, Latches, Bitbreiten, Zustandsautomaten, Testbenches | Syntaxprüfung mit GHDL |
+| `embedded` | Interrupts, DMA, Watchdog, Flash, Updates, alle Controller | |
+| `freertos` | API in Interrupts, Prioritäten, Mutexe, Stack, auch ESP-IDF | |
+| `arduino` | `millis()`, Interrupts, `int` mit 16 Bit, Pins | cppcheck liest auch `.ino`-Dateien |
+| `automotive` | Signale, Überwachung von Botschaften, Bus-Off, Diagnose, Sicherheit | |
+
+Sie lassen sich kombinieren, zum Beispiel `[embedded, freertos, automotive]`. `freertos`
+und `arduino` schalten `embedded` nicht mit ein. Jeder Name macht jedes Review etwas
+teurer, `kicad` und `vhdl` nur, wenn der Pull Request solche Dateien ändert.
+
+- **KiCad:** Der Diff einer Platine besteht vor allem aus Koordinaten. Der Dienst
+  vergleicht deshalb beide Stände selbst und sagt dem Modell, welche Bauteile,
+  Verbindungen, Leiterbahnen und Kupferflächen sich geändert haben. Verbindungen eines
+  Schaltplans ermittelt er je Blatt, Busse löst er nicht auf. Das ersetzt ERC und DRC von
+  KiCad nicht. Dateien im alten Format von KiCad 5 bleiben im Diff. Als geprüfte Zeilen
+  zählen die Zeilen dieser Beschreibung.
+- **VHDL:** GHDL liest die Dateien nur. Es übersetzt sie nicht und bemängelt keine
+  Packages, die es nicht kennt.
+- **Automotive:** Die Regeln sind kein Nachweis für ISO 26262, MISRA oder eine
+  UN-Regelung.
 
 ### Anforderungen in StrictDoc
 
@@ -333,4 +368,4 @@ im Stand vor der Änderung.
 - **Backup:** Alles liegt im Volume `data`, in der Datei `clawdigger.sqlite3`. Den
   Ordner `repositories` daneben holt der Dienst bei Bedarf neu.
 - **Lizenzen im Image:** shellcheck, hadolint und cppcheck stehen unter der GPL,
-  Version 3. Es sind eigene Programme, die der Dienst startet.
+  Version 3, GHDL unter Version 2 oder später. Es sind eigene Programme, die der Dienst startet.

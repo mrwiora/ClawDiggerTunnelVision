@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 from test_commands import Talk
+from test_kicad import R1, R2, schematic
 from test_review import commit, decision, finding, git
 from test_service import NONE, World
 
@@ -18,7 +19,7 @@ from clawdigger import output, publish, whole
 from clawdigger.control import Control
 from clawdigger.platform import PlatformError
 from clawdigger.provider import Answer, ProviderError, Usage
-from clawdigger.review import Finding, Review, review
+from clawdigger.review import Finding, Review, readable, review
 from clawdigger.settings import ReviewSettings
 from clawdigger.snapshot import Snapshot
 from clawdigger.texts import Texts
@@ -85,13 +86,42 @@ def test_parts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(whole, "PART_LINES", 3)
     monkeypatch.setattr(whole, "MAX_FILE", 400)
     settings = ReviewSettings(ignore=("gen.py",))
-    parts, left_out = whole.split(whole.snapshot(tmp_path, head, settings))
+    parts, left_out = whole.split(whole.snapshot(tmp_path, head, settings), settings)
     assert parts == [whole.Part(("a.py",), 5), whole.Part(("b/c ü.py", "b/d.py"), 3)]
     assert left_out == ["big.txt"]
     shown = whole.snapshot(tmp_path, head, settings, parts[1].files)
     assert shown.changed_lines == {"b/c ü.py": {1, 2}, "b/d.py": {1}}
     assert "a.py" not in shown.diff()
     assert "a.py" in shown.list()
+
+
+def test_schematic_counts_as_it_is_described(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """@relation(REV-061, scope=function)"""
+    git(tmp_path, "init", "-q")
+    drawing = schematic(R1, R2, *["(text \"same\")"] * 200)
+    head = commit(tmp_path, {"a.kicad_sch": drawing, "b.kicad_sch": "(kicad_sch"})
+    monkeypatch.setattr(whole, "MAX_FILE", 1500)
+    assert len(drawing) > whole.MAX_FILE
+    without, with_rules = ReviewSettings(), ReviewSettings(rules=("kicad",))
+    assert whole.split(whole.snapshot(tmp_path, head, without), without)[1] == ["a.kicad_sch"]
+    parts, left_out = whole.split(whole.snapshot(tmp_path, head, with_rules), with_rules)
+    assert (parts[0].files, left_out) == (("a.kicad_sch", "b.kicad_sch"), [])
+    change = readable(whole.snapshot(tmp_path, head, with_rules, parts[0].files), with_rules)
+    assert parts[0].lines == change.size < 30
+    assert "b.kicad_sch" in change.snapshot.diff()
+    assert "a.kicad_sch" not in change.snapshot.diff()
+
+
+def test_parts_use_the_additional_rules(tmp_path: Path) -> None:
+    """@relation(REV-060, scope=function)"""
+    world = Whole(tmp_path)
+    commit(world.origin, {".clawdigger.yml": "rules: [arduino]\n", "x.ino": "int x;\n"})
+    world.order("standard")
+    world.answers = [NONE] * 9
+    world.order(f"start {world.job().id}")
+    world.work()
+    reports = {report["tool"]: report["files"] for report in world.data()["reports"]}
+    assert reports["cppcheck"] == 1
 
 
 def test_nothing_starts_before_the_estimate_is_confirmed(world: Whole) -> None:

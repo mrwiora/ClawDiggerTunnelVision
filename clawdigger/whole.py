@@ -12,7 +12,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
-from clawdigger import analysers, output, review
+from clawdigger import analysers, kicad, output, review
 from clawdigger.provider import Usage
 from clawdigger.review import Dropped, Finding, Review
 from clawdigger.settings import DATA, ReviewSettings
@@ -42,7 +42,19 @@ def snapshot(repo: Any, head: str, settings: ReviewSettings, files: Sequence[str
     return Snapshot.whole(repo, head, (*settings.ignore, *DATA, *DRAWINGS), tuple(files))
 
 
-def split(shown: Snapshot) -> tuple[list[Part], list[str]]:
+def _size(shown: Snapshot, path: str, count: int, settings: ReviewSettings) -> tuple[int, int]:
+    """Lines and bytes that the model gets of a file, which are few for a board that is described in words.
+
+    @relation(REV-061, scope=function)
+    """
+    if "kicad" in settings.rules and kicad.is_described(path):
+        described = review.readable(replace(shown, only=(path,)), settings).lines
+        if described:
+            return len(described), sum(len(line.encode()) + 1 for line in described)
+    return count, shown.tree[path].size
+
+
+def split(shown: Snapshot, settings: ReviewSettings) -> tuple[list[Part], list[str]]:
     """The parts, and the files that are too large. Neighbours in the tree stay together."""
     parts: list[Part] = []
     files: list[str] = []
@@ -52,14 +64,15 @@ def split(shown: Snapshot) -> tuple[list[Part], list[str]]:
         entry = shown.tree[path]
         if not entry.regular or not count:
             continue
-        if entry.size > MAX_FILE:
+        count, length = _size(shown, path, count, settings)
+        if length > MAX_FILE:
             left_out.append(path)
             continue
-        if files and (lines + count > PART_LINES or size + entry.size > PART_BYTES or len(files) == PART_FILES):
+        if files and (lines + count > PART_LINES or size + length > PART_BYTES or len(files) == PART_FILES):
             parts.append(Part(tuple(files), lines))
             files, lines, size = [], 0, 0
         files.append(path)
-        lines, size = lines + count, size + entry.size
+        lines, size = lines + count, size + length
     if files:
         parts.append(Part(tuple(files), lines))
     return parts, left_out

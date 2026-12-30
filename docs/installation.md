@@ -100,6 +100,7 @@ effort: medium
 requirements:
   need_parent: [SYS-*]      # StrictDoc: requirements with these UIDs need a parent
 batch: [outside]            # whose automatic reviews use the Batch API
+rules: []                   # additional rules: kicad, vhdl, embedded, freertos, arduino, automotive
 after_push: true            # review the new part after every push
 # model: ...                # only those that the installation allows
 # enabled: false            # no reviews in this repository
@@ -265,6 +266,8 @@ before you confirm it.
 - Reviews of pull requests come first between two parts, but they share the same limits.
 - If you stop it, the finished parts become the result.
 - Data, generated files, drawings and files above 400 kB are left out.
+- With the additional rules for `kicad`, schematics and boards count with the size of their
+  description in words, so larger ones are reviewed, too.
 
 In repositories in the list `publish`, the result becomes an **issue**. In a public repository,
 everybody can read it. So findings that could be security holes are not in it: the issue only
@@ -277,6 +280,37 @@ findings only stand on the web page.
 If you add the permission later, accept it for the installation, too. Then
 `docker compose exec service clawdigger publish JOB` writes the draft and brings the issue up to
 date. The number of the job is in the address of its page.
+
+### Additional rules for hardware, embedded systems and vehicles
+
+These rules are switched off by default. Choose those that fit the repository:
+
+```yaml
+rules: [kicad, vhdl]
+```
+
+| Name | Rules for | In addition |
+| --- | --- | --- |
+| `kicad` | circuits, boards and parts lists in KiCad 6 and later | schematics and boards are described to the model in words |
+| `vhdl` | clock crossings, resets, latches, widths, state machines, test benches | syntax check with GHDL |
+| `embedded` | interrupts, DMA, watchdog, flash, updates, all controllers | |
+| `freertos` | API in interrupts, priorities, mutexes, stack, also ESP-IDF | |
+| `arduino` | `millis()`, interrupts, 16-bit `int`, pins | cppcheck also reads `.ino` files |
+| `automotive` | signals, monitoring of messages, bus-off, diagnosis, safety | |
+
+They can be combined, for example `[embedded, freertos, automotive]`. `freertos` and
+`arduino` do not switch on `embedded`. Every name makes each review a little more
+expensive, `kicad` and `vhdl` only if the pull request changes such files.
+
+- **KiCad:** the diff of a board mostly consists of coordinates. The service therefore
+  compares both states itself and tells the model which components, connections, tracks
+  and copper areas changed. Connections of a schematic are found for each sheet, buses are
+  not resolved. This does not replace ERC and DRC of KiCad. Files in the old
+  format of KiCad 5 stay in the diff. The number of reviewed lines counts the lines of this description.
+- **VHDL:** GHDL only reads the files. It does not compile them and does not miss
+  packages that it does not know.
+- **Automotive:** the rules are no proof of conformity with ISO 26262, MISRA or a UN
+  regulation.
 
 ### Requirements in StrictDoc
 
@@ -321,4 +355,4 @@ it which documents belong to the project, in the state before the change.
 - **Backup:** everything is in the volume `data`, in the file `clawdigger.sqlite3`.
   The folder `repositories` next to it can be fetched again.
 - **Licenses in the image:** shellcheck, hadolint and cppcheck are under the GPL,
-  version 3. They are separate programs that the service starts.
+  version 3, GHDL is under version 2 or later. They are separate programs that the service starts.

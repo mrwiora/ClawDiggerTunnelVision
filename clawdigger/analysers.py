@@ -19,6 +19,7 @@ from pathlib import Path, PurePosixPath
 
 from clawdigger import emulation, syntax
 from clawdigger.snapshot import Snapshot
+from clawdigger.vhdl import __file__ as VHDL_CHECK
 
 TIMEOUT = 180
 MAX_FILE = 2_000_000
@@ -63,6 +64,10 @@ class Analyser:
     exit_codes: tuple[int, ...] = (0, 1)
     #: The program checks only the first file of a call.
     one_by_one: bool = False
+    #: Only runs if the repository has switched on these additional rules.
+    pack: str = ""
+    #: Another program that the command starts.
+    needs: str = ""
 
 
 def _suffix(*endings: str) -> Callable[[str], bool]:
@@ -211,6 +216,8 @@ ANALYSERS = [
              ["zizmor", "--offline", "--no-config", "--no-ignores", "--no-exit-codes", "--format=json"], _zizmor),
     Analyser("actionlint", _workflow,
              ["actionlint", "-pyflakes=", "-format", "{{json .}}"], _actionlint),
+    Analyser("ghdl", _suffix(".vhd", ".vhdl"), [sys.executable, "-I", VHDL_CHECK], _syntax, (0,),
+             pack="vhdl", needs="ghdl"),
     Analyser("hadolint", _dockerfile, ["hadolint", "--no-fail", "--disable-ignore-pragma", "--format=json"], _hadolint),
     Analyser("oxlint", _suffix(".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".vue", ".svelte", ".astro"),
              ["oxlint", "-c", "{config}/oxlint.json", "--format=json"], _oxlint),
@@ -218,6 +225,8 @@ ANALYSERS = [
     # Headers are read as C++, because C++ in a header read as C is a syntax error.
     Analyser("cppcheck", _suffix(".cc", ".cpp", ".cxx", ".h", ".hpp"),
              [*_CPPCHECK_CALL, "--language=c++"], _cppcheck, (0,)),
+    # The program of an Arduino sketch is C++ without the lines that the build adds.
+    Analyser("cppcheck", _suffix(".ino"), [*_CPPCHECK_CALL, "--language=c++"], _cppcheck, (0,), pack="arduino"),
     # Also checks the scripts and styles inside HTML.
     Analyser("biome", _suffix(*_WEB),
              ["biome", "lint", "--config-path={config}", "--reporter=json", "--max-diagnostics=none"], _biome),
@@ -249,8 +258,9 @@ Row = tuple[str, int, str, str]
 Check = Callable[[Analyser, dict[str, bytes]], list[Row]]
 
 
-def run(snapshot: Snapshot, analysers: list[Analyser] | None = None, check: Check | None = None) -> list[Report]:
-    """Runs every analyser that fits a changed file."""
+def run(snapshot: Snapshot, analysers: list[Analyser] | None = None, check: Check | None = None,
+        packs: tuple[str, ...] = ()) -> list[Report]:
+    """Runs every analyser that fits a changed file and the additional rules in ``packs``."""
     files = [
         path for path in snapshot.changed_files
         if snapshot.tree[path].regular and snapshot.tree[path].size <= MAX_FILE
@@ -258,6 +268,8 @@ def run(snapshot: Snapshot, analysers: list[Analyser] | None = None, check: Chec
     kinds = {path: _kind(snapshot, path) for path in files}
     reports = []
     for analyser in ANALYSERS if analysers is None else analysers:
+        if analyser.pack and analyser.pack not in packs:
+            continue
         if chosen := [path for path in files if analyser.applies(kinds[path])]:
             reports.append(_report(analyser, chosen, snapshot, check or check_here))
     return reports
@@ -319,7 +331,7 @@ def _report(analyser: Analyser, paths: list[str], snapshot: Snapshot, check: Che
 def check_here(analyser: Analyser, files: dict[str, bytes]) -> list[Row]:
     """Runs one analyser on this computer. The messages have the paths of the repository."""
     program = shutil.which(analyser.command[0])
-    if program is None:
+    if program is None or (analyser.needs and shutil.which(analyser.needs) is None):
         raise NotInstalledError(analyser.name)
     found: list[Row] = []
     with tempfile.TemporaryDirectory(prefix="clawdigger-") as name:
