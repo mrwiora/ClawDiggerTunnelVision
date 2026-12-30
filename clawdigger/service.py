@@ -11,13 +11,15 @@ import time
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 from clawdigger import analysers, checkers, limits, mirror, output
 from clawdigger.platform import Platform, PlatformError, Pull
 from clawdigger.provider import (
     Answer,
     AnthropicProvider,
+    BatchProvider,
+    BatchWaiting,
     Provider,
     ProviderError,
     Tool,
@@ -40,8 +42,14 @@ log = logging.getLogger("clawdigger")
 #: Seconds until the next attempt after a failure.
 RETRIES = (300, 1800, 7200, 21600)
 
-#: Model, effort and a function that hears of the tokens of every call; gives the provider.
-NewProvider = Callable[[str, str, Callable[[Usage], None]], Provider]
+#: Seconds between two questions whether a batch is finished.
+BATCH_POLL = 30
+
+#: Seconds until a review looks again whether the batches have left enough of a limit.
+RESERVED_POLL = 600
+
+#: Seconds until a review with batches goes on without them.
+BATCH_PATIENCE = 24 * 3600.0
 
 
 class NotReviewed(Exception):  # no error, but the reason why there is no review
@@ -50,6 +58,32 @@ class NotReviewed(Exception):  # no error, but the reason why there is no review
     def __init__(self, state: str, reason: str) -> None:
         super().__init__(reason)
         self.state = state
+
+
+class NewProvider(Protocol):
+    """Gives the provider for a review. ``on_usage`` hears of the tokens of every call.
+
+    With ``conversation`` the review uses batches, except if ``hurry`` is set.
+    """
+
+    def __call__(self, model: str, effort: str, on_usage: Callable[[Usage], None],
+                 conversation: KeptConversation | None = None, hurry: bool = False) -> Provider: ...
+
+
+class KeptConversation:
+    """The conversation of a job, which waits for the answer of a batch."""
+
+    def __init__(self, store: Store, job: Job) -> None:
+        self._store, self._job = store, job
+
+    def load(self) -> str | None:
+        return self._store.conversation(self._job)
+
+    def save(self, text: str | None) -> None:
+        self._store.keep_conversation(self._job, text)
+
+    def cancelled(self, batch: str) -> None:
+        self._store.add_cancelled(self._job, batch)
 
 
 class KeepingProvider:
@@ -73,9 +107,12 @@ class KeepingProvider:
 
 
 def new_provider(key: str | None) -> NewProvider:
-    def create(model: str, effort: str, on_usage: Callable[[Usage], None]) -> Provider:
+    def create(model: str, effort: str, on_usage: Callable[[Usage], None],
+               conversation: KeptConversation | None = None, hurry: bool = False) -> Provider:
         import anthropic
         client = anthropic.Anthropic(api_key=key, max_retries=5)
+        if conversation:
+            return BatchProvider(model, effort, conversation, hurry, client=client, on_usage=on_usage)
         return AnthropicProvider(model, effort, client=client, on_usage=on_usage)
     return create
 
@@ -92,6 +129,7 @@ class Service:
         self._store = store
         self._provider = provider
         self._clock = clock
+        self._settle_at = 0.0
         self._check = checkers.remote(settings.checkers) if settings.checkers else analysers.check_here
 
     # Asking GitHub -------------------------------------------------------
@@ -119,28 +157,33 @@ class Service:
         for pull in pulls:
             latest = self._store.latest_job(repository, pull.number)
             # One review per pull request. The review of later pushes comes with the comments on GitHub.
-            if pull.draft or (latest and (latest.head == pull.head or latest.state in ("before", "running", "done"))):
+            if pull.draft or (latest and (latest.head == pull.head or latest.state in ("before", "running", "batch", "done"))):
                 continue
-            allowed = self._may_be_reviewed(repository, pull)
+            allowed, group = self._may_be_reviewed(repository, pull)
             self._add(repository, pull, state="waiting" if allowed else "skipped",
                       reason="" if allowed else f"{pull.author} is not allowed to start reviews",
-                      ready_at=now + 60 * self._settings.quiet_minutes)
+                      ready_at=now + 60 * self._settings.quiet_minutes, author_group=group)
 
-    def _may_be_reviewed(self, repository: str, pull: Pull) -> bool:
-        """@relation(REV-020, REV-031, scope=function)"""
+    def _may_be_reviewed(self, repository: str, pull: Pull) -> tuple[bool, str]:
+        """Also gives the group of the author, which decides about batches.
+
+        @relation(REV-020, REV-031, scope=function)
+        """
         settings = self._settings
-        if pull.author_id in settings.block:
-            return False
-        if pull.author_id in settings.allow:
-            return True
-        return bool(settings.authors) and self._platform.group(
-            repository, pull.author, pull.author_id) in settings.authors
+        named = pull.author_id in settings.allow
+        if pull.author_id in settings.block or not (named or settings.authors):
+            return False, ""
+        group = self._platform.group(repository, pull.author, pull.author_id)
+        return named or group in settings.authors, group
 
     def request(self, repository: str, number: int, force: bool) -> int:
         """Adds a job by hand, also for a pull request that was already reviewed or merged."""
         if repository not in self._settings.repositories:
             raise ValueError(f"{repository} is not in the list of repositories")
         pull = self._platform.pull(repository, number)
+        latest = self._store.latest_job(repository, number)
+        if latest and latest.head == pull.head and self._store.hurry(latest, self._clock()):
+            return latest.id  # goes on at once with what the batches have found
         job = self._add(repository, pull, ready_at=self._clock(), requested=True, force=force)
         assert job is not None  # only automatic jobs can be refused as duplicates
         return job
@@ -160,6 +203,7 @@ class Service:
     def work(self) -> bool:
         """Takes one job from the queue. Gives ``False`` if none is ready."""
         self._store.sign_of_life("work", self._clock())
+        self._settle()
         job = self._store.next_job(self._clock())
         if job is None:
             return False
@@ -169,11 +213,34 @@ class Service:
         except NotReviewed as decision:
             log.info("%s: %s, %s", name, decision.state, decision)
             self._store.finish(job, decision.state, str(decision))
+        except BatchWaiting:
+            self._store.postpone(job, self._clock() + BATCH_POLL, "waits for the Batch API")
         except Exception as error:  # the queue must go on, whatever one job does
             known = isinstance(error, (PlatformError, mirror.MirrorError, ProviderError, SnapshotError))
             log.error("%s: %s", name, error if known else repr(error), exc_info=not known)
             self._later(job, f"{type(error).__name__}: {error}")
         return True
+
+    def _settle(self) -> None:
+        """Counts what cancelled batches cost all the same."""
+        if self._clock() < self._settle_at:
+            return
+        self._settle_at = self._clock() + BATCH_POLL
+        for batch, job in self._store.cancelled():
+            inner = self._new_inner(job, job.model, "medium", hurry=True)
+            try:
+                if isinstance(inner, BatchProvider) and inner.settle(batch):
+                    self._store.remove_cancelled(batch)
+            except ProviderError as error:
+                log.warning("batch %s: %s", batch, error)
+
+    def _new_inner(self, job: Job, model: str, effort: str, hurry: bool) -> Provider:
+        def on_usage(usage: Usage) -> None:
+            self._store.spend(job, model, usage, self._clock())
+
+        if job.batch_since is None:
+            return self._provider(model, effort, on_usage)
+        return self._provider(model, effort, on_usage, KeptConversation(self._store, job), hurry)
 
     def _later(self, job: Job, reason: str) -> None:
         if job.attempts >= len(RETRIES):
@@ -186,28 +253,42 @@ class Service:
             self._settings.data / "repositories" / f"{job.repository}.git",
             self._platform.access(job.repository), [job.target, job.head])
         settings = self._settings_of(folder, job)
+        if job.batch_since is not None:  # its batch belongs to the model it began with
+            settings = replace(settings, model=job.model)
         base = mirror.merge_base(folder, job.target, job.head)
         snapshot = Snapshot.open(folder, base, job.head, settings.ignore)
         if not replace(snapshot, ignore=(*settings.ignore, *DATA)).touched_files:
             raise NotReviewed("skipped", "only generated or ignored files and data")
         lines = sum(len(numbers) for numbers in snapshot.changed_lines.values())
         dollars = limits.estimate(settings.model, lines, self._store.earlier_reviews(settings.model))
-        windows = limits.windows(self._settings.limits, self._store.spent(), self._clock())
         # A review that has begun is always finished, whatever it costs.
-        begun = self._store.answer(job, 1) is not None
-        decision = limits.decide(windows, dollars, job.force or begun)
+        begun = job.batch_since is not None or self._store.answer(job, 1) is not None
+        batch = not begun and not job.requested and job.author_group in settings.batch
+        if batch:
+            dollars /= 2
+        now = self._clock()
+        spent = self._store.spent()
+        decision = limits.decide(limits.windows(self._settings.limits, spent, now), dollars, job.force or begun)
+        if decision.start and not (job.force or begun) and (reserved := self._store.reserved()):
+            windows = limits.windows(self._settings.limits, [*spent, (now, reserved)], now)
+            if not limits.decide(windows, dollars).start:
+                decision = limits.Decision(False, now + RESERVED_POLL, "reviews in batches may need the rest of a limit")
         if not decision.start:
             if decision.ready_at is None:
                 raise NotReviewed("refused", decision.reason)
             log.info("%s: waits, %s", name, decision.reason)
             self._store.postpone(job, decision.ready_at, decision.reason)
             return
-        log.info("%s: review with %s starts, %d lines, about %.2f $", name, settings.model, lines, dollars)
-        self._store.begin(job, settings.model)
-        inner = self._provider(settings.model, settings.effort,
-                               lambda usage: self._store.spend(job, settings.model, usage, self._clock()))
+        if not begun:
+            log.info("%s: review with %s starts%s, %d lines, about %.2f $", name, settings.model,
+                     " in batches" if batch else "", lines, dollars)
+        job = self._store.begin(job, settings.model, dollars, now if batch else None)
+        hurry = job.requested or (job.batch_since is not None and now - job.batch_since > BATCH_PATIENCE)
+        inner = self._new_inner(job, settings.model, settings.effort, hurry)
+        if isinstance(inner, BatchProvider):
+            inner.check()  # before the analysers run again
         result = review(snapshot, KeepingProvider(inner, self._store, job), f"{job.title}\n\n{job.description}",
-                        settings, lambda shown: analysers.run(shown, check=self._check))
+                        settings, lambda shown: analysers.run(shown, check=self._check), job.marker)
         self._store.keep_review(job, result.model, result.reviewed_lines, result.cost, output.data(result),
                                 output.markdown(result), self._clock())
         log.info("%s: %d findings, %.2f $, see job %d", name, len(result.findings), result.cost, job.id)
