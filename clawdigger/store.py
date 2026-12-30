@@ -158,6 +158,14 @@ ALTER TABLE posts ADD COLUMN conversations TEXT NOT NULL DEFAULT '';
 """, """
 -- How far the review of a job is: see ``review.Progress``.
 CREATE TABLE progress (job INTEGER PRIMARY KEY REFERENCES jobs (id), data TEXT NOT NULL) STRICT;
+""", """
+-- Pull requests that know since their last review that a limit holds the next one up. "kind" is the kind of note.
+CREATE TABLE told (
+    repository TEXT NOT NULL,
+    number INTEGER NOT NULL,
+    kind TEXT NOT NULL,
+    PRIMARY KEY (repository, number, kind)
+) STRICT;
 """)
 VERSION = len(_SCHEMAS)
 
@@ -318,6 +326,14 @@ class Store:
         text = f"{NOTE_MARK}{secrets.token_hex(8)} -->\n{text}"
         self._db.execute("INSERT INTO notes (repository, number, text, ready_at) VALUES (?, ?, ?, ?)",
                          (repository, number, text, now))
+
+    def mark_told(self, job: Job, kind: str) -> bool:
+        """Remembers this kind of note until the next review. Gives ``False`` if it was told before."""
+        return self._db.execute("INSERT OR IGNORE INTO told VALUES (?, ?, ?)",
+                                (job.repository, job.number, kind)).rowcount > 0
+
+    def forget_told(self, repository: str, number: int) -> None:
+        self._db.execute("DELETE FROM told WHERE repository = ? AND number = ?", (repository, number))
 
     def next_note(self, now: float) -> sqlite3.Row | None:
         return self._db.execute("SELECT * FROM notes WHERE ready_at <= ? ORDER BY id LIMIT 1", (now,)).fetchone()
@@ -618,6 +634,7 @@ class Store:
                 job.id, now, model, lines, dollars, json.dumps(data), text.encode("utf-8", "backslashreplace").decode()))
             self._db.execute("UPDATE jobs SET state = 'done', reason = '' WHERE id = ?", (job.id,))
             self._db.execute("DELETE FROM answers WHERE job = ?", (job.id,))
+            self.forget_told(job.repository, job.number)
 
     def review(self, job: int) -> sqlite3.Row | None:
         return self._db.execute("SELECT * FROM reviews WHERE job = ?", (job,)).fetchone()

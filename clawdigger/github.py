@@ -39,6 +39,9 @@ WRITING = {"metadata": "read", "pull_requests": "write"}
 CLOSING = {"contents": "write", "metadata": "read", "pull_requests": "write"}
 #: For GitHub, a reaction to a comment belongs to the issues, also in a pull request. Also for issues themselves.
 REACTING = {"issues": "write", "metadata": "read"}
+#: For a reaction in a pull request, if ``WRITING`` is not enough. GitHub only documents "issues" for it, but refuses
+#: that alone there.
+SEEING = REACTING | {"pull_requests": "write"}
 #: Only for the entry among the checks of a commit.
 CHECKING = {"checks": "write", "metadata": "read"}
 _HUNK = re.compile(r"@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
@@ -267,8 +270,14 @@ class GitHub:
 
         @relation(REV-043, scope=function)
         """
-        token = self._token_for(repository, REACTING, "Issues", 403)
-        self._call("POST", f"/repos/{repository}/issues/comments/{comment}/reactions", token, {"content": "eyes"})
+        path = f"/issues/comments/{comment}/reactions"
+        try:
+            self._write(repository, "POST", path, {"content": "eyes"})
+        except PlatformError as error:
+            if error.status != 403:
+                raise
+            token = self._token_for(repository, SEEING, "Issues", 403)
+            self._call("POST", f"/repos/{repository}{path}", token, {"content": "eyes"})
 
     def show_check(self, repository: str, head: str, job: int, run: int | None, address: str, check: Check) -> int:
         """@relation(REV-044, scope=function)"""
