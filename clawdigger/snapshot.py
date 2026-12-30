@@ -52,11 +52,14 @@ class Snapshot:
     head: str
     #: Patterns of files whose change is left out. They can still be read.
     ignore: tuple[str, ...] = ()
+    #: Commit of an earlier review. Then only what is new since then counts as the change, without
+    #: what came from the target branch.
+    since: str = ""
 
     @classmethod
-    def open(cls, repo: Path, base: str, head: str, ignore: tuple[str, ...] = ()) -> Snapshot:
-        """Resolves both names to commits. ``base`` must be the merge base."""
-        return cls(repo, _resolve(repo, base), _resolve(repo, head), ignore)
+    def open(cls, repo: Path, base: str, head: str, ignore: tuple[str, ...] = (), since: str = "") -> Snapshot:
+        """Resolves the names to commits. ``base`` must be the merge base."""
+        return cls(repo, _resolve(repo, base), _resolve(repo, head), ignore, _resolve(repo, since) if since else "")
 
     def _git(self, *args: str) -> bytes:
         return _git(self.repo, *args)
@@ -102,29 +105,55 @@ class Snapshot:
     @cached_property
     def changed_files(self) -> list[str]:
         """Changed files that still exist, also with special characters in the name."""
-        raw = self._git("diff", "--name-only", "-z", "--no-renames", "--diff-filter=d", *self._range)
-        return [name.decode("utf-8", "surrogateescape") for name in raw.split(b"\0") if name]
+        return [path for path in self.touched_files if path in self.tree]
 
-    @property
+    @cached_property
+    def _start(self) -> str:
+        """The state with which ``head`` is compared.
+
+        For a push this is the earlier commit as it would be with the present target branch. So nothing
+        that only came from there looks like a change. Where both sides had changed the same lines, it
+        contains the marks of the conflict, and the change shows how it was solved.
+        """
+        if not self.since:
+            return self.base
+        try:
+            made = _git(self.repo, "merge-tree", "--write-tree", "--no-messages", self.since, self.base, allowed=(0, 1))
+        except SnapshotError:  # for example without a common commit
+            return self.since
+        return made.split(b"\n", 1)[0].decode()
+
+    @cached_property
     def _range(self) -> tuple[str, ...]:
         """Arguments for "git diff": both commits and the files that count."""
-        return self.base, self.head, "--", ".", *(f":(exclude,glob){pattern}" for pattern in self.ignore)
+        return self._start, self.head, "--", ".", *(f":(exclude,glob){pattern}" for pattern in self.ignore)
 
     @cached_property
     def touched_files(self) -> list[str]:
         """Changed files, also deleted ones."""
-        raw = self._git("diff", "--name-only", "-z", "--no-renames", *self._range)
+        return self._names(*self._range)
+
+    @cached_property
+    def moved_files(self) -> list[str]:
+        """Every file that differs from the earlier review, also through the target branch."""
+        return self._names(self.since or self.base, self.head)
+
+    def _names(self, *which: str) -> list[str]:
+        raw = self._git("diff", "--name-only", "-z", "--no-renames", *which)
         return [name.decode("utf-8", "surrogateescape") for name in raw.split(b"\0") if name]
 
     @cached_property
     def changed_lines(self) -> dict[str, set[int]]:
         """Numbers of the added or changed lines of every file in ``head``."""
-        return {path: self._lines_of(path) for path in self.changed_files}
+        found = {path: self._lines_of(path, self.base) for path in self.changed_files}
+        if self.since:
+            found = {path: lines & self._lines_of(path, self._start) for path, lines in found.items()}
+        return found
 
-    def _lines_of(self, path: str) -> set[int]:
+    def _lines_of(self, path: str, base: str) -> set[int]:
         diff = self._git(
             "diff", "--unified=0", "--no-renames", "--no-ext-diff", "--no-textconv", "--no-color",
-            self.base, self.head, "--", f":(literal){path}",
+            base, self.head, "--", f":(literal){path}",
         )
         lines: set[int] = set()
         for line in split_lines(diff):
@@ -210,11 +239,11 @@ class Snapshot:
         return "\n".join(names[:500]) + more if names else "no files"
 
 
-def _git(repo: Path, *args: str, given: bytes | None = None) -> bytes:
+def _git(repo: Path, *args: str, given: bytes | None = None, allowed: tuple[int, ...] = (0,)) -> bytes:
     result = subprocess.run(
         ["git", "-C", str(repo), *args], capture_output=True, check=False, timeout=120, input=given or b""
     )
-    if result.returncode:
+    if result.returncode not in allowed:
         raise SnapshotError(result.stderr.decode("utf-8", "replace").strip())
     return result.stdout
 

@@ -14,7 +14,7 @@ from collections import Counter
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-from clawdigger.platform import Remark
+from clawdigger.platform import Placed, Remark
 
 #: GitHub refuses comments with more than 65536 characters.
 MAX_BODY = 60_000
@@ -24,6 +24,7 @@ MAX_LINE = 300
 MAX_TREE = 150
 MAX_FILES = 10  # for one part of the change
 GUIDE_MARK = "<!-- clawdigger:guide -->"
+FIXED_MARK = "<!-- clawdigger:fixed -->"
 _HOME = "https://github.com/the78mole/ClawDiggerTunnelVision"
 
 _GERMAN = {
@@ -47,6 +48,9 @@ _GERMAN = {
         "Geschrieben von [ClawDigger]({}) mit einem Sprachmodell, das sich irren kann.",
     "Review of commit {}": "Review zu Commit {}",
     "Not on lines that the change shows": "Nicht auf Zeilen, die in der Änderung stehen",
+    "Only the part since commit {} was reviewed.": "Geprüft wurde nur der Teil seit Commit {}.",
+    "Fixed since the last review": "Seit der letzten Prüfung behoben", "Fixed with commit {}": "Behoben mit Commit {}",
+    "The finding": "Der Befund", "{} of them from earlier reviews": "davon {} aus früheren Prüfungen",
     "The rest is cut off.": "Der Rest ist abgeschnitten.", "{} more lines": "{} weitere Zeilen",
 }
 
@@ -150,7 +154,15 @@ def guide(review: Mapping[str, Any], described: Mapping[str, Any] | None, langua
     remarks = sum(found["kind"] == "clean_code" for found in findings)
     lines += [f"**{verdict}.** {t('Findings')}: {counts or t('none')}. {t('Clean code remarks')}: {remarks}. "
               f"{t('This is only a hint, not an approval.')}"]
+    if review.get("since"):
+        stand = sum(bool(found.get("origin")) for found in findings)
+        lines += ["", t("Only the part since commit {} was reviewed.", review["since"][:12])
+                  + (f" {t('Findings')}: {t('{} of them from earlier reviews', stand)}." if stand else "")]
     blocks = []
+    if fixed := review.get("fixed"):
+        blocks.append(f"\n### {t('Fixed since the last review')}\n")
+        blocks += [f"- ✓ **{_line(item['finding']['title'])}** ({_code(item['finding']['path'])})"
+                   + (f": {_line(item['reason'])}" if item["reason"] else "") for item in fixed]
     if described and described["parts"]:
         blocks.append(f"\n### {t('In this order')}\n")
         for number, part in enumerate(described["parts"], 1):
@@ -160,7 +172,7 @@ def guide(review: Mapping[str, Any], described: Mapping[str, Any] | None, langua
     if review["reports"]:
         head = " | ".join(t(name) for name in ("Analyser", "Files", "State", "Messages", "Confirmed"))
         rows = [f"| {_cell(report['tool'])} | {report['files']} | {_cell(t_state(report['state'], t))} "
-                f"| {len(report['messages'])} | {sum(found['analyser'] == report['tool'] for found in findings)} |"
+                f"| {len(report['messages'])} | {sum(found['analyser'] == report['tool'] and not found.get('origin') for found in findings)} |"
                 for report in review["reports"]]
         table = "\n".join([f"| {head} |", "| --- | --: | --- | --: | --: |", *rows])
         blocks.append(_details(t("Static analysers"), table))
@@ -192,14 +204,81 @@ def review_mark(job: int) -> str:
     return f"<!-- clawdigger:review:{job} -->"
 
 
-def review(data: Mapping[str, Any], job: int, visible: Mapping[str, set[int]], language: str) -> tuple[str, list[Remark]]:
+def new_findings(data: Mapping[str, Any], written: int) -> list[Mapping[str, Any]]:
+    """The findings that no review up to job ``written`` has brought into the pull request."""
+    return [found for found in data["findings"] if not _stands(found, written)]
+
+
+def _stands(found: Mapping[str, Any], written: int) -> bool:
+    origin = found.get("origin")
+    return bool(origin) and origin["job"] <= written
+
+
+def _finding_mark(job: int, number: int) -> str:
+    """Names a finding by the review that found it and its place there."""
+    return f"<!-- clawdigger:finding:{job}-{number} -->"
+
+
+_MARKED = re.compile(rf"(?:{re.escape(FIXED_MARK)}\n)?(<!-- clawdigger:finding:\d+-\d+ -->)")
+
+
+def comment_of(found: Mapping[str, Any], remarks: Iterable[Placed]) -> Placed | None:
+    """The comment on a line that belongs to a finding of an earlier review.
+
+    ``None``: it stands in the text of a review, or somebody has deleted it.
+    """
+    origin = found["origin"]
+    for remark in remarks:
+        if match := _MARKED.match(remark.text):
+            if "number" in origin and match[1] == _finding_mark(origin["job"], origin["number"]):
+                return remark
+        # Comments of the first version have no mark. Their place is that of the first review.
+        elif (remark.path, remark.line) == (origin["path"], origin["line"]) and (
+                f": {_line(found['title'])}**\n" in f"{remark.text}\n"):
+            return remark
+    return None
+
+
+def fixed_remarks(fixed: Iterable[tuple[str, Mapping[str, Any]]], remarks: Iterable[Placed],
+                  language: str) -> list[tuple[int, str]]:
+    """Comments of this service on fixed findings that do not say so yet: their ID and their new text.
+
+    ``fixed`` are commits and what was fixed with them.
+
+    @relation(REV-005, PROP-015, scope=function)
+    """
+    t = Texts(language)
+    left = sorted(remarks, key=lambda remark: remark.text.startswith(FIXED_MARK))  # those last
+    changed = []
+    for commit, item in fixed:
+        found = item["finding"]
+        chosen = comment_of(found, left)
+        if chosen is None:
+            continue
+        left.remove(chosen)
+        if chosen.text.startswith(FIXED_MARK):
+            continue
+        mark = _MARKED.match(chosen.text)
+        reason = f": {_line(item['reason'])}" if item["reason"] else ""
+        changed.append((chosen.id, "\n".join([
+            FIXED_MARK, *([mark[1]] if mark else []), f"**✓ {t('Fixed with commit {}', commit[:12])}**{reason}",
+            _details(t("The finding"), _finding(found, t))])))
+    return changed
+
+
+def review(data: Mapping[str, Any], job: int, visible: Mapping[str, set[int]], language: str,
+           written: int = 0) -> tuple[str, list[Remark]]:
     """Text of the review and its remarks on lines. ``visible`` are the lines that GitHub shows in the change."""
     t = Texts(language)
-    remarks, others = [], []
-    for found in data["findings"]:
+    remarks: list[Remark] = []
+    others: list[str] = []
+    for number, found in enumerate(data["findings"]):
+        if _stands(found, written):
+            continue
         text = _finding(found, t)
         if found["line"] in visible.get(found["path"], ()):
-            remarks.append(Remark(found["path"], found["line"], text))
+            origin = found.get("origin") or {"job": job, "number": number}  # an earlier review may not have written it
+            remarks.append(Remark(found["path"], found["line"], f"{_finding_mark(origin['job'], origin.get('number', 0))}\n{text}"))
         else:
             others.append(f"{'\n---\n\n' if others else ''}{_code(found['path'])}, {found['line']}\n\n{text}")
     lines = [review_mark(job), f"**{t('Review of commit {}', data['head'][:12])}**"]
