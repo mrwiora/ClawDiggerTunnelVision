@@ -33,7 +33,8 @@ REPO_FILE = ".clawdigger.yml"
 _MAX_FILE = 100_000
 #: Also bots such as "renovate[bot]", and names that a company manages, which contain "_".
 _LOGIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,99}(\[bot\])?")
-_REPOSITORY = re.compile(r"[A-Za-z0-9-]+/[A-Za-z0-9._-]+")
+#: With the longest names, because the receiver of the webhooks also checks text of strangers with it.
+REPOSITORY = re.compile(r"[A-Za-z0-9-]{1,100}/[A-Za-z0-9._-]{1,100}")
 
 #: Clean code principles by their usual abbreviation, with the rule in clean-code.md.
 PRINCIPLES = {
@@ -277,8 +278,8 @@ _INSTALLATION = _mapping({
                         "an address such as https://github.example.com, without a path"),
     }, required=("app_id", "private_key_file")),
     "anthropic": _mapping({"api_key_file": _text}, required=("api_key_file",)),
-    "repositories": _list(_pattern(_REPOSITORY, "a repository as owner/name"), minimum=1),
-    "publish": _list(_pattern(_REPOSITORY, "a repository as owner/name")),
+    "repositories": _list(_pattern(REPOSITORY, "a repository as owner/name"), minimum=1),
+    "publish": _list(_pattern(REPOSITORY, "a repository as owner/name")),
     "guide": _mapping({"model": _choice(*SMALL_PRICES, *PRICES)}),
     "deep": _mapping({"model": _choice(*PRICES)}),
     "data": _text,
