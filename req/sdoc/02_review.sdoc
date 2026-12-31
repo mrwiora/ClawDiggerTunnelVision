@@ -1380,6 +1380,29 @@ RELATIONS:
   VALUE: REV-042
 
 [REQUIREMENT]
+MID: 1706602519d747028f5915a9d2905310
+UID: REV-071
+STATUS: Verified
+STAGE: Base
+TITLE: Shorter wait once all findings are answered
+STATEMENT: >>>
+Once every open finding that stands as a comment in a pull request has a reply or its conversation is closed, the automatic review after a push must wait for a shorter, separately configurable time, by default one minute.
+<<<
+COMMENT: >>>
+[Claude] Derived from a request by the78mole on 31.12.2026.
+<<<
+COMMENT: >>>
+[DE] Kürzere Wartezeit, sobald alle Befunde beantwortet sind
+
+Aussage: Sobald jeder offene Befund, der als Kommentar im Pull Request steht, eine Antwort hat oder seine Unterhaltung geschlossen ist, muss das automatische Review nach einem Push eine kürzere, eigens einstellbare Zeit warten, in der Vorgabe eine Minute.
+
+Kommentar: [Claude] Aus einem Wunsch von the78mole vom 31.12.2026 abgeleitet.
+<<<
+RELATIONS:
+- TYPE: Parent
+  VALUE: REV-005
+
+[REQUIREMENT]
 MID: ba746c58a23543b498b41f13a9f1b9e7
 UID: REV-055
 STATUS: Verified
@@ -1493,3 +1516,28 @@ Kommentar: [Claude] Aus Wünschen von the78mole vom 31.12.2026 abgeleitet.
 RELATIONS:
 - TYPE: Parent
   VALUE: REV-040
+
+[REQUIREMENT]
+MID: 0644398cdf7440a1ad71c34dae9ab2c4
+UID: REV-072
+STATUS: Verified
+STAGE: Base
+TITLE: Start a waiting review at once
+STATEMENT: >>>
+The web page must offer a button for every review of a pull request that nobody has asked for and that waits for further pushes, for its next attempt or for the Batch API. The button starts the review at once and does the same as the command for a review. While such a review waits, its check run must name that command and, if the address of the web page is set, link to the page with the button.
+<<<
+COMMENT: >>>
+[Claude] Derived from a request by the78mole on 31.12.2026. GitHub only shows buttons of its own in check runs that are completed, so the button is on the web page.
+<<<
+COMMENT: >>>
+[DE] Ein wartendes Review sofort starten
+
+Aussage: Die Webseite muss für jedes Review eines Pull Requests, das niemand angefordert hat und das auf weitere Pushes, auf seinen nächsten Versuch oder auf die Batch API wartet, einen Knopf anbieten. Der Knopf startet das Review sofort und macht dasselbe wie der Befehl für ein Review. Solange ein solches Review wartet, muss sein Check-Run diesen Befehl nennen und, wenn die Adresse der Webseite eingetragen ist, auf die Seite mit dem Knopf verlinken.
+
+Kommentar: [Claude] Aus einem Wunsch von the78mole vom 31.12.2026 abgeleitet. GitHub zeigt eigene Knöpfe nur in abgeschlossenen Check-Runs, deshalb ist der Knopf auf der Webseite.
+<<<
+RELATIONS:
+- TYPE: Parent
+  VALUE: REV-050
+- TYPE: Parent
+  VALUE: REV-044

@@ -35,7 +35,8 @@ repositories:
 #   names: []
 #   # Without sign_in, everybody who reaches the page can use it. GitHub, a password or both,
 #   # see docs/installation.md:
-#   # address: https://clawdigger.example.com   # as in the browser, needed for GitHub
+#   # address: https://clawdigger.example.com   # as in the browser, needed for GitHub.
+#   #                                         # A waiting check on GitHub links to it
 #   # sign_in:
 #   #   github:
 #   #     client_id: Iv23...                    # of your GitHub App
@@ -93,6 +94,8 @@ repositories:
 # Seconds between two questions to GitHub, and minutes without a push before a review.
 # poll_seconds: 60
 # quiet_minutes: 5
+# Shorter, once every open finding of the last review has a reply or is closed.
+# quiet_minutes_answered: 1
 
 # Fits to compose.yml.
 data: /data

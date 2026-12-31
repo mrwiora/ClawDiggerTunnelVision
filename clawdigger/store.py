@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 import secrets
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -17,6 +17,12 @@ from typing import Any
 from clawdigger.commands import Command
 from clawdigger.provider import Answer, Usage
 from clawdigger.review import Progress
+
+#: Begins the reason of a job that waits for a limit. Failed attempts from before are still counted then.
+LIMIT = "limit: "
+
+#: In the place of a person, if somebody without a sign-in pressed a button there. No account can have this name.
+WEB_PAGE = "web page"
 
 #: Begins the hidden first line of an answer.
 NOTE_MARK = "<!-- clawdigger:note:"
@@ -212,6 +218,32 @@ class Run:
     number: int  # of the comment, or of the job if there is none
     model: str | None
     dollars: float
+
+
+def can_start_now(job: Mapping[str, Any], now: float) -> bool:
+    """Whether the review of a pull request waits so that a person can start it at once: for further pushes, for the next
+    attempt or for the Batch API.
+
+    One that a person asked for already comes as soon as it can, and only ``force`` helps against a limit.
+    ``job`` has the fields of ``Job``.
+
+    @relation(REV-072, scope=function)
+    """
+    if job["requested"] or not job["number"]:
+        return False
+    if job["batch_since"] is not None:
+        return job["state"] in ("batch", "running")
+    return job["state"] == "waiting" and job["ready_at"] > now and (not job["reason"] or waits_for_attempt(job))
+
+
+def waits_for_attempt(job: Mapping[str, Any]) -> bool:
+    """Whether a waiting job has failed and waits for its next attempt, and not for a limit."""
+    return job["attempts"] > 0 and not job["reason"].startswith(LIMIT)
+
+
+def plain(reason: str) -> str:
+    """The reason of a job as people read it, without the mark for limits."""
+    return reason.removeprefix(LIMIT)
 
 
 class StoreError(Exception):
@@ -439,10 +471,26 @@ class Store:
         return [_job(row) for row in rows]
 
     def hurry(self, job: Job, now: float, comment: int | None = None) -> bool:
-        """A person asks for a review that waits for the Batch API. ``False`` if it is no longer under way."""
+        """A person asks for a review that has begun and waits for the Batch API or the next attempt. So the answers of
+        the model that are paid already are kept. ``False`` if there is nothing to go on with.
+        """
         return self._db.execute(
             "UPDATE jobs SET requested = 1, ready_at = ?, comment = ? "
-            "WHERE id = ? AND batch_since IS NOT NULL AND state IN ('batch', 'running')", (now, comment, job.id)).rowcount > 0
+            "WHERE id = ? AND (batch_since IS NOT NULL AND state IN ('batch', 'running') "
+            "OR state = 'waiting' AND EXISTS (SELECT 1 FROM answers WHERE job = jobs.id))", (now, comment, job.id)).rowcount > 0
+
+    def shorten(self, repository: str, number: int, ready_at: float, answered: bool) -> bool:
+        """Lets the automatic review of a pull request that only waits for further pushes start at ``ready_at``.
+
+        Waits for a limit or another attempt have a reason and stay. ``True``: it still waits for longer than that.
+        """
+        condition = ("repository = ? AND number = ? AND state = 'waiting' AND reason = '' AND NOT requested "
+                     "AND ready_at > ?")
+        if answered:
+            self._db.execute(f"UPDATE jobs SET ready_at = ? WHERE {condition}", (ready_at, repository, number, ready_at))
+            return False
+        return self._db.execute(f"SELECT 1 FROM jobs WHERE {condition}",
+                                (repository, number, ready_at)).fetchone() is not None
 
     def postpone(self, job: Job, ready_at: float, reason: str, attempts: int | None = None) -> None:
         self._db.execute(
@@ -616,9 +664,9 @@ class Store:
             "SELECT command, author, commands.comment AS run, 0 AS asked, 0 AS deep, 0 AS force, model, TOTAL(dollars) AS dollars "
             "FROM commands LEFT JOIN spending ON spending.comment = commands.comment "
             "WHERE repository = :name AND command != '' GROUP BY commands.comment, model "
-            # A review in batches always began by itself, also if a person has asked for it since then.
+            # What began by itself has a group or batches, also if a person has asked for it since then.
             "UNION ALL SELECT IIF(number, '', 'whole' || IIF(deep, ' deep', '')), '', jobs.id, "
-            "number AND requested AND batch_since IS NULL, deep, force, spending.model, "
+            "number AND requested AND author_group = '' AND batch_since IS NULL, deep, force, spending.model, "
             "TOTAL(dollars) FROM spending JOIN jobs ON jobs.id = job "
             "WHERE repository = :name AND spending.comment IS NULL GROUP BY jobs.id, spending.model",
             {"name": repository})
@@ -718,13 +766,19 @@ class Store:
             "WHERE repository = ? AND number = ? ORDER BY posts.job DESC LIMIT 1", (repository, number)).fetchone()
         return row if row and row["state"] == "done" and row["findings"] else None
 
+    def is_list_waiting(self, repository: str, number: int) -> bool:
+        """Whether the newest list of findings of a pull request is still to be written."""
+        row = self._db.execute("SELECT posts.state FROM posts JOIN jobs ON jobs.id = job "
+                               "WHERE repository = ? AND number = ? ORDER BY job DESC LIMIT 1", (repository, number)).fetchone()
+        return row is not None and row["state"] == "waiting"
+
     def checks(self, repository: str) -> list[sqlite3.Row]:
         """Jobs that have an entry among the checks or should get one, the oldest first.
 
         Those that ended without one stay without it, or an update of the service would add many old ones.
         """
         return self._db.execute(
-            "SELECT jobs.id, number, head, jobs.state, jobs.reason, jobs.attempts, jobs.ready_at, "
+            "SELECT jobs.id, number, head, deep, requested, batch_since, jobs.state, jobs.reason, jobs.attempts, jobs.ready_at, "
             "posts.state AS post, verdict, pending, run, shown, progress.data AS progress FROM jobs LEFT JOIN progress ON progress.job = jobs.id LEFT JOIN posts ON posts.job = jobs.id LEFT JOIN checks ON checks.job = jobs.id "
             "WHERE repository = ? AND number > 0 AND (run > 0 OR run IS NULL AND (jobs.state IN ('waiting', 'running', 'batch') "
             "OR jobs.state = 'done' AND posts.state = 'waiting' AND verdict = '')) ORDER BY jobs.id",

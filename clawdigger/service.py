@@ -59,7 +59,7 @@ from clawdigger.settings import (
     for_repository,
 )
 from clawdigger.snapshot import Snapshot, SnapshotError
-from clawdigger.store import NOTE_MARK, Job, Store
+from clawdigger.store import LIMIT, NOTE_MARK, WEB_PAGE, Job, Store, can_start_now
 from clawdigger.texts import Texts, translate
 from clawdigger.wake import Wake
 
@@ -233,7 +233,7 @@ class Service:
                 if ask:
                     self._listen(repository)
                 self._show_checks(repository)
-                self._follow(repository, pulls)
+                settled = self._follow(repository, pulls) and settled
         except (PlatformError, KeyError, TypeError) as error:
             log.error("%s: %s", repository, error if isinstance(error, PlatformError) else repr(error))
             return
@@ -279,22 +279,34 @@ class Service:
                 self._tell_pause(added)
         return pulls, settled
 
-    def _follow(self, repository: str, pulls: list[Pull]) -> None:
+    def _follow(self, repository: str, pulls: list[Pull]) -> bool:
         """Writes the list of findings again after somebody has closed or opened a conversation.
 
         GitHub does not say so in the list of pull requests, so every one with findings is asked for. This asks no model.
 
-        @relation(REV-054, scope=function)
+        A review that waits for further pushes comes sooner if every open finding has an answer. Gives whether nothing is
+        left that only another look finds: no webhook tells of an answer.
+
+        @relation(REV-054, REV-071, scope=function)
         """
+        settled = True
+        soon = self._clock() + 60 * self._settings.quiet_minutes_answered
         for pull in pulls:
             shown = self._store.last_list(repository, pull.number)
             if shown is None or shown["conversations"] == "{}":
+                if (self._store.is_list_waiting(repository, pull.number)
+                        and self._store.shorten(repository, pull.number, soon, answered=False)):
+                    settled = False  # the answers can only be looked at once the list is written
                 continue
             before = json.loads(shown["conversations"] or "null")
-            if before is None or before != _closed(before, self._platform.conversations(repository, pull.number)):
+            talks = self._platform.conversations(repository, pull.number) if before else {}
+            if before and self._store.shorten(repository, pull.number, soon, _answered(before, talks)):
+                settled = False
+            if before is None or before != _closed(before, talks):
                 log.info("%s#%d: conversations were closed or opened, the list of findings is written again",
                          repository, pull.number)
                 self._store.renew_post(shown["job"], self._clock())
+        return settled
 
     def _may_be_reviewed(self, repository: str, pull: Pull) -> tuple[bool, str]:
         """Also gives the group of the author, which decides about batches.
@@ -471,6 +483,33 @@ class Service:
                                     deep=order == "deep")
             self._control.finish_order(repository)
 
+    def starts(self) -> None:
+        """Starts the waiting reviews for which a person has pressed the button on the web page.
+
+        This does the same as the command ``review``, so the limits hold here, too.
+
+        @relation(REV-072, scope=function)
+        """
+        if not self._control.possible:  # as for orders: it would be carried out again and again
+            return
+        for number, person in sorted(self._control.starts().items()):
+            self._control.finish_start(number)  # first, or an error would repeat it every few seconds
+            job = self._store.job(number)
+            if (job is None or not can_start_now(vars(job), self._clock())
+                    or job.repository not in self._settings.repositories
+                    or self._control.paused_since(job.repository) is not None):
+                log.info("job %d is not started from the web page, because it does not wait any more or is paused", number)
+                continue
+            log.info("%s#%d: job %d is started from the web page", job.repository, job.number, number)
+            by = -number  # in the place of a comment, whose numbers are positive
+            try:
+                self.request(job.repository, job.number, force=False, deep=job.deep, comment=by)
+            except (PlatformError, KeyError, TypeError) as error:
+                log.error("%s#%d: not started: %s", job.repository, job.number, error)
+                continue
+            self._store.finish_command(by, job.repository, job.number, "", self._clock(),
+                                       str(commands.Command("review", job.deep)), person or WEB_PAGE)
+
     def _carry_out(self, repository: str, order: str) -> None:
         now = self._clock()
         job = self._store.open_whole(repository)
@@ -618,11 +657,17 @@ class Service:
             # What is finished keeps its language, or a new setting would write all old entries again.
             language = before.get("language", "English") if before.get("status") == "completed" else (
                 self._language(repository))
-            wanted = publish.check(dict(row), self._texts(language), self._clock())
+            slug = self._platform.own_name().removesuffix("[bot]")
+            # Both the command and the button only where they start the review.
+            may = can_start_now(dict(row), self._clock()) and self._control.paused_since(repository) is None
+            command = f"@{slug} {commands.Command('review', bool(row['deep']))}" if may else ""
+            wanted = publish.check(dict(row), self._texts(language), self._clock(), command)
             shown = json.dumps(vars(wanted) | {"language": language}) if wanted else ""
             if wanted is None or json.loads(shown) == {"language": language} | before:
                 continue
             address = f"{self._settings.url}/{repository}/pull/{row['number']}"
+            if self._settings.web_address and may:
+                address = f"{self._settings.web_address}/jobs/{row['id']}"
             try:
                 run = self._platform.show_check(repository, row["head"], row["id"], row["run"], address, wanted)
             except PlatformError as error:
@@ -674,7 +719,7 @@ class Service:
         latest = self._store.latest_job(repository, number)
         if latest and latest.head == pull.head and latest.deep == deep:
             if self._store.hurry(latest, self._clock(), comment):
-                return latest.id  # goes on at once with what the batches have found
+                return latest.id  # goes on at once with what it has found so far
             if latest.state == "running" or (latest.state == "waiting" and latest.requested and latest.force >= force):
                 return latest.id
         job = self._add(repository, pull, ready_at=self._clock(), requested=True, force=force, deep=deep,
@@ -994,7 +1039,7 @@ class Service:
                 self._tell(job, "The review waits about {} h: {}.", math.ceil((decision.ready_at - now) / 3600),
                            decision.reason, force=True)
             log.info("%s: waits, %s", name, decision.reason)
-            self._store.postpone(job, decision.ready_at, decision.reason)
+            self._store.postpone(job, decision.ready_at, LIMIT + decision.reason)
             return
         if not begun:
             log.info("%s: review with %s starts%s, %d lines, about %.2f $", name, settings.model,
@@ -1048,6 +1093,15 @@ def _closed(comments: Iterable[str], conversations: dict[int, Conversation]) -> 
     return {comment: int(comment) in conversations and conversations[int(comment)].closed for comment in comments}
 
 
+def _answered(comments: Iterable[str], conversations: dict[int, Conversation]) -> bool:
+    """Whether somebody has replied in each of these conversations or closed it. This service never replies there.
+
+    A comment that was deleted has no conversation any more and does not count. If none is left, nothing was answered.
+    """
+    talks = [conversations[int(comment)] for comment in comments if int(comment) in conversations]
+    return bool(talks) and all(talk.closed or talk.answered for talk in talks)
+
+
 def _help(t: publish.Texts, slug: str) -> str:
     lines = [("review", "review what is new"), ("review deep", "the whole change again with the better model"),
              ("review force", "also beyond the limits"), ("guide", "write the guide again"),
@@ -1090,6 +1144,10 @@ def serve(settings: Settings, platform: Platform, provider: NewProvider, stop: t
                 service.orders()
             except Exception:
                 log.exception("the orders from the web page are not readable")
+            try:
+                service.starts()
+            except Exception:
+                log.exception("the starts from the web page are not readable")
             try:
                 service.wake()
             except Exception:

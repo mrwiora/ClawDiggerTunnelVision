@@ -131,6 +131,7 @@ class Settings:
     checkers: Path | None = None
     poll_seconds: int = 60
     quiet_minutes: int = 5
+    quiet_minutes_answered: int = 1  # once every open finding has an answer
     authors: tuple[str, ...] = ("maintainers",)
     allow: tuple[int | str, ...] = ()  # numbers of accounts, or names in lower case
     block: tuple[int | str, ...] = ()
@@ -275,6 +276,7 @@ _INSTALLATION = _mapping({
     "checkers": _text,
     "poll_seconds": _integer(20, 3600),
     "quiet_minutes": _integer(0, 1440),
+    "quiet_minutes_answered": _integer(0, 1440),
     "people": _mapping({"authors": _list(_choice(*GROUPS)), "allow": _list(_account), "block": _list(_account),
                         "commands": _list(_choice(*GROUPS)), "deep": _list(_choice(*GROUPS))}),
     "models": _list(_choice(*PRICES), minimum=1),
@@ -383,7 +385,7 @@ def installation(text: str) -> Settings:
     if "url" in github:
         values["url"] = github["url"]
     values |= {key: Path(found[key]) for key in ("data", "control", "wake", "checkers") if key in found}
-    values |= {key: found[key] for key in ("poll_seconds", "quiet_minutes") if key in found}
+    values |= {key: found[key] for key in ("poll_seconds", "quiet_minutes", "quiet_minutes_answered") if key in found}
     return Settings(**values)
 
 
