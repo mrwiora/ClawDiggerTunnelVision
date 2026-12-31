@@ -18,6 +18,8 @@ PRICES = {
     "claude-opus-5-5": (4.0, 20.0, 0.20),
     "claude-fable-5-2": (8.0, 40.0, 0.20),
 }
+#: What a batch costs of these prices.
+BATCH_SHARE = 0.5
 #: Models that only write the reviewer's guide, for short prompts and for prompts of more than LONG_PROMPT tokens.
 SMALL_PRICES = {"claude-haiku-5-5": ((0.10, 0.50, 0.01), (0.50, 2.50, 0.05))}
 LONG_PROMPT = 100_000
@@ -81,6 +83,8 @@ class Answer:
 
 class Provider(Protocol):
     model: str
+    #: Called before every request to the model. What it raises ends ``ask``.
+    before_request: Callable[[], None]
 
     def ask(
         self, system: str, material: str, task: str, tools: list[Tool], schema: dict[str, Any]
@@ -122,6 +126,7 @@ class AnthropicProvider:
         self.max_cost = max_cost
         self._spent = 0.0
         self._on_usage = on_usage
+        self.before_request: Callable[[], None] = lambda: None
         self._client = client or anthropic.Anthropic(max_retries=5)
 
     def ask(
@@ -135,6 +140,7 @@ class AnthropicProvider:
                 raise ProviderError(f"cost limit of {self.max_cost:.2f} $ reached", usage)
             if tools:  # without tools, the API refuses a choice
                 talk.request["tool_choice"] = {"type": "none" if talk.turns == MAX_TURNS else "auto"}
+            self.before_request()
             try:
                 message, batched = self._send(talk)
             except anthropic.AnthropicError as error:
@@ -170,7 +176,7 @@ class AnthropicProvider:
     def _count(self, message: Any, batched: bool) -> Usage:
         used = _usage(message.usage)
         if batched:
-            used.saved = used.cost(self.model) / 2
+            used.saved = used.cost(self.model) * (1 - BATCH_SHARE)
         return used
 
     def _load(self) -> Conversation | None:

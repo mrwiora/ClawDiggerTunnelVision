@@ -10,6 +10,7 @@ import os
 import sqlite3
 import threading
 from collections.abc import Iterator
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -339,6 +340,62 @@ def test_whole_repository_is_ordered_and_confirmed(site: Site) -> None:
     assert "a/b, whole repository" in site.get("/")[1]
 
 
+def test_whole_repository_in_batches_and_at_a_time(site: Site) -> None:
+    """@relation(REV-073, REV-074, scope=function)"""
+    order = site.control / "order-a%2Fb"
+    number = site.store.offer("a/b", "c" * 40, "Whole repository", False, [(5, ("a.py",))], [], 12.5, NOW)
+    _, page = site.get("/repositories/a/b")
+    assert "or 6.25 $ with the Batch API" in page
+    assert 'type="time" name="at" value="04:00"' in page
+    assert 'http-equiv="refresh"' not in page  # it would undo what somebody is choosing
+    assert '<button formmethod="dialog" hidden></button><label' in page  # the Enter key presses the first button
+    assert site.send(f"batch=on&at=04%3A00&action=start-{number}") == 303
+    assert order.read_text() == f"start {number} batch"
+    assert site.send(f"batch=on&by=&at=04%3A00&action=start-{number}") == 303
+    assert order.read_text() == f"start {number} batch"
+    assert site.send(f"by=06%3A00&at=04%3A00&action=start-{number}") == 303
+    assert order.read_text() == f"start {number}"  # the page hides this time without the check mark
+    assert site.send(f"batch=on&by=03%3A00&at=04%3A00&action=later-{number}") == 303
+    start, by = order.read_text().removeprefix(f"start {number} ").split(" batch by=")
+    assert int(by) - int(start) == 23 * 3600  # counted from the start
+    assert site.send(f"batch=on&by=3&action=start-{number}") == 400
+    assert site.send(f"at=04%3A00&action=later-{number}") == 303
+    at = int(order.read_text().removeprefix(f"start {number} "))
+    assert 0 < at - NOW <= 25 * 3600
+    assert f"{datetime.fromtimestamp(at):%H:%M:%S}" == "04:00:00"
+    assert site.send(f"batch=on&at=4&action=later-{number}") == 400
+    assert site.send(f"batch=on&action=later-{number}") == 400
+    order.unlink()
+    job = site.store.job(number)
+    assert job
+    site.store.start_whole(job, at, True, at + 3600)
+    _, page = site.get("/repositories/a/b")
+    assert "<p>Starts at " in page
+    assert ", with the Batch API, finished by about " in page
+    assert "of about 6.25 $" in page
+    assert f'value="stop-{number}">Stop<' in page
+    assert f'value="abort-{number}"' not in page  # nothing has begun
+    site.store.begin(job, "claude-sonnet-5-6", 6.25, NOW)
+    site.store.begin_part(job, 1)
+    _, page = site.get("/repositories/a/b")
+    assert f'value="stop-{number}">Stop</button><button name="action" value="abort-{number}">Stop at once<' in page
+    assert 'role="tooltip"' in page
+    assert site.send(f"action=abort-{number}") == 303
+    assert order.read_text() == f"abort {number}"
+    order.unlink()
+    site.store.stop_parts(job, NOW, "stopped")
+    _, page = site.get("/repositories/a/b")
+    assert f'value="stop-{number}"' not in page
+    assert f'value="abort-{number}"' in page
+
+
+@pytest.mark.parametrize(("clock_time", "hours"), [("13:00", 1), ("12:00", 24), ("11:30", 23.5)])
+def test_next_time_of_the_day(clock_time: str, hours: float) -> None:
+    """@relation(REV-074, scope=function)"""
+    noon = datetime(2026, 6, 15, 12).timestamp()
+    assert web._next(clock_time, noon) - noon == hours * 3600
+
+
 def test_result_of_a_whole_repository(site: Site) -> None:
     number = site.store.offer("a/b", "c" * 40, "Whole repository", False, [(5, ("a.py",))], [], 1, NOW)
     job = site.store.job(number)
@@ -367,7 +424,8 @@ def test_result_of_a_whole_repository(site: Site) -> None:
     assert '/advisories/GHSA-1">Draft of a security advisory</a>' in site.get(f"/jobs/{number}")[1]
 
 
-@pytest.mark.parametrize("body", ["action=start-", "action=start-x", "action=start 1", "action=pause&x=1", "action=deep\n"])
+@pytest.mark.parametrize("body", ["action=start-", "action=start-x", "action=start 1", "action=pause&x=1", "action=deep\n",
+                                  "action=pause&at=04%3A00", "action=start-1&action=stop-1", "action=later-1&at=24%3A00"])
 def test_orders_that_are_refused(site: Site, body: str) -> None:
     assert site.send(body) == 400
     assert os.listdir(site.control) == []

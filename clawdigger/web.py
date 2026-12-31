@@ -6,7 +6,7 @@ pause a repository, order a review of all of it and start a waiting review, whic
 the service then carries out. Titles and findings contain text of strangers, so
 everything goes through ``_e`` and the page allows no scripts.
 
-@relation(REV-040, REV-048, REV-049, REV-050, REV-052, REV-057, REV-059, REV-072, PROP-014, PROP-017, scope=file)
+@relation(REV-040, REV-048, REV-049, REV-050, REV-052, REV-057, REV-059, REV-072, REV-074, PROP-014, PROP-017, scope=file)
 """
 
 from __future__ import annotations
@@ -23,11 +23,12 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
 from typing import Any
-from urllib.parse import parse_qs, quote, urlsplit
+from urllib.parse import parse_qs, parse_qsl, quote, urlsplit
 
 from clawdigger import limits, project, signin
 from clawdigger.control import Control
 from clawdigger.github import Send, send
+from clawdigger.provider import BATCH_SHARE
 from clawdigger.publish import confidential
 from clawdigger.settings import Settings
 from clawdigger.signin import SignIn, SignInError
@@ -110,6 +111,19 @@ _GERMAN = {
     "security advisory, or only here if GitHub does not allow one.":
         "Das Ergebnis kommt auch als Issue auf GitHub. Was eine Sicherheitslücke sein könnte, steht nicht darin, sondern "
         "in einem privaten Entwurf einer Security Advisory, oder nur hier, wenn GitHub keinen zulässt.",
+    "or {} with the Batch API": "oder {} über die Batch API",
+    "Use the Batch API: half the price, but it takes many hours":
+        "Batch API nutzen: halber Preis, dauert aber viele Stunden",
+    "Finished by about (optional)": "Fertig bis etwa (freiwillig)",
+    "If batches would take too long for this time, the rest goes on without them. That costs more, at most about as "
+    "much as without the Batch API. The limits still hold.":
+        "Dauern Batches für diese Uhrzeit zu lange, läuft der Rest rechtzeitig ohne sie weiter. Das kostet mehr, höchstens "
+        "etwa so viel wie ohne Batch API. Die Limits gelten weiter.",
+    "finished by about {}": "fertig bis etwa {}",
+    "Start scheduled": "Geplant starten", "Start at this time": "Zu dieser Zeit starten",
+    "The review starts when this time comes next, and reviews the commit named above.":
+        "Das Review startet, wenn es das nächste Mal so spät ist, und prüft den oben genannten Commit.",
+    "Starts at {}": "Startet um {}", "with the Batch API": "über die Batch API",
     "Issue {}": "Issue {}", "Draft of a security advisory": "Entwurf einer Security Advisory", "On GitHub": "Auf GitHub",
     "is being written": "wird geschrieben", "could not be written": "ließ sich nicht schreiben",
     "Confidential findings only stand here: {}": "Vertrauliche Befunde stehen nur hier: {}",
@@ -124,8 +138,16 @@ _GERMAN = {
         "Teilen und läuft von selbst weiter. Reviews von Pull Requests kommen zuerst dran, müssen dann aber auch auf die "
         "Limits warten.",
     "{} of {} parts are finished, {} of about {}.": "{} von {} Teilen sind fertig, {} von rund {}.",
-    "If you stop it, a part that has begun is still finished. What is finished becomes the result.":
-        "Beendest du es, läuft ein begonnener Teil noch fertig. Was fertig ist, wird zum Ergebnis.",
+    "Stop at once": "Sofort stoppen", "What is the difference?": "Was ist der Unterschied?",
+    "No new part begins. Parts that have begun are still finished, which goes on to cost money and can take hours with "
+    "the Batch API.":
+        "Es beginnt kein neuer Teil. Begonnene Teile laufen noch fertig. Das kostet weiter Geld und kann mit der Batch API "
+        "Stunden dauern.",
+    "Parts that have begun are given up, too. What they have cost is lost. Waiting batches are taken back and only cost "
+    "something if the model is already working on them.":
+        "Auch begonnene Teile werden aufgegeben. Was sie gekostet haben, ist verloren. Wartende Batches werden "
+        "zurückgenommen und kosten nur etwas, wenn das Modell schon daran arbeitet.",
+    "Finished parts become the result either way.": "Fertige Teile werden in beiden Fällen zum Ergebnis.",
     "Last time:": "Zuletzt:",
     "Repository": "Repository", "Total": "Summe", "Day": "Tag", "This page does not exist.": "Diese Seite gibt es nicht.",
     "Sign in": "Anmelden", "Sign out": "Abmelden", "Sign in with GitHub": "Mit GitHub anmelden", "Name": "Name",
@@ -360,7 +382,9 @@ class Page(Frame):
                 f"<h2>{self._t('Commands')}</h2>", self._commands(name)]
         parts += [f"<h2>{self._t('Reviews')}</h2>", self._reviews(before, _address(name), name)]
         # Without scripts, only loading it again can show what the service has done.
-        busy = before is None and (self._store.open_whole(name) or self._control.order(name))
+        # An offer changes nothing by itself, and loading it again would undo what somebody is just choosing.
+        job = self._store.open_whole(name)
+        busy = before is None and (job and job.state != "offered" or self._control.order(name))
         return self.html(_e(name), "".join(parts), refresh=5 if self._control.order(name) else 60 if busy else 0)
 
     def _button(self, value: str, text: str) -> str:
@@ -391,16 +415,59 @@ class Page(Frame):
             text = self._t("It uses the same limits as the reviews of pull requests. If they are used up, it waits "
                            "between two parts and goes on by itself. Reviews of pull requests come first, but then also "
                            "have to wait for the limits.")
-            return (f'<p class="number">{self._t("About {}", self._dollars(job.estimate))}</p><p>{facts}</p>'
-                    + form.format(self._button(f"start-{job.id}", "Start") + self._button(f"stop-{job.id}", "Do not start"))
-                    + f'<p class="quiet">{text}</p>{self._limits()}')
+            half = self._t("or {} with the Batch API", self._dollars(job.estimate * BATCH_SHARE))
+            return (f'<p><span class="number">{self._t("About {}", self._dollars(job.estimate))}</span> {half}</p>'
+                    f'<p>{facts}</p><form method="post" action="{_address(name)}">{self._start_whole(job)}</form>'
+                    f'<p class="quiet">{text}</p>{self._limits()}')
         when = f" {self._t('from {}', self._time(job.ready_at))}" if job.state == "waiting" else ""
+        result = self._store.whole_result(job)
+        state = self._t(job.state) + when
+        if job.state == "waiting" and not (job.reason or job.model) and job.ready_at > self._now:
+            state = self._t("Starts at {}", self._time(job.ready_at))
+        if result["batch"] and job.state != "batch":
+            state += f", {self._t('with the Batch API')}"
+        if result["finish_by"]:
+            state += f", {self._t('finished by about {}', self._time(result['finish_by']))}"
         reason = f": {_e(plain(job.reason))}" if job.reason else ""
         so_far = self._t("{} of {} parts are finished, {} of about {}.", count["done"], count["total"],
                          self._dollars(self._store.cost(job)), self._dollars(job.estimate))
-        stop = form.format(self._button(f"stop-{job.id}", "Stop")) if count["open"] else ""
-        text = self._t("If you stop it, a part that has begun is still finished. What is finished becomes the result.")
-        return f'<p>{self._t(job.state)}{when}{reason}</p><p>{so_far}</p>{stop}<p class="quiet">{text}</p>'
+        buttons = [] if result["ended"] else [self._button(f"stop-{job.id}", "Stop")]
+        if job.model:  # otherwise nothing has begun, and both would do the same
+            buttons += [self._button(f"abort-{job.id}", "Stop at once"), self._about_stopping()]
+        stop = form.format("".join(buttons)) if count["open"] else ""
+        return f'<p>{state}{reason}</p><p>{so_far}</p>{stop}'
+
+    def _about_stopping(self) -> str:
+        """Shows itself under the mouse and with the keyboard focus, which a touch also gives. @relation(REV-076, scope=function)"""
+        rows = [("Stop", ("No new part begins. Parts that have begun are still finished, which goes on to cost money and can "
+                          "take hours with the Batch API.")),
+                ("Stop at once", ("Parts that have begun are given up, too. What they have cost is lost. Waiting batches are "
+                                  "taken back and only cost something if the model is already working on them."))]
+        text = "".join(f"<span><strong>{self._t(name)}:</strong> {self._t(what)}</span>" for name, what in rows)
+        return (f'<span class="info" tabindex="0" role="button" aria-label="{self._t("What is the difference?")}" '
+                f'aria-describedby="about-stopping">ⓘ<span class="tip" role="tooltip" id="about-stopping">{text}'
+                f'<span>{self._t("Finished parts become the result either way.")}</span></span></span>')
+
+    def _start_whole(self, job: Job) -> str:
+        """The Enter key presses the first button. That one does nothing outside of a dialog, so only a button that
+        somebody chooses starts something.
+
+        @relation(REV-073, REV-074, REV-075, scope=function)
+        """
+        return ('<button formmethod="dialog" hidden></button><label class="choice"><input type="checkbox" name="batch" value="on">'
+                f'{self._t("Use the Batch API: half the price, but it takes many hours")}</label>'
+                f'<div class="only-batch"><label class="choice">{self._t("Finished by about (optional)")}'
+                '<input type="time" name="by"></label><p class="quiet">'
+                + self._t("If batches would take too long for this time, the rest goes on without them. That costs more, at "
+                          "most about as much as without the Batch API. The limits still hold.") + '</p></div>'
+                f'<div class="switch">{self._button(f"start-{job.id}", "Start")}'
+                f'{self._button(f"stop-{job.id}", "Do not start")}</div>'
+                f'<details><summary class="button">{self._t("Start scheduled")}</summary><div class="switch">'
+                f'<input type="time" name="at" value="{self._settings.whole_start}" required '
+                f'aria-label="{self._t("Start scheduled")}">'
+                f'{self._button(f"later-{job.id}", "Start at this time")}</div>'
+                f'<p class="quiet">{self._t("The review starts when this time comes next, and reviews the commit named above.")}'
+                '</p></details>')
 
     def _last(self, name: str) -> str:
         job: Job | None = self._store.latest_job(name, 0)
@@ -619,6 +686,42 @@ def _address(repository: str) -> str:
     return f"/repositories/{quote(repository)}"
 
 
+def _next(clock_time: str, now: float) -> float:
+    """When it is this time next, in the time zone of the page."""
+    hour, minute = map(int, clock_time.split(":"))
+    today = datetime.fromtimestamp(now).replace(hour=hour, minute=minute, second=0, microsecond=0)
+    at = today.timestamp()
+    return at if at > now else (today + timedelta(days=1)).timestamp()
+
+
+def _order(body: bytes, now: float) -> str:
+    """What a form of a repository asks for, as the service reads it, or nothing if it is not one of these forms.
+
+    @relation(REV-052, REV-073, REV-074, REV-075, scope=function)
+    """
+    pairs = parse_qsl(body.decode("ascii", "replace"), keep_blank_values=True)
+    fields = dict(pairs)
+    action = fields.pop("action", "")
+    if action in ("pause", "end", "standard", "deep") and len(pairs) == 1:
+        return action
+    match = re.fullmatch(r"(start|later|stop|abort)-([0-9]{1,15})", action)
+    if match is None or len(fields) + 1 != len(pairs) or not fields.keys() <= {"batch", "at", "by"}:
+        return ""
+    if match[1] in ("stop", "abort"):
+        return f"{match[1]} {match[2]}"
+    order, start = f"start {match[2]}", now
+    batch, by = fields.get("batch") == "on", fields.get("by", "")
+    if any(value and not re.fullmatch(r"([01][0-9]|2[0-3]):[0-5][0-9]", value) for value in (fields.get("at"), by)):
+        return ""
+    if match[1] == "later":
+        if not fields.get("at"):
+            return ""
+        start = _next(fields["at"], now)
+        order += f" {start:.0f}"
+    # Without the check mark, the page does not show the second time.
+    return order + (" batch" if batch else "") + (f" by={_next(by, start):.0f}" if batch and by else "")
+
+
 def _step(high: float) -> float:
     """A round distance between the lines, so that there are at most five."""
     step = 0.1
@@ -717,21 +820,21 @@ def server(settings: Settings, address: tuple[str, int], clock: Callable[[], flo
             body = self.rfile.read(int(length)) if re.fullmatch(r"[0-9]{1,3}", length) else b""
             if job:
                 return self._start(int(job[1]), body, person)
-            action = re.fullmatch(rb"action=(pause|end|standard|deep|(start|stop)-([0-9]{1,15}))", body)
-            if action is None:
+            order = _order(body, clock())
+            if not order:
                 return self._send(HTTPStatus.BAD_REQUEST, "Unknown action.", "text/plain")
             try:
-                if body == b"action=pause":
+                if order == "pause":
                     control.pause(name)
-                elif body == b"action=end":
+                elif order == "end":
                     control.end_pause(name)
                 else:
-                    control.give_order(name, action[1].decode().replace("-", " "))
+                    control.give_order(name, order)
             except OSError as error:
                 log.error("%s: %s", name, error)
                 return self._send(HTTPStatus.INTERNAL_SERVER_ERROR, "This could not be saved. See the log.",
                                   "text/plain")
-            log.info("%s: %s%s", name, signin.in_one_line(action[1].decode()), f" by {person}" if person else "")
+            log.info("%s: %s%s", name, signin.in_one_line(order), f" by {person}" if person else "")
             return self._go(self.path)
 
         def _start(self, job: int, body: bytes, person: str) -> None:

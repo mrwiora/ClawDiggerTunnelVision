@@ -903,17 +903,17 @@ STATUS: Implemented
 STAGE: Base
 TITLE: Requested reviews start at once
 STATEMENT: >>>
-A review that a person requests must not wait for the Batch API.
+A review that a person requests must not wait for the Batch API, except for a review of a whole repository if the person has chosen it.
 <<<
 COMMENT: >>>
-[Claude] Derived from the specification by the78mole of 30.12.2026.
+[Claude] Derived from the specification by the78mole of 30.12.2026. The exception follows the request of 31.12.2026, see REV-073.
 <<<
 COMMENT: >>>
 [DE] Angeforderte Reviews sofort
 
-Aussage: Ein Review, das eine Person anfordert, darf nicht auf die Batch API warten.
+Aussage: Ein Review, das eine Person anfordert, darf nicht auf die Batch API warten, außer beim Review eines ganzen Repositorys, wenn die Person sie gewählt hat.
 
-Kommentar: [Claude] Aus der Vorgabe von the78mole vom 30.12.2026 abgeleitet.
+Kommentar: [Claude] Aus der Vorgabe von the78mole vom 30.12.2026 abgeleitet. Die Ausnahme folgt dem Wunsch vom 31.12.2026, siehe REV-073.
 <<<
 RELATIONS:
 - TYPE: Parent
@@ -1564,3 +1564,99 @@ RELATIONS:
   VALUE: REV-050
 - TYPE: Parent
   VALUE: REV-044
+
+[REQUIREMENT]
+MID: f778d8fce43c4b61b3a4faff25ad3160
+UID: REV-073
+STATUS: Verified
+STAGE: Base
+TITLE: A whole repository with the Batch API
+STATEMENT: >>>
+When a person confirms a review of a whole repository, the web page must offer the Batch API for it and show the expected cost with and without it.
+<<<
+COMMENT: >>>
+[Claude] Derived from a request by the78mole on 31.12.2026.
+<<<
+COMMENT: >>>
+[DE] Ein ganzes Repository über die Batch API
+
+Aussage: Wenn eine Person ein Review eines ganzen Repositorys bestätigt, muss die Webseite dafür die Batch API anbieten und die voraussichtlichen Kosten mit und ohne sie zeigen.
+
+Kommentar: [Claude] Aus einem Wunsch von the78mole vom 31.12.2026 abgeleitet.
+<<<
+RELATIONS:
+- TYPE: Parent
+  VALUE: REV-052
+- TYPE: Parent
+  VALUE: REV-037
+
+[REQUIREMENT]
+MID: b21dba249fd54a0fa397b1447345169c
+UID: REV-074
+STATUS: Verified
+STAGE: Base
+TITLE: Scheduled start for a whole repository
+STATEMENT: >>>
+When a person confirms a review of a whole repository, the web page must offer to start it at a time of the day that the person chooses. The settings of the installation must hold the time that the web page suggests.
+<<<
+COMMENT: >>>
+[Claude] Derived from a request by the78mole on 31.12.2026.
+<<<
+COMMENT: >>>
+[DE] Geplanter Start für ein ganzes Repository
+
+Aussage: Wenn eine Person ein Review eines ganzen Repositorys bestätigt, muss die Webseite anbieten, es zu einer Uhrzeit zu starten, die die Person wählt. Die Einstellungen der Installation müssen die Uhrzeit enthalten, die die Webseite vorschlägt.
+
+Kommentar: [Claude] Aus einem Wunsch von the78mole vom 31.12.2026 abgeleitet.
+<<<
+RELATIONS:
+- TYPE: Parent
+  VALUE: REV-052
+- TYPE: Parent
+  VALUE: REV-030
+
+[REQUIREMENT]
+MID: 338585586955419883e94ee366802981
+UID: REV-075
+STATUS: Verified
+STAGE: Base
+TITLE: Time by which a whole repository should be finished
+STATEMENT: >>>
+For a review of a whole repository with the Batch API, a person must be able to choose by which time it should be finished. If the rest would probably not be ready in time otherwise, the service must go on without batches early enough. The web page must say that this costs more.
+<<<
+COMMENT: >>>
+[Claude] Derived from a request by the78mole on 31.12.2026. That the rest goes on at the full price is an addition by Claude.
+<<<
+COMMENT: >>>
+[DE] Uhrzeit, bis zu der ein ganzes Repository fertig sein soll
+
+Aussage: Für ein Review eines ganzen Repositorys über die Batch API muss eine Person wählen können, bis wann es fertig sein soll. Würde der Rest sonst voraussichtlich nicht rechtzeitig fertig, muss der Dienst früh genug ohne Batches weitermachen. Die Webseite muss sagen, dass das mehr kostet.
+
+Kommentar: [Claude] Aus einem Wunsch von the78mole vom 31.12.2026 abgeleitet. Dass der Rest zum vollen Preis weiterläuft, ist eine Ergänzung von Claude.
+<<<
+RELATIONS:
+- TYPE: Parent
+  VALUE: REV-073
+
+[REQUIREMENT]
+MID: 5be9e4731c014a86a2b6fde509c9e99b
+UID: REV-076
+STATUS: Verified
+STAGE: Base
+TITLE: Stop the review of a whole repository at once
+STATEMENT: >>>
+Besides the button that lets parts finish that have begun, the web page must offer one that stops the review of a whole repository at once and takes back waiting batches. An info symbol next to the buttons must explain the difference.
+<<<
+COMMENT: >>>
+[Claude] Derived from a request by the78mole on 31.12.2026.
+<<<
+COMMENT: >>>
+[DE] Das Review eines ganzen Repositorys sofort stoppen
+
+Aussage: Neben dem Knopf, der begonnene Teile fertig laufen lässt, muss die Webseite einen anbieten, der das Review eines ganzen Repositorys sofort stoppt und wartende Batches zurücknimmt. Ein Info-Symbol neben den Knöpfen muss den Unterschied erklären.
+
+Kommentar: [Claude] Aus einem Wunsch von the78mole vom 31.12.2026 abgeleitet.
+<<<
+RELATIONS:
+- TYPE: Parent
+  VALUE: REV-052
