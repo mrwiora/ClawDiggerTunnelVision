@@ -11141,6 +11141,182 @@
     "unknown": [
      [
       1,
+      "?"
+     ]
+    ]
+   },
+   "text": "\"\": 1\n"
+  },
+  {
+   "settings": {
+    "after_push": true,
+    "approve": false,
+    "batch": [
+     "outside"
+    ],
+    "check_status": false,
+    "clean_code": true,
+    "effort": "medium",
+    "enabled": true,
+    "ignore": [
+     "**/*.lock",
+     "**/package-lock.json",
+     "**/npm-shrinkwrap.json",
+     "**/pnpm-lock.yaml",
+     "**/go.sum",
+     "**/gradle.lockfile",
+     "**/*.min.js",
+     "**/*.min.css",
+     "**/*.map"
+    ],
+    "language": "English",
+    "model": "claude-sonnet-5-6",
+    "need_parent": null,
+    "not_approved": [
+     ".github/**",
+     ".clawdigger.yml",
+     ".clawdigger/**",
+     "**/migrations/**",
+     "**/*.sql",
+     "**/*.tf"
+    ],
+    "only_people_approve": false,
+    "overruled": "",
+    "own_rules": [],
+    "principles": [
+     "DRY",
+     "KISS",
+     "BOO",
+     "FCOI",
+     "IOSP",
+     "RCA",
+     "SLA",
+     "SRP",
+     "SOC",
+     "SCC",
+     "ISP",
+     "DIP",
+     "LSP",
+     "POLA",
+     "IHP",
+     "OCP",
+     "TDA",
+     "LOD",
+     "IRD",
+     "YAGNI",
+     "COMP"
+    ],
+    "rules": [],
+    "status_names": {
+     "agreed": [
+      "Agreed",
+      "Approved",
+      "Accepted"
+     ],
+     "implemented": [
+      "Implemented"
+     ],
+     "proposed": [
+      "Proposed",
+      "Draft"
+     ],
+     "verified": [
+      "Verified"
+     ]
+    },
+    "unknown": [
+     [
+      1,
+      "clean_code"
+     ]
+    ]
+   },
+   "text": "clean_code: {'': 1}\n"
+  },
+  {
+   "error": ".clawdigger.yml, line 1: expected a text in one line",
+   "text": "rules: ['', kicad]\n"
+  },
+  {
+   "settings": {
+    "after_push": true,
+    "approve": false,
+    "batch": [
+     "outside"
+    ],
+    "check_status": false,
+    "clean_code": true,
+    "effort": "medium",
+    "enabled": true,
+    "ignore": [
+     "**/*.lock",
+     "**/package-lock.json",
+     "**/npm-shrinkwrap.json",
+     "**/pnpm-lock.yaml",
+     "**/go.sum",
+     "**/gradle.lockfile",
+     "**/*.min.js",
+     "**/*.min.css",
+     "**/*.map"
+    ],
+    "language": "English",
+    "model": "claude-sonnet-5-6",
+    "need_parent": null,
+    "not_approved": [
+     ".github/**",
+     ".clawdigger.yml",
+     ".clawdigger/**",
+     "**/migrations/**",
+     "**/*.sql",
+     "**/*.tf"
+    ],
+    "only_people_approve": false,
+    "overruled": "",
+    "own_rules": [],
+    "principles": [
+     "DRY",
+     "KISS",
+     "BOO",
+     "FCOI",
+     "IOSP",
+     "RCA",
+     "SLA",
+     "SRP",
+     "SOC",
+     "SCC",
+     "ISP",
+     "DIP",
+     "LSP",
+     "POLA",
+     "IHP",
+     "OCP",
+     "TDA",
+     "LOD",
+     "IRD",
+     "YAGNI",
+     "COMP"
+    ],
+    "rules": [],
+    "status_names": {
+     "agreed": [
+      "Agreed",
+      "Approved",
+      "Accepted"
+     ],
+     "implemented": [
+      "Implemented"
+     ],
+     "proposed": [
+      "Proposed",
+      "Draft"
+     ],
+     "verified": [
+      "Verified"
+     ]
+    },
+    "unknown": [
+     [
+      1,
       "rules: cobol"
      ]
     ]

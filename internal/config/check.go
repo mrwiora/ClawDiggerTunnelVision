@@ -76,6 +76,9 @@ func read(text string, check check) (found block, left []Unknown, exists bool, e
 			return nil, nil, true, fail(strange.node, "more than %d unknown entries", maxUnknown)
 		}
 		place, _ := takeOut(root, strange.node)
+		if place == "" { // an empty name
+			place = "?"
+		}
 		name := []rune(strings.Join(strings.Fields(place), " "))
 		left = append(left, Unknown{strange.node.Line, string(name[:min(len(name), 80)])})
 	}
@@ -298,27 +301,29 @@ func list[T comparable](one check, minimum int) check {
 		if len(node.Content) < minimum {
 			return nil, fail(node, "the list must not be empty")
 		}
-		found := []T{}
+		found := make([]T, 0, len(node.Content))
 		for _, item := range node.Content {
 			value, err := one(item)
 			if err != nil {
 				return nil, err
 			}
-			found = add(found, value.(T))
+			found = append(found, value.(T))
 		}
-		return found, nil
+		return unique(found), nil
 	}
 }
 
-// add what is not in the list yet, and never changes an array that somebody else uses.
-func add[T comparable](to []T, more ...T) []T {
-	to = slices.Clone(to)
-	for _, value := range more {
-		if !slices.Contains(to, value) {
-			to = append(to, value)
+// unique leaves out what comes again, in a list of its own.
+func unique[T comparable](values []T) []T {
+	seen := make(map[T]struct{}, len(values))
+	found := make([]T, 0, len(values))
+	for _, value := range values {
+		if _, again := seen[value]; !again {
+			seen[value] = struct{}{}
+			found = append(found, value)
 		}
 	}
-	return to
+	return found
 }
 
 func mapping(settings []setting, required ...string) check {

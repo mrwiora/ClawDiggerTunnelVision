@@ -102,11 +102,7 @@ var stages = []struct {
 
 // with the lists of a file. A name in them leaves the lists that the file does not have.
 func (s StatusNames) with(found block) StatusNames {
-	given := []string{}
-	for _, stage := range stages {
-		names, _ := found[stage.name].([]string)
-		given = append(given, names...)
-	}
+	given := statusIn(found)
 	for _, stage := range stages {
 		to := stage.of(&s)
 		if _, ok := found[stage.name]; ok {
@@ -116,6 +112,15 @@ func (s StatusNames) with(found block) StatusNames {
 		*to = slices.DeleteFunc(slices.Clone(*to), func(name string) bool { return containsFold(given, name) })
 	}
 	return s
+}
+
+// statusIn are all names that a file gives to the stages.
+func statusIn(found block) (names []string) {
+	for _, stage := range stages {
+		more, _ := found[stage.name].([]string)
+		names = append(names, more...)
+	}
+	return names
 }
 
 func containsFold(names []string, name string) bool {
@@ -285,19 +290,20 @@ var (
 	}, "file")
 )
 
-var ofStatus = mapping([]setting{{"enabled", truth}, {"proposed", list[string](text, 0)}, {"agreed", list[string](text, 0)},
-	{"implemented", list[string](text, 0)}, {"verified", list[string](text, 0)}})
+var ofStatus = func() check {
+	settings := []setting{{"enabled", truth}}
+	for _, stage := range stages {
+		settings = append(settings, setting{stage.name, list[string](text, 0)})
+	}
+	return mapping(settings)
+}()
 
 func status(node *yaml.Node) (any, error) {
 	found, err := ofStatus(node)
 	if err != nil {
 		return nil, err
 	}
-	names := []string{}
-	for _, stage := range stages {
-		more, _ := found.(block)[stage.name].([]string)
-		names = append(names, more...)
-	}
+	names := statusIn(found.(block))
 	for i, name := range names {
 		if containsFold(names[i+1:], name) {
 			return nil, fail(node, "the status '%s' is listed twice", strings.ToLower(name))
@@ -319,32 +325,33 @@ func rules(node *yaml.Node) (any, error) {
 	if node.Kind != yaml.SequenceNode {
 		return nil, fail(node, "expected a list")
 	}
-	found := block{"packs": []string{}, "own": []OwnRules{}}
+	names, own := []string{}, []OwnRules{}
+	files := map[string]bool{}
 	for _, item := range node.Content {
 		if item.Kind != yaml.MappingNode {
 			name, err := packs(item)
 			if err != nil {
 				return nil, err
 			}
-			found["packs"] = add(found["packs"].([]string), name.(string))
+			names = append(names, name.(string))
 			continue
 		}
-		if names := namesIn(item); !slices.Contains(names, "file") && slices.ContainsFunc(names, func(name string) bool { return name != "paths" }) {
+		if keys := namesIn(item); !slices.Contains(keys, "file") && slices.ContainsFunc(keys, func(name string) bool { return name != "paths" }) {
 			return nil, unknown(item, "unknown kind of rules, expected a name or a file")
 		}
 		value, err := ofOwnRules(item)
 		if err != nil {
 			return nil, err
 		}
-		own := OwnRules{Path: value.(block)["file"].(string), Only: []string{}}
-		set(&own.Only, value.(block), "paths")
-		before := found["own"].([]OwnRules)
-		if slices.ContainsFunc(before, func(one OwnRules) bool { return one.Path == own.Path }) {
-			return nil, fail(item, "%s is listed twice", own.Path)
+		one := OwnRules{Path: value.(block)["file"].(string), Only: []string{}}
+		set(&one.Only, value.(block), "paths")
+		if files[one.Path] {
+			return nil, fail(item, "%s is listed twice", one.Path)
 		}
-		found["own"] = append(before, own)
+		files[one.Path] = true
+		own = append(own, one)
 	}
-	return found, nil
+	return block{"packs": unique(names), "own": own}, nil
 }
 
 func namesIn(node *yaml.Node) []string {
@@ -375,11 +382,11 @@ func (r Review) with(found block) Review {
 	set(&r.Approve, found.in("approve"), "enabled")
 	set(&r.NotApproved, found.in("approve"), "not_files")
 	if slices.Contains(r.NotApproved, Files[0]) { // lists from before there was the folder mean it, too
-		r.NotApproved = add(r.NotApproved, Folder+"/**")
+		r.NotApproved = unique(append(slices.Clone(r.NotApproved), Folder+"/**"))
 	}
 	var ignore []string
 	set(&ignore, found, "ignore")
-	r.Ignore = add(r.Ignore, ignore...) // so that generated files stay excluded
+	r.Ignore = unique(slices.Concat(r.Ignore, ignore)) // so that generated files stay excluded
 	return r
 }
 
