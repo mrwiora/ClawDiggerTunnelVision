@@ -32,12 +32,12 @@ dieses Repositorys: die Zeile, der Schweregrad, die Begründung und nach dem nä
 
 <p align="center"><img src="docs/screenshots/pr-conversation.png" alt="Unterhaltung an einer Zeile eines Pull Requests: ClawDigger meldet einen mittleren Befund und vermerkt ihn später als behoben mit einem Commit, darunter die Antwort des Autors" width="800"></p>
 
-Die Übersicht der Webseite zeigt die Limits, die Warteschlange und die letzten Reviews. Die Zahlen und
-die Repositories `example/…` sind Beispieldaten.
+Die Übersicht der Webseite zeigt, was einen Menschen braucht, was läuft, die Warteschlange, die Limits und die
+letzten Reviews. Die Zahlen, Repositories und Personen sind Beispieldaten.
 
-<p align="center"><img src="docs/screenshots/web-overview-de.png" alt="Webseite, Übersicht: verbrauchter Anteil der Limits für 5 Stunden, Woche und Monat, die Warteschlange mit einem Knopf zum sofortigen Start und die letzten Reviews mit Ergebnis, Zeilen und Kosten" width="800"></p>
+<p align="center"><img src="docs/screenshots/web-overview-de.png" alt="Webseite, Übersicht: eine Liste der Dinge, die einen Menschen brauchen, etwa blockierende Befunde und ein fehlendes Recht, die Schritte eines laufenden Reviews, die Warteschlange mit einem Knopf zum sofortigen Start, der verbrauchte Anteil der Limits für 5 Stunden, Woche und Monat und die letzten Reviews mit Ergebnis, Befunden und Kosten" width="800"></p>
 
-<details><summary><b>Weitere Bilder:</b> Reviewer's Guide, Liste der Befunde, Verbrauch</summary>
+<details><summary><b>Weitere Bilder:</b> Reviewer's Guide, Liste der Befunde, Kosten</summary>
 
 Der Reviewer's Guide beschreibt die Änderung und nennt die Reihenfolge zum Lesen:
 
@@ -47,9 +47,9 @@ Die Liste aller Befunde, die jedem Push folgt:
 
 <p align="center"><img src="docs/screenshots/pr-findings.png" alt="Liste der Befunde eines Pull Requests mit Schweregrad, jeder als behoben mit Commit und Begründung vermerkt" width="800"></p>
 
-Der Verbrauch auf der Webseite, mit Beispieldaten:
+Die Kosten auf der Webseite, mit Beispieldaten:
 
-<p align="center"><img src="docs/screenshots/web-consumption-de.png" alt="Webseite, Verbrauch: Balkendiagramme mit den Kosten je Tag und je Repository, darunter Tokens und Kosten je Repository und Modell" width="800"></p>
+<p align="center"><img src="docs/screenshots/web-consumption-de.png" alt="Webseite, Kosten: die Summe von 30 Tagen in der Überschrift, Balkendiagramme mit den Kosten je Tag und je Repository, darunter Tokens und Kosten je Repository und Modell" width="800"></p>
 
 </details>
 

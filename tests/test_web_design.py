@@ -589,7 +589,8 @@ def test_theme_keeps_the_keyboard_focus(site: Site, tmp_path: Path) -> None:  # 
     """In a real browser, because only its script does this. @relation(REV-092, REV-952, scope=function)"""
     with Browser(tmp_path / "profile") as browser:
         browser.open(f"http://127.0.0.1:{site.server.port}/")
-        browser.until("""document.querySelector('button[value="dark"]') !== null""")
+        # Only then web.js listens, which has "defer". The address, because the empty page before is complete, too.
+        browser.until("""location.pathname === "/" && document.readyState === "complete" """)
         browser.ask("""document.querySelector('button[value="dark"]').focus(); document.activeElement.click()""")
         browser.until("""document.documentElement.dataset.theme === "dark" """)
         browser.until("""document.querySelector('button[value="dark"]').getAttribute("aria-pressed") === "true" """)

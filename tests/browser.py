@@ -1,4 +1,4 @@
-"""A real browser for what only scripts do. Without Chromium or Chrome, such a test is skipped."""
+"""A real browser for what only scripts do. Without Chrome or Chromium, such a test is skipped, but not in the CI."""
 
 from __future__ import annotations
 
@@ -9,11 +9,11 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import Any, Self
+from typing import Any, NoReturn, Self
 
 import pytest
 
-NAMES = ("chromium", "chromium-browser", "google-chrome", "google-chrome-stable")
+NAMES = ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser")
 PATIENCE = 20.0  # seconds
 #: Becomes the browser, which expects its two pipes as the files 3 and 4.
 _START = """import fcntl, os, sys
@@ -24,13 +24,20 @@ os.execv(sys.argv[3], sys.argv[3:])
 """
 
 
+def _missing(reason: str) -> NoReturn:
+    """Like a missing analyser: a failure where all programs have to be there (CI), otherwise a skipped test."""
+    if os.environ.get("CLAWDIGGER_TEST_ALL_ANALYSERS"):
+        pytest.fail(reason)
+    pytest.skip(reason)
+
+
 class Browser:
     """Speaks the DevTools protocol over two pipes, so it needs no port and no further package."""
 
     def __init__(self, profile: Path) -> None:
         program = next(filter(None, map(shutil.which, NAMES)), None)
         if program is None:
-            pytest.skip("there is no Chromium or Chrome")
+            _missing("there is no Chrome or Chromium")
         orders, self._write = os.pipe()
         self._read, answers = os.pipe()
         self._process = subprocess.Popen(
@@ -50,7 +57,7 @@ class Browser:
         except BaseException as error:
             self.__exit__()
             if isinstance(error, OSError):
-                pytest.skip(f"the browser does not start here: {error}")
+                _missing(f"the browser does not start here: {error}")
             raise
         return self
 

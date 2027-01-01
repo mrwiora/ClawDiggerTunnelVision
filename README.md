@@ -31,12 +31,12 @@ of this repository: the line, the severity, the reason, and after the next push 
 
 <p align="center"><img src="docs/screenshots/pr-conversation.png" alt="Conversation at a line of a pull request: ClawDigger reports a finding of medium severity and later marks it as fixed with a commit, below it the answer of the author" width="800"></p>
 
-The overview of the web page shows the limits, the queue and the last reviews. The figures and the
-repositories `example/…` are sample data.
+The overview of the web page shows what needs a person, what runs, the queue, the limits and the last reviews.
+The figures, repositories and people are sample data.
 
-<p align="center"><img src="docs/screenshots/web-overview-en.png" alt="Web page, overview: used share of the limits for 5 hours, week and month, the queue with a button to start a review now, and the last reviews with result, lines and cost" width="800"></p>
+<p align="center"><img src="docs/screenshots/web-overview-en.png" alt="Web page, overview: a list of what needs a person, such as blocking findings and a missing permission, the steps of a running review, the queue with a button to start a review now, the used share of the limits for 5 hours, week and month, and the last reviews with result, findings and cost" width="800"></p>
 
-<details><summary><b>More pictures:</b> reviewer's guide, list of findings, consumption</summary>
+<details><summary><b>More pictures:</b> reviewer's guide, list of findings, cost</summary>
 
 The reviewer's guide describes the change and names the order in which to read it:
 
@@ -46,9 +46,9 @@ The list of all findings, which follows every push:
 
 <p align="center"><img src="docs/screenshots/pr-findings.png" alt="List of the findings of a pull request with their severity, every one marked as fixed with a commit and a reason" width="800"></p>
 
-The consumption on the web page, with sample data:
+The cost on the web page, with sample data:
 
-<p align="center"><img src="docs/screenshots/web-consumption-en.png" alt="Web page, consumption: bar charts with the cost per day and per repository, below them tokens and cost for every repository and model" width="800"></p>
+<p align="center"><img src="docs/screenshots/web-consumption-en.png" alt="Web page, cost: the total of 30 days in the heading, bar charts with the cost per day and per repository, below them tokens and cost for every repository and model" width="800"></p>
 
 </details>
 
