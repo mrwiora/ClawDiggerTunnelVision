@@ -34,8 +34,9 @@ repositories:
 # docs/installation.md. It refuses all other names, so that no foreign web page can read it.
 # web:
 #   names: []
-#   # Without sign_in, everybody who reaches the page can use it. GitHub, a password or both,
-#   # see docs/installation.md:
+#   # The page only starts with a sign-in: GitHub, a password or both, see docs/installation.md.
+#   # "open_to_everyone: true" in its place lets everybody who reaches the page read all findings,
+#   # change what is reviewed and spend money up to the limits.
 #   # address: https://clawdigger.example.com   # as in the browser, needed for GitHub.
 #   #                                         # A waiting check on GitHub links to it
 #   # sign_in:

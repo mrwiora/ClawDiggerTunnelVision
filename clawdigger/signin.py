@@ -163,7 +163,7 @@ class _GitHub:
 
 
 class SignIn:
-    """Without ``web.sign_in`` in the settings, ``needed`` is false and everybody may use the page."""
+    """Without ``web.sign_in`` in the settings, ``needed`` is false. ``site.app`` decides what that means."""
 
     def __init__(self, settings: Settings, clock: Callable[[], float] = time.time, ask: Send = send) -> None:
         self._clock = clock

@@ -100,8 +100,8 @@ Der Verbrauch auf der Webseite, mit Beispieldaten:
   Sicherheitslücken nur in einen privaten Entwurf.
 - **Webseite für dein Netz:** Reviews, Warteschlange, Limits und Verbrauch, auch die Kosten
   je Repository. Dort aktivierst du die Repositories, in denen die GitHub App installiert ist, und kannst sie pausieren. Sie zeigt auch, ob es ein Update gibt. Die Seite ist
-  [als Vorgabe aus](docs/installation_de.md#webseite), auf Wunsch
-  mit Anmeldung über GitHub oder mit Passwort.
+  [als Vorgabe aus](docs/installation_de.md#webseite), und braucht dann
+  eine Anmeldung über GitHub oder mit Passwort.
 - **[API und MCP-Server](docs/installation_de.md#api-und-mcp-server):** Programme und Sprachmodelle wie
   Claude lesen in deinem Netz Reviews, Befunde und Verbrauch und fordern Reviews in einem festen Budget an, jeweils mit eigenem Token. In der Vorgabe aus.
 - **Sicher bei fremdem Code:** Code aus Pull Requests wird nie ausgeführt, und

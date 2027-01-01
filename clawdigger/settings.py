@@ -174,6 +174,7 @@ class Settings:
     web_address: str = ""  # address in the browser, GitHub sends people back to it
     github_sign_in: GitHubSignIn | None = None
     password: PasswordSignIn | None = None
+    open_to_everyone: bool = False  # the web page works without a sign-in, only if somebody has decided so
     limits: Limits = field(default_factory=Limits)
     review: ReviewSettings = field(default_factory=ReviewSettings)
 
@@ -333,6 +334,7 @@ _INSTALLATION = _mapping({
         "names": _list(_pattern(re.compile(r"[a-z0-9.-]+"), "a name such as clawdigger.lan")),
         "address": _pattern(re.compile(r"https?://[a-z0-9.-]+(:\d+)?"),
                             "an address such as https://clawdigger.example.com, without a path"),
+        "open_to_everyone": _bool,
         "sign_in": _mapping({
             "github": _mapping({
                 "client_id": _pattern(re.compile(r"[A-Za-z0-9._-]+"), "the client ID of the GitHub App"),
@@ -388,8 +390,11 @@ def _web(found: dict[str, Any]) -> dict[str, Any]:
     if address:
         names = (*names, urlsplit(address).hostname)
     values: dict[str, Any] = {"web_names": names, "web_address": address}
+    values["open_to_everyone"] = found.get("open_to_everyone", False)
     if "sign_in" not in found:
         return values
+    if values["open_to_everyone"]:  # nobody can say which of the two was meant
+        raise SettingsError("web.open_to_everyone and web.sign_in exclude each other")
     github, password = (found["sign_in"].get(key) for key in ("github", "password"))
     if not github and not password:  # An empty block must not leave the page open.
         raise SettingsError("web.sign_in needs github, password or both")

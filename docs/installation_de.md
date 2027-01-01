@@ -398,11 +398,12 @@ CLAWDIGGER_WEB_PORT=8080
 
 Nach `docker compose up -d` steht die Seite unter `http://192.168.1.20:8080`.
 
-**Als Vorgabe gibt es keine Anmeldung:** Wer diese Adresse erreicht, liest die Befunde, auch
+**Die Seite braucht eine Anmeldung:** Ohne die [Anmeldung](#anmeldung-auf-der-webseite) startet sie
+nicht, und `docker compose logs web` nennt den Grund. Willst du keine, schreibe `open_to_everyone: true`
+unter `web` in die `clawdigger.yml`. Dann gilt: Wer diese Adresse erreicht, liest die Befunde, auch
 die aus privaten Repositories, kann Repositories aktivieren und pausieren, wartende
 Reviews sofort starten und [Reviews ganzer Repositorys](#review-eines-ganzen-repositorys) starten, die bis zu deinen
-Limits Geld kosten. Schalte die [Anmeldung](#anmeldung-auf-der-webseite) ein, und trage trotzdem
-nie eine Adresse ein, die im Internet offen ist. Die Seite läuft in einem eigenen Container ohne
+Limits Geld kosten. Trage in beiden Fällen nie eine Adresse ein, die im Internet offen ist. Die Seite läuft in einem eigenen Container ohne
 die Schlüssel des Dienstes, der die Datenbank nur lesen kann.
 
 Die Links oben rechts führen zum Repository von ClawDigger selbst. Für die Zahl der Sterne fragt

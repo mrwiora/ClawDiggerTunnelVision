@@ -47,8 +47,8 @@ services:
     mem_limit: 2g
     pids_limit: 256
 
-  # Web page. Without web.sign_in in clawdigger.yml, whoever reaches the address sees the
-  # reviews and can pause repositories. web-secrets is only for the client secret of the
+  # Web page. It only starts with web.sign_in in clawdigger.yml, or if web.open_to_everyone there
+  # allows everybody who reaches the address to use it. web-secrets is only for the client secret of the
   # sign-in with GitHub, the keys of the service do not belong there.
   # It starts only with COMPOSE_PROFILES=web in the file .env.
   web:

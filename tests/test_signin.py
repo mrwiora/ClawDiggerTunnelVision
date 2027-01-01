@@ -246,6 +246,31 @@ def test_hash_is_not_shown_and_command(monkeypatch: pytest.MonkeyPatch, capsys: 
     assert cli.main(["password"]) == 2
 
 
+@pytest.mark.parametrize("web", ["", "web: {names: [digger.lan]}\n", "web: {open_to_everyone: false}\n"])
+def test_page_does_not_start_without_sign_in(web: str, tmp_path: Path) -> None:
+    """@relation(REV-050, scope=function)"""
+    with pytest.raises(SettingsError, match="needs a sign-in"):
+        web_site.app(installation(BASE + web))
+    (tmp_path / "clawdigger.yml").write_text(BASE + web)
+    assert cli.main(["web", "--config", str(tmp_path / "clawdigger.yml")]) == 2
+
+
+def test_open_to_everyone_only_if_somebody_says_so(caplog: pytest.LogCaptureFixture) -> None:
+    """@relation(REV-050, scope=function)"""
+    web_site.app(installation(f"{BASE}web: {{open_to_everyone: true}}\n"))
+    assert "can read all findings" in caplog.text
+    for value in ("yes", "1", "'true'", ""):
+        with pytest.raises(SettingsError, match="expected true or false"):
+            installation(f"{BASE}web: {{open_to_everyone: {value}}}\n")
+    for value in ("true", "false"):
+        both = f"{BASE}web: {{open_to_everyone: {value}, sign_in: {{{BY_PASSWORD}}}}}\n"
+        if value == "false":
+            web_site.app(installation(both))
+        else:
+            with pytest.raises(SettingsError, match="exclude each other"):
+                installation(both)
+
+
 def test_events_end_with_the_session(site: Site, monkeypatch: pytest.MonkeyPatch) -> None:
     """@relation(REV-057, REV-092, scope=function)"""
     monkeypatch.setattr(web_site, "LOOK", 0.02)

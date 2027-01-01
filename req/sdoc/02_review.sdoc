@@ -1290,21 +1290,21 @@ RELATIONS:
 [REQUIREMENT]
 MID: 890958ef9c094643974d303cd5733b39
 UID: REV-050
-STATUS: Agreed
+STATUS: Verified
 STAGE: Base
 TITLE: Protection of the changes on the web page
 STATEMENT: >>>
 The web page must protect everything that changes something, such as pausing a repository, against people who only reach its address.
 <<<
 COMMENT: >>>
-[Claude] Requested by the78mole on 30.12.2026, but not to be built yet, because their home network is safe at the moment. Until then, everybody who reaches the page can pause repositories and start reviews of whole repositories, which cost money up to the limits. The page only refuses forms of other web pages. Since REV-057, a sign-in protects them, but only where the installation has set it up. Without it, the statement is not fulfilled, so the status stays "Agreed".
+[Claude] Requested by the78mole on 30.12.2026. Since 01.01.2027 the web page does not start without a sign-in (REV-057), unless the settings say explicitly that it is open to everyone.
 <<<
 COMMENT: >>>
 [DE] Schutz der Änderungen auf der Webseite
 
 Aussage: Die Webseite muss alles, was etwas ändert, etwa das Pausieren eines Repositorys, vor Personen schützen, die nur ihre Adresse erreichen.
 
-Kommentar: [Claude] Von the78mole am 30.12.2026 gewünscht, aber noch nicht umzusetzen, weil das eigene Heimnetz momentan sicher ist. Bis dahin kann jeder, der die Seite erreicht, Repositories pausieren und Reviews ganzer Repositories starten, die bis zu den Limits Geld kosten. Die Seite lehnt nur Formulare fremder Webseiten ab. Seit REV-057 schützt eine Anmeldung, aber nur dort, wo die Installation sie eingerichtet hat. Ohne sie ist die Aussage nicht erfüllt, deshalb bleibt der Status "Agreed".
+Kommentar: [Claude] Von the78mole am 30.12.2026 gewünscht. Seit dem 01.01.2027 startet die Webseite nicht ohne Anmeldung (REV-057), außer die Einstellungen sagen ausdrücklich, dass sie für alle offen ist.
 <<<
 RELATIONS:
 - TYPE: Parent

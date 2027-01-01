@@ -497,7 +497,7 @@ def test_api_and_mcp_server_apart(place: Place) -> None:
 
 
 def test_no_tokens_without_a_sign_in(place: Place) -> None:
-    settings = installation("github: {app_id: 1, private_key_file: /k}\nrepositories: [a/b]\nweb: {names: [digger.lan]}\n"
+    settings = installation("github: {app_id: 1, private_key_file: /k}\nrepositories: [a/b]\nweb: {names: [digger.lan], open_to_everyone: true}\n"
                             f"data: {place.folder}\ncontrol: {place.folder / 'control'}\ntokens: {place.folder / 'tokens'}\n")
     browser = Browser(place, settings)
     try:

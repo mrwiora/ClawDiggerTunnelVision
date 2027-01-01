@@ -382,11 +382,12 @@ CLAWDIGGER_WEB_PORT=8080
 
 After `docker compose up -d`, the page is at `http://192.168.1.20:8080`.
 
-**By default there is no sign-in:** everyone who reaches this address reads the findings, also
+**The page needs a sign-in:** without the [sign-in](#sign-in-on-the-web-page) it does not start, and
+`docker compose logs web` says so. If you want none, write `open_to_everyone: true` under `web` in
+`clawdigger.yml`. Then everyone who reaches this address reads the findings, also
 those of private repositories, can activate and pause repositories, can start
 waiting reviews at once and [reviews of whole repositories](#review-of-a-whole-repository), which cost money up to your
-limits. Switch on the [sign-in](#sign-in-on-the-web-page), and all the same never enter an
-address that is open to the internet. The page runs in a container of its own without the keys
+limits. In both cases, never enter an address that is open to the internet. The page runs in a container of its own without the keys
 of the service, which can only read the database.
 
 The links in the upper right corner lead to ClawDigger's own repository. For the number of stars

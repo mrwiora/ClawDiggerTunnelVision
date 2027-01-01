@@ -98,7 +98,7 @@ The consumption on the web page, with sample data:
 - **Web page for your network:** reviews, queue, limits and consumption, also the cost of
   every repository. There you activate the repositories in which the GitHub App is installed, and can pause them. It also shows whether an update is available. The page is
   [off by default](docs/installation.md#web-page), with an
-  optional sign-in through GitHub or with a password.
+  sign-in through GitHub or with a password.
 - **[API and MCP server](docs/installation.md#api-and-mcp-server):** programs and language models such as
   Claude read reviews, findings and consumption in your network, and order reviews within a budget, each with an access token of its own. Off by default.
 - **Safe with code from strangers:** code from pull requests is never
