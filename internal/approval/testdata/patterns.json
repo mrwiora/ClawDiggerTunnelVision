@@ -1,6 +1,8 @@
 [
 ["","a.md","A.MD","docs","docs/a","Docs/a/b.md","x/docs/a",".github/workflows/x.yml",".clawdigger.yml",".clawdigger/rules/a.md","a/.clawdigger.yml","db/migrations/1","q.SQL","a/b.tf","abc","a/c","ab","bb","]x","a*b","\\","[","a/b","x/y","q/x/1/2/y","x.y+z(1)|{2}$^","xXyYz","äö/1","a\nb.md","&x","a b/ c","b]","a-","1"],
 {"covers":[7],"pattern":".github/**"},
+{"covers":[],"pattern":"CODEOWNERS"},
+{"covers":[],"pattern":"docs/CODEOWNERS"},
 {"covers":[8],"pattern":".clawdigger.yml"},
 {"covers":[9],"pattern":".clawdigger/**"},
 {"covers":[11],"pattern":"**/migrations/**"},
