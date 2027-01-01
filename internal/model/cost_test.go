@@ -1,0 +1,48 @@
+package model
+
+import (
+	"encoding/json"
+	"os"
+	"slices"
+	"testing"
+)
+
+// The cases are from tests/test_go_claude.py.
+func TestCostAsInPython(t *testing.T) {
+	data, err := os.ReadFile("testdata/costs.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []struct {
+		Model   string
+		Usage   Usage
+		Batched bool
+		Dollars float64
+	}
+	if err := json.Unmarshal(data, &cases); err != nil || len(cases) < 40 {
+		t.Fatal(err, len(cases))
+	}
+	for _, one := range cases {
+		got, err := Cost(one.Model, one.Usage, one.Batched)
+		// Rounded up to a millionth, and never down.
+		if more := float64(got) - one.Dollars*1e6; err != nil || more < -1e-6 || more > 1+1e-6 {
+			t.Errorf("%+v: %d, %v", one, got, err)
+		}
+	}
+}
+
+func TestCost(t *testing.T) {
+	for _, name := range slices.Concat(Names, Small) { // without a price, a model has no effect on the limits
+		if got, err := Cost(name, Usage{Input: 1}, true); got < 1 || got > 5 || err != nil {
+			t.Error(name, got, err)
+		}
+	}
+	for _, used := range []Usage{{Input: -1}, {Output: -1}, {Read: -1}, {Write: 1, WriteHour: 2}, {WriteHour: -1}} {
+		if _, err := Cost(Names[0], used, false); err == nil {
+			t.Errorf("%+v has a price", used)
+		}
+	}
+	if _, err := Cost("claude-next-9", Usage{}, false); err == nil {
+		t.Error("an unknown model has a price")
+	}
+}

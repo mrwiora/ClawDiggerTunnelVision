@@ -122,6 +122,12 @@ CREATE TABLE answers (
     data BLOB NOT NULL,
     PRIMARY KEY (job, part, step)
 ) STRICT, WITHOUT ROWID;
+-- Batches that were taken back. The model can have answered all the same, and that costs money.
+CREATE TABLE taken_back (
+    batch TEXT PRIMARY KEY,
+    job INTEGER NOT NULL REFERENCES jobs (id),
+    model TEXT NOT NULL
+) STRICT, WITHOUT ROWID;
 -- What requests to the model cost at most that are under way. Each belongs to a lease, because one of a worker that has
 -- lost its job can still be answered, and then costs money.
 CREATE TABLE requests (

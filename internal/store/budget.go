@@ -273,21 +273,73 @@ func (s *Store) Spend(ctx context.Context, lease Lease, model string, cost Money
 		return errors.New("the cost is negative")
 	}
 	return s.write(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, "INSERT INTO spending (at, job, model, cost) VALUES (?, ?, ?, ?)",
-			millis(now), lease.Job, model, cost); err != nil {
+		if err := spend(ctx, tx, lease.Job, model, cost, now); err != nil {
 			return err
-		}
-		for _, window := range rolling {
-			if _, err := tx.ExecContext(ctx, `
-INSERT INTO windows (name, began, used) VALUES (?1, ?2, ?3) ON CONFLICT (name) DO UPDATE SET
-    used = CASE WHEN ?2 >= began + ?4 THEN ?3 ELSE used + ?3 END,
-    began = CASE WHEN ?2 >= began + ?4 THEN ?2 ELSE began END`,
-				window.name, millis(now), cost, window.length.Milliseconds()); err != nil {
-				return err
-			}
 		}
 		_, err := tx.ExecContext(ctx, "DELETE FROM requests WHERE job = ? AND lease = ?", lease.Job, lease.number)
 		return err
+	})
+}
+
+func spend(ctx context.Context, tx *sql.Tx, job int64, model string, cost Money, now time.Time) error {
+	if _, err := tx.ExecContext(ctx, "INSERT INTO spending (at, job, model, cost) VALUES (?, ?, ?, ?)", millis(now), job, model, cost); err != nil {
+		return err
+	}
+	for _, window := range rolling {
+		if _, err := tx.ExecContext(ctx, `
+INSERT INTO windows (name, began, used) VALUES (?1, ?2, ?3) ON CONFLICT (name) DO UPDATE SET
+    used = CASE WHEN ?2 >= began + ?4 THEN ?3 ELSE used + ?3 END,
+    began = CASE WHEN ?2 >= began + ?4 THEN ?2 ELSE began END`,
+			window.name, millis(now), cost, window.length.Milliseconds()); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Batch that was taken back, and whose cost is not known yet.
+type Batch struct {
+	ID    string
+	Job   int64
+	Model string
+}
+
+// TakeBack notes a batch before it is cancelled.
+func (s *Store) TakeBack(ctx context.Context, batch Batch) error {
+	_, err := s.db.ExecContext(ctx, "INSERT INTO taken_back (batch, job, model) VALUES (?, ?, ?) ON CONFLICT DO NOTHING", batch.ID, batch.Job, batch.Model)
+	return err
+}
+
+// TakenBack gives the batches that Settle has not seen.
+func (s *Store) TakenBack(ctx context.Context) (found []Batch, err error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT batch, job, model FROM taken_back ORDER BY batch")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var one Batch
+		if err := rows.Scan(&one.ID, &one.Job, &one.Model); err != nil {
+			return nil, err
+		}
+		found = append(found, one)
+	}
+	return found, rows.Err()
+}
+
+// Settle records what a batch that was taken back has cost, and forgets it. Twice has the effect of once.
+func (s *Store) Settle(ctx context.Context, batch Batch, cost Money, now time.Time) error {
+	if cost < 0 {
+		return errors.New("the cost is negative")
+	}
+	return s.write(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		result, err := tx.ExecContext(ctx, "DELETE FROM taken_back WHERE batch = ?", batch.ID)
+		if err := changed(result, err, ErrUnknown); errors.Is(err, ErrUnknown) || cost == 0 {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		return spend(ctx, tx, batch.Job, batch.Model, cost, now)
 	})
 }
 
