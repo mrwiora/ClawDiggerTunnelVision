@@ -1,4 +1,4 @@
-"""What the log needs in several parts of the program. Without other imports, because the receiver of the webhooks uses it."""
+"""What the log needs in several parts of the program."""
 
 from __future__ import annotations
 

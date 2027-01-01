@@ -216,3 +216,11 @@ def test_plan_of_the_same_commit(repo: Path) -> None:  # noqa: F811
     again = Snapshot.open(repo, shown.base, shown.head, (), shown.head)
     look = plan(again, ReviewSettings(), [], False, [])
     assert (look.same, look.skip[:38]) == (True, "nothing new since the last review, exc")
+
+
+def test_new_data_is_not_the_same_commit(repo: Path) -> None:  # noqa: F811
+    """Only packages are compared, but the earlier review does not count for the commit as it is."""
+    first = change(repo, {"Cargo.lock": "version = 4\n", "b.csv": "1\n"})
+    head = commit(repo, {"b.csv": "2\n"})
+    look = plan(Snapshot.open(repo, first.base, head, (), first.head), ReviewSettings(), [], False, [])
+    assert (look.free, look.skip, look.same) == (True, "", False)

@@ -41,7 +41,7 @@ _MAX_UNKNOWN = 50
 _DOCS = "https://github.com/the78mole/ClawDiggerTunnelVision/blob/main/docs"
 #: Also bots such as "renovate[bot]", and names that a company manages, which contain "_".
 _LOGIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,99}(\[bot\])?")
-#: With the longest names, because the receiver of the webhooks also checks text of strangers with it.
+#: With the longest names. The programs in Go have a pattern of their own, see internal/repository.
 REPOSITORY = re.compile(r"[A-Za-z0-9-]{1,100}/[A-Za-z0-9._-]{1,100}")
 
 #: Clean code principles by their usual abbreviation, with the rule in clean-code.md. docs/clean-code.md explains them.
