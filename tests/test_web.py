@@ -25,6 +25,7 @@ from clawdigger import store as store_module
 from clawdigger.limits import Window
 from clawdigger.platform import PlatformError
 from clawdigger.provider import Usage
+from clawdigger.review import BLOCKING
 from clawdigger.settings import installation
 from clawdigger.store import Job, Store, StoreError
 
@@ -39,6 +40,11 @@ def check_tabs(page: str) -> None:
     """Exactly the links to other sites open in a new tab. @relation(REV-104, scope=function)"""
     for link in re.findall(r"<a [^>]*>", page):
         assert ('href="http' in link) == (NEW_TAB in link), link
+
+
+def words(page: str) -> str:
+    """What a person reads, without the tags."""
+    return re.sub(r"<[^>]*>", "", page)
 
 
 class Site:
@@ -84,8 +90,8 @@ class Site:
         self.store.spend(job, "claude-sonnet-5-6", usage, at)
         message = {"tool": "ruff", "path": "b c.py", "line": 3, "rule": "F401", "text": EVIL}
         self.store.keep_review(job, "claude-sonnet-5-6", 1464, 2.01, {
-            "verdict": "open" if findings else "clear", "usage": vars(usage), "findings": list(findings),
-            "dropped": [{"finding": finding(), "reason": EVIL}], "requirements": [EVIL],
+            "verdict": "open" if any(found["severity"] in BLOCKING for found in findings) else "clear", "usage": vars(usage),
+            "findings": list(findings), "dropped": [{"finding": finding(), "reason": EVIL}], "requirements": [EVIL],
             "fixed": [{"finding": finding(title="Mended"), "reason": EVIL}],
             "reports": [{"tool": "ruff", "files": 1, "state": "ran", "messages": [message]}]}, "", at)
         return job
@@ -117,14 +123,14 @@ def test_overview(site: Site) -> None:
     site.job(4, "before")
     status, page = site.get()
     assert status == 200
-    assert "2.01 $ of 6.00 $" in page
-    assert "Blocking findings are open" in page
-    assert "1 finding<" in page
+    assert "2.01 $ of 6.00 $" in words(page)
+    assert ">Blocking<" in page
+    assert "1 high<" in page
     assert "skipped: only data" in page
     assert "a/b#4" not in page
-    assert page.index("a/b#2") < page.index("<h2>Reviews</h2>") < page.index("a/b#3") < page.index("a/b#1<")
+    assert page.index("a/b#2") < page.index(">Last reviews</h2>") < page.index("a/b#3") < page.rindex("a/b#1<")
     _, german = site.get(language="de-DE,de;q=0.9,en;q=0.8")
-    assert "2,01 $ von 6,00 $" in german
+    assert "2,01 $ von 6,00 $" in words(german)
     assert "Warteschlange" in german
 
 
@@ -139,7 +145,7 @@ def test_review_and_text_of_strangers(site: Site) -> None:
     assert "<code>a &lt; b</code>" in page
     assert f'href="https://github.com/a/b/blob/{job.head}/b%20c.py#L1"' in page
     assert "F401" in page
-    assert site.get(f"/jobs/{site.job(2).id}")[1].count("waiting") == 1
+    assert site.get(f"/jobs/{site.job(2).id}")[1].count("Waits for further pushes until") == 1
 
 
 def test_principle_of_a_clean_code_remark(site: Site) -> None:
@@ -180,7 +186,8 @@ def test_cost_per_repository_and_model(site: Site) -> None:
     assert page.count('class="part model-0"') == 2
     assert page.count('class="part model-1"') == 1
     assert '<i class="key model-1"></i>claude-opus-5-6' in page
-    assert "Kosten je Repository, letzte 30 Tage" in site.get("/consumption", language="de")[1]
+    assert "<title>claude-opus-5-6: 8.00 $</title>" in site.get("/consumption?by=model")[1]
+    assert "Wohin es geht" in site.get("/consumption", language="de")[1]
 
 
 def test_cost_per_repository_with_one_and_with_many_models(site: Site) -> None:
@@ -196,13 +203,13 @@ def test_cost_per_repository_with_one_and_with_many_models(site: Site) -> None:
     assert "\nOther models: 6.00 $</title>" in page
 
 
-def test_long_names_of_repositories_keep_their_end_in_the_diagram(site: Site) -> None:
+def test_long_names_of_repositories_are_whole_in_the_diagram(site: Site) -> None:
     """@relation(REV-040, scope=function)"""
     for end in ("backend", "backoffice"):
         spend(site, f"my-organisation/customer-portal-{end}", "claude-sonnet-5-6", 1)
     _, page = site.get("/consumption")
-    assert ">my-organisation/c…mer-portal-backend</text>" in page
-    assert ">my-organisation/c…-portal-backoffice</text>" in page
+    assert '<span class="of">my-organisation/customer-portal-backend</span>' in page
+    assert '<span class="of">my-organisation/customer-portal-backoffice</span>' in page
 
 
 def test_empty_database_and_silent_service(site: Site) -> None:
@@ -353,10 +360,10 @@ def test_repositories_and_what_ran_there(site: Site) -> None:
     assert row["dollars"] - row["recent"] == pytest.approx(Usage(input=1_000_000, output=1234).cost("claude-sonnet-5-6"))
     _, page = site.get("/repositories/a/b")
     assert page.count("<script") == page.count(OWN_SCRIPT) == 1
-    assert "automatic review</td><td>ClawDigger</td><td class=\"right\">2</td><td><span class=\"line\">claude-sonnet-5-6: 2 ×" in page
+    assert re.search(r'automatic review</th><td[^>]*>ClawDigger</td><td[^>]*>2</td><td[^>]*><span class="line">claude-sonnet-5-6: 2 ×', page)
     assert "not recorded" in page
     assert "a/b#1<" in page
-    assert '<a href="/repositories/a/b" aria-label="Details: a/b">' in site.get("/repositories")[1]
+    assert '<a class="button" href="/repositories/a/b" aria-label="Details: a/b">' in site.get("/repositories")[1]
 
 
 def test_pause_and_end(site: Site) -> None:
@@ -366,8 +373,8 @@ def test_pause_and_end(site: Site) -> None:
     assert site.headers["Location"] == "/repositories/a/b"
     assert os.listdir(site.control) == ["pause-a%2Fb"]
     assert 'Paused: <a href="/repositories/a/b">' in site.get()[1]
-    assert "paused since" in site.get("/repositories")[1]
-    assert 'value="end">End the pause' in site.get("/repositories/a/b")[1]
+    assert "Paused since" in site.get("/repositories")[1]
+    assert 'value="end" aria-label="End the pause: a/b">End the pause' in site.get("/repositories/a/b")[1]
     assert site.send("action=pause") == site.send("action=end") == site.send("action=end") == 303
     assert os.listdir(site.control) == []
 
@@ -387,7 +394,7 @@ def test_page_without_the_folder_for_pauses(site: Site) -> None:
     """@relation(REV-049, scope=function)"""
     site.control.rmdir()
     _, page = site.get("/repositories/a/b")
-    assert "<button" not in page
+    assert "<button" not in page[page.index("<main"):]
     assert "Pausing is not possible" in page
     assert site.send("action=pause") == 500
 
@@ -418,8 +425,8 @@ def test_whole_repository_is_ordered_and_confirmed(site: Site) -> None:
     _, page = site.get(address)
     assert "About 12.50 $" in page
     assert "12 lines in 2 parts, commit cccccccccccc, Deep" in page
-    assert "0.00 $ of 6.00 $" in page
-    assert f'value="start-{number}">Start<' in page
+    assert "0.00 $ of 6.00 $" in words(page)
+    assert f'value="start-{number}" class="main">Start<' in page
     assert "whole repository" not in site.get("/")[1]
     assert site.send(f"action=start-{number}") == 303
     assert (site.control / "order-a%2Fb").read_text() == f"start {number}"
@@ -431,7 +438,7 @@ def test_whole_repository_is_ordered_and_confirmed(site: Site) -> None:
     _, page = site.get(address)
     assert "1 of 2 parts are finished, 0.00 $ of about 12.50 $" in page
     assert f'value="stop-{number}">Stop<' in page
-    assert "a/b, whole repository" in site.get("/")[1]
+    assert "a/b, whole repository" in words(site.get("/")[1])
 
 
 def test_review_that_ended_early_can_be_continued(site: Site) -> None:
@@ -496,7 +503,7 @@ def test_whole_repository_in_batches_and_at_a_time(site: Site) -> None:
     assert job
     site.store.start_whole(job, at, True, at + 3600)
     _, page = site.get("/repositories/a/b")
-    assert "<p>Starts at " in page
+    assert ">Starts at " in page
     assert ", with the Batch API, finished by about " in page
     assert "of about 6.25 $" in page
     assert f'value="stop-{number}">Stop<' in page
@@ -578,7 +585,7 @@ def test_orders_that_are_refused(site: Site, body: str) -> None:
 
 def test_waiting_review_is_started(site: Site) -> None:
     """@relation(REV-072, scope=function)"""
-    button = '<form class="switch" method="post" action="/jobs/{}"><button name="action" value="start">Start now<'
+    button = '<form class="switch" method="post" action="/jobs/{}"><button name="action" value="start" aria-label="Start now: a/b#1">Start now<'
     job = site.job(1)
     for path in ("/", f"/jobs/{job.id}"):
         assert button.format(job.id) in site.get(path)[1]
@@ -774,7 +781,8 @@ def test_tab_of_the_page_is_marked(site: Site) -> None:
     for path, tab in (("/", "/"), (f"/jobs/{job.id}", "/"), (f"/jobs/{site.job(2).id}", "/"), ("/repositories", "/repositories"),
                       ("/repositories/a/b", "/repositories"), ("/consumption", "/consumption")):
         _, page = site.get(path)
-        assert page.count("aria-current") == page.count(f'<a href="{tab}" aria-current="true">') == 1
+        menu = page[:page.index("</header>")]
+        assert menu.count("aria-current") == menu.count(f'<a href="{tab}" aria-current="true">') == 1
     assert "aria-current" not in site.get("/x")[1]
 
 
@@ -797,5 +805,5 @@ def test_time_until_a_limit_starts_anew(site: Site, monkeypatch: pytest.MonkeyPa
 
 def test_page_can_say_that_it_is_out_of_date(site: Site) -> None:
     """@relation(REV-092, scope=function)"""
-    assert '<p id="stale" class="bad" role="status" data-text="⚠ The web page does not answer' in site.get()[1]
+    assert '<p id="stale" class="warn" role="status" data-text="⚠ The web page does not answer' in site.get()[1]
     assert "stale" not in web.Frame("en").html("x", "", signed_in=False)

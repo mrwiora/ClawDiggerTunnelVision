@@ -74,6 +74,7 @@ from clawdigger.settings import (
 )
 from clawdigger.snapshot import Snapshot, SnapshotError
 from clawdigger.store import (
+    CLOSED,
     CONFLICT,
     LIMIT,
     NOTE_MARK,
@@ -144,9 +145,6 @@ LONG_WAIT = 900
 #: Seconds until a review with batches goes on without them.
 BATCH_PATIENCE = 24 * 3600.0
 
-
-#: Reason of a job that ended because its pull request was merged or closed.
-CLOSED = "the pull request is closed"
 
 #: Reason of a job that ended because its repository is paused.
 PAUSED = "the repository is paused"

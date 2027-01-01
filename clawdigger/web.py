@@ -4,7 +4,8 @@ The web page runs in a process of its own that has no keys and no write access t
 database, only the secret with which people sign in through GitHub. It can only
 activate or pause a repository, order a review of all of it and start a waiting review,
 which the service then carries out, and create access tokens for the API. Titles and findings contain text of strangers, so
-everything goes through ``_e`` and the page allows no scripts but the files web.js and copy.js.
+everything goes through ``_e`` and the page allows no scripts but the files web.js and copy.js, and no inline styles.
+What needs a person is found in ``needs.py``, and the drawings stand in ``marks.py``.
 """
 
 from __future__ import annotations
@@ -14,14 +15,16 @@ import json
 import logging
 import math
 import re
+from collections import Counter
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from datetime import date, datetime, timedelta
+from functools import cached_property
 from html import escape
 from importlib.metadata import version
 from typing import Any
 from urllib.parse import parse_qsl, quote, urlsplit
 
-from clawdigger import limits, project, signin, starter
+from clawdigger import limits, marks, needs, project, signin, starter
 from clawdigger.access import DAYS as TOKEN_DAYS
 from clawdigger.access import (
     MAX_BUDGET,
@@ -39,9 +42,11 @@ from clawdigger.access import (
 )
 from clawdigger.control import Control, Repositories
 from clawdigger.limits import DAYS
+from clawdigger.needs import Need
 from clawdigger.openssf import NAMES, NOTES, STATES, first_files
 from clawdigger.provider import BATCH_SHARE
 from clawdigger.publish import confidential
+from clawdigger.review import BLOCKING
 from clawdigger.settings import (
     REPO_FILE,
     Settings,
@@ -52,11 +57,14 @@ from clawdigger.settings import (
 )
 from clawdigger.signin import SignIn, SignInError
 from clawdigger.store import (
+    CONFLICT,
+    LIMIT,
     WEB_PAGE,
     Job,
     Store,
     can_start_now,
     plain,
+    waits_for_attempt,
 )
 from clawdigger.texts import Texts
 
@@ -77,35 +85,106 @@ _GITHUB_LOGO = (
     "966-1.034-1.033-.27-.023-.359-.135-.359-.27 0-.27.45-.471.898-.471.652 0 1.213.404 1.797 1.235.45.65"
     "1.921.943 1.483.943.561 0 .92-.202 1.437-.719.382-.381.674-.718.944-.943"
     '"/></svg>')
-_TABS = {"/": "Overview", "/repositories": "Repositories", "/consumption": "Consumption"}
+_TABS = {"/": "Overview", "/repositories": "Repositories", "/consumption": "Cost"}
 TOKENS = "/tokens"
+THEME = "/theme"
+THEMES = ("auto", "light", "dark")  # the first one follows the system
+FIRST = 8  # entries of the list of what needs a person that are always open
+SOME = 5  # unknown settings that are named there
+CLEAN_CODE = "clean_code"
+_KINDS = {"critical": "Critical", "high": "High", "medium": "Medium", "low": "Low", CLEAN_CODE: "Clean code"}
+_COUNTS = ("Nothing needs a person.", "One thing needs a person.", "Two things need a person.", "Three things need a person.",
+           "Four things need a person.")
+_OWN_UNKNOWN = ("The service does not know these entries in clawdigger.yml and leaves them out. Either they are misspelt, or they "
+                "need a newer version of the service. A restriction that is misspelt does not hold.")
+_UNKNOWN = ("The service does not know these entries in the settings of the repository and leaves them out. Either they are "
+            "misspelt, or they need a newer version of the service.")
 _LEVELS = {NONE: "No access", READ: "Read", WRITE: "Read and write"}
 _GERMAN = {
-    "Overview": "Übersicht", "Consumption": "Verbrauch", "Limits": "Limits", "Queue": "Warteschlange",
+    "Overview": "Übersicht", "Limits": "Limits", "Queue": "Warteschlange",
     "Reviews": "Reviews", "Nothing is waiting.": "Nichts wartet.", "No reviews yet.": "Noch keine Reviews.",
     "5 hours": "5 Stunden", "week": "Woche", "month": "Monat", "{} of {}": "{} von {}", "resets {}": "neu ab {}",
     "(in {})": "(in {})", "{} day": "{} Tag", "{} days": "{} Tagen",
     "not begun": "noch nicht begonnen", "Pull request": "Pull Request", "State": "Zustand", "Result": "Ergebnis",
-    "Lines": "Zeilen", "Cost": "Kosten", "Date": "Datum", "Next step": "Nächster Schritt", "from {}": "ab {}",
-    "Older": "Ältere", "The service was last active at {}.": "Der Dienst war zuletzt um {} aktiv.",
-    "The service does not answer. It was last active at {}.":
-        "Der Dienst meldet sich nicht. Er war zuletzt um {} aktiv.",
+    "Lines": "Zeilen", "Cost": "Kosten", "Date": "Datum", "from {}": "ab {}",
     "The service has not asked GitHub yet.": "Der Dienst hat GitHub noch nicht gefragt.",
+    "The service does not answer.": "Der Dienst meldet sich nicht.", "Reviews are running.": "Reviews laufen.",
+    "Reviews are waiting.": "Reviews warten.", "Nothing is running.": "Nichts läuft.",
+    "Nothing needs a person.": "Nichts braucht einen Menschen.", "One thing needs a person.": "Eine Sache braucht einen Menschen.",
+    "Two things need a person.": "Zwei Dinge brauchen einen Menschen.",
+    "Three things need a person.": "Drei Dinge brauchen einen Menschen.",
+    "Four things need a person.": "Vier Dinge brauchen einen Menschen.", "{} things need a person.": "{} Dinge brauchen einen Menschen.",
+    "It was last active at {}. What stands here may be out of date.":
+        "Er war zuletzt aktiv: {}. Was hier steht, kann veraltet sein.",
+    "The service last asked GitHub at {}. This page updates itself.":
+        "Der Dienst hat GitHub zuletzt um {} gefragt. Diese Seite aktualisiert sich selbst.",
+    "Nothing new is reviewed there.": "Dort wird nichts Neues geprüft.",
+    "Needs a person": "Braucht einen Menschen", "Nothing.": "Nichts.", "{} more": "{} weitere",
+    "ClawDigger does not know here whether somebody has merged or closed a pull request since its last review. After {} days, "
+    "it is not listed any more.":
+        "ClawDigger weiß hier nicht, ob ein Pull Request seit seinem letzten Review gemergt oder geschlossen wurde. Nach {} Tagen "
+        "steht er nicht mehr in der Liste.",
+    "{} has blocking findings": "{} hat blockierende Befunde", "The review of {} failed": "Das Review von {} ist fehlgeschlagen",
+    "The review of {} could not be written to GitHub": "Das Review von {} ließ sich nicht auf GitHub schreiben",
+    "A comment with the command review in the pull request starts it again.":
+        "Ein Kommentar mit dem Befehl review im Pull Request startet es neu.",
+    "The GitHub App lacks a permission in {}": "Der GitHub App fehlt ein Recht in {}",
+    "It needs “{}”.": "Sie braucht „{}“.", "Until then, what belongs to it only stands here.":
+        "Bis dahin steht das, was dazugehört, nur hier.",
+    "Until then, confidential findings only stand here. For private repositories, GitHub offers no drafts for them.":
+        "Bis dahin stehen vertrauliche Befunde nur hier. Für private Repositories bietet GitHub keine Entwürfe dafür an.",
+    "The GitHub App is not installed in {}": "Die GitHub App ist in {} nicht installiert",
+    "The service can neither review nor write anything there.": "Der Dienst kann dort weder prüfen noch schreiben.",
+    "{} has two settings files": "{} hat zwei Dateien mit Einstellungen",
+    "Only {} counts, and {} has no effect.": "Nur {} zählt, {} hat keine Wirkung.",
+    "Unknown settings in {}": "Unbekannte Einstellungen in {}", "The service leaves out: {}": "Der Dienst lässt weg: {}",
+    "Open the review": "Review öffnen", "Open the repository": "Repository öffnen", "Open on GitHub": "Auf GitHub öffnen",
+    "Grant on GitHub": "Auf GitHub erteilen", "Running now": "Läuft gerade", "{} so far.": "Bisher {}.",
+    "It has just begun.": "Es hat gerade begonnen.", "still to come": "kommt noch",
+    "Goes on between the reviews of pull requests.": "Läuft zwischen den Reviews von Pull Requests weiter.",
+    "soft limit": "weiches Limit", "At a soft limit, a review that has begun is finished, and new ones wait.":
+        "Bei einem weichen Limit läuft ein begonnenes Review fertig, und neue warten.",
+    "In the Batch API since {}, at half the price.": "In der Batch API seit {}, zum halben Preis.",
+    "Waits until the merge conflict is resolved.": "Wartet, bis der Merge-Konflikt gelöst ist.",
+    "Waits for a limit until {}: {}": "Wartet auf ein Limit bis {}: {}",
+    "An attempt failed. The next one comes at {}: {}": "Ein Versuch ist fehlgeschlagen. Der nächste kommt um {}: {}",
+    "Waits until {}: {}": "Wartet bis {}: {}", "Waits for its turn.": "Wartet, bis es an der Reihe ist.",
+    "Waits for further pushes until {}.": "Wartet bis {} auf weitere Pushes.",
+    "Last reviews": "Letzte Reviews", "Older reviews": "Ältere Reviews", "Blocking": "Blockierend",
     "waiting": "wartet", "running": "läuft", "batch": "in der Batch API", "done": "fertig", "skipped": "übersprungen",
     "refused": "abgelehnt", "superseded": "ersetzt", "failed": "fehlgeschlagen", "before": "vor dem Start offen",
     "No blocking finding": "Kein blockierender Befund", "Blocking findings are open": "Blockierende Befunde sind offen",
-    "{} findings": "{} Befunde", "{} finding": "{} Befund", "Findings": "Befunde", "Clean code": "Clean Code",
+    "{} of {} findings": "{} von {} Befunden", "Findings": "Befunde", "Clean code": "Clean Code",
     "None.": "Keine.", "Static analysers": "Statische Prüfer", "Analyser": "Prüfer", "Files": "Dateien",
     "Messages": "Meldungen", "ran": "gelaufen", "not installed": "nicht installiert",
     "Criteria of the OpenSSF": "Kriterien der OpenSSF", "Criterion": "Kriterium", "Note": "Hinweis",
-    "Requirements": "Anforderungen", "Left out": "Weggelassen", "Fixed since the last review": "Seit der letzten Prüfung behoben",
-    "Stands since job {}.": "Offen seit Auftrag {}.", "Reason": "Grund", "Finding": "Befund",
+    "Requirements": "Anforderungen", "Left out by the counter-check": "Von der Gegenprüfung verworfen", "Fixed since the last review": "Seit der letzten Prüfung behoben",
+    "Stands since job {}.": "Offen seit Auftrag {}.",
+    "Settled": "Erledigt", "All": "Alle", "Critical": "Kritisch", "High": "Hoch", "Medium": "Mittel", "Low": "Niedrig",
+    "Show findings": "Befunde zeigen", "Critical, high and medium findings block. Low ones and remarks on clean code do not.":
+        "Kritische, hohe und mittlere Befunde blockieren. Niedrige und Hinweise zu Clean Code nicht.",
+    "{} lines, reviewed: {}": "{} Zeilen, geprüft: {}", "Read in this order": "In dieser Reihenfolge lesen",
+    "This review": "Dieses Review", "Messages of the analysers": "Meldungen der Prüfer", "File": "Datei", "Message": "Meldung",
     "critical": "kritisch", "high": "hoch", "medium": "mittel", "low": "niedrig",
     "First reported by {}.": "Zuerst gemeldet von {}.", "Model": "Modell", "Commit": "Commit",
-    "Input tokens": "Tokens Eingabe", "of them from the cache": "davon aus dem Cache",
+    "Input tokens": "Tokens Eingabe", "of them cached": "davon aus dem Cache",
     "Output tokens": "Tokens Ausgabe", "Cost per day, last {} days": "Kosten je Tag, letzte {} Tage",
-    "Cost per repository, last {} days": "Kosten je Repository, letzte {} Tage", "Other models": "Andere Modelle",
-    "Repositories": "Repositories", "active": "aktiv", "paused since {}": "pausiert seit {}", "Paused:": "Pausiert:",
+    "Other models": "Andere Modelle", "Per day": "Je Tag", "Most on {}: {}.": "Am meisten am {}: {}.",
+    "All days as a table": "Alle Tage als Tabelle", "Where it goes": "Wohin es geht", "Group the cost": "Kosten gruppieren",
+    "By repository": "Nach Repository", "By model": "Nach Modell", "All numbers": "Alle Zahlen",
+    "No cost in the last {} days": "Keine Kosten in den letzten {} Tagen",
+    "{} in {} days, all of it for {}": "{} in {} Tagen, alles für {}",
+    "{} in {} days, {}\N{NO-BREAK SPACE}% of it for {}": "{} in {} Tagen, davon {}\N{NO-BREAK SPACE}% für {}",
+    "{} to {}. In this month, {} of {} are used.": "{} bis {}, in diesem Monat sind {} von {} verbraucht.",
+    "Repositories": "Repositories", "Active": "Aktiv", "Paused since {}": "Pausiert seit {}", "Not activated": "Nicht aktiviert",
+    "No repository is reviewed": "Kein Repository wird geprüft", "1 repository is reviewed": "1 Repository wird geprüft",
+    "{} repositories are reviewed": "{} Repositories werden geprüft", "none is paused": "keines ist pausiert",
+    "1 is paused": "1 ist pausiert", "{} are paused": "{} sind pausiert", "Reviewed by ClawDigger": "Von ClawDigger geprüft",
+    "Results": "Ergebnisse", "Writes into pull requests": "Schreibt in Pull Requests",
+    "Results only on this page": "Ergebnisse nur auf dieser Seite", "So far": "Bisher", "Offered": "Angeboten",
+    "The GitHub App is installed here. Nothing is reviewed, written or paid until you activate one.":
+        "Hier ist die GitHub App installiert. Nichts wird geprüft, geschrieben oder bezahlt, bis du eines aktivierst.",
+    "Paused:": "Pausiert:",
     "Pull requests": "Pull Requests", "Cost, last {} days": "Kosten, letzte {} Tage", "Cost in total": "Kosten gesamt",
     "Details": "Details", "Pause": "Pausieren", "End the pause": "Pause beenden",
     "Nothing new is reviewed here. New pull requests and commands get a comment that says so. When the pause ends, "
@@ -114,16 +193,13 @@ _GERMAN = {
         "Endet die Pause, starten die ausgelassenen Reviews offener Pull Requests von selbst.",
     "Pausing is not possible, because the web page cannot write to the volume control. See the installation guide.":
         "Pausieren ist nicht möglich, weil die Webseite nicht in das Volume control schreiben kann. Siehe Installationsanleitung.",
-    "not activated": "nicht aktiviert", "Activate": "Aktivieren", "Activate, but write nothing on GitHub":
-        "Aktivieren, aber nichts auf GitHub schreiben", "Deactivate": "Deaktivieren",
+    "Activate, write to GitHub": "Aktivieren, auf GitHub schreiben", "Activate quietly": "Still aktivieren", "Deactivate": "Deaktivieren",
     "Update the list": "Liste aktualisieren", "The service asks GitHub for the list.": "Der Dienst holt die Liste von GitHub.",
     "Last update of the list: {}.": "Liste zuletzt aktualisiert: {}.",
     "The list could not be updated: {}": "Die Liste ließ sich nicht aktualisieren: {}",
     "The GitHub App is not installed here.": "Die GitHub App ist hier nicht installiert.",
-    "Repositories in which you install the GitHub App appear here by themselves. They cost nothing and get no comments "
-    "until you activate them. Then new pull requests are reviewed there.":
-        "Repositories, in denen du die GitHub App installierst, erscheinen hier von selbst. Sie kosten nichts und bekommen "
-        "keine Kommentare, bis du sie aktivierst. Ab dann werden dort neue Pull Requests geprüft.",
+    "Repositories in which you install the GitHub App appear here by themselves.":
+        "Repositories, in denen du die GitHub App installierst, erscheinen hier von selbst.",
     "The service does nothing here. Once you activate the repository, it reviews new pull requests within your limits, "
     "obeys commands and writes both into the pull requests. If {} is missing, it opens a pull request for it. "
     "Pull requests that are open already are only reviewed after a command.":
@@ -213,9 +289,11 @@ _GERMAN = {
     "Finished parts become the result either way.": "Fertige Teile werden in beiden Fällen zum Ergebnis.",
     "Last time:": "Zuletzt:",
     "Repository": "Repository", "Total": "Summe", "Day": "Tag", "This page does not exist.": "Diese Seite gibt es nicht.",
-    "Sign in": "Anmelden", "Sign out": "Abmelden", "Sign in with GitHub": "Mit GitHub anmelden", "Name": "Name",
+    "Sign in": "Anmelden", "Sign out": "Abmelden", "Signed in as {}": "Angemeldet als {}", "Menu": "Menü",
+    "Skip the menu": "Menü überspringen", "Colours": "Farben", "Auto": "Auto", "Light": "Hell", "Dark": "Dunkel",
+    "Sign in with GitHub": "Mit GitHub anmelden", "Name": "Name",
     "Password": "Passwort", "or": "oder", "Sponsor": "Sponsern", "{} stars": "{} Sterne", "ClawDigger on GitHub": "ClawDigger auf GitHub",
-    "Access tokens": "Token", "New access token": "Neues Token", "Create": "Anlegen", "Revoke": "Sperren", "Ends": "Endet",
+    "Access tokens": "Token", "Your access tokens": "Deine Token", "New access token": "Neues Token", "Create": "Anlegen", "Revoke": "Sperren", "Ends": "Endet",
     "MCP server": "MCP-Server", "No access": "kein Zugriff", "Read": "nur lesen", "Read and write": "lesen und schreiben",
     "Change": "Ändern", "Save": "Speichern", "also confidential findings": "auch vertrauliche Befunde",
     "Created: {}. Ends: {}.": "Angelegt: {}. Endet: {}.", "Back to the access tokens": "Zurück zu den Token",
@@ -264,20 +342,24 @@ _GERMAN = {
 class Frame:
     """What all pages have in common, and the page for signing in, which needs no database."""
 
-    def __init__(self, language: str, person: str = "", stars: int | None = None) -> None:
+    def __init__(self, language: str, person: str = "", stars: int | None = None, theme: str = THEMES[0]) -> None:
         self.language, self._person, self._stars = language, person, stars
+        self._theme = theme if theme in THEMES else THEMES[0]
 
     def _t(self, text: str, *values: object) -> str:
         """A text of this file in the language of the reader. ``values`` are escaped."""
-        shown = _GERMAN.get(text, text) if self.language == "de" else text
-        return _e(shown).format(*(_e(str(value)) for value in values))
+        return self._around(text, *(_e(str(value)) for value in values))
+
+    def _around(self, text: str, *pieces: str) -> str:
+        """The same for ``pieces`` that are HTML already, such as links."""
+        return _e(_GERMAN.get(text, text) if self.language == "de" else text).format(*pieces)
 
     def html(self, title: str, body: str, refresh: int = 0, signed_in: bool = True, tab: str = "",
              live: bool = True) -> str:
         """``refresh``: seconds until a browser without scripts loads the page again, 0: never.
 
-        ``signed_in``: whether it is for people who may see everything. Only they get tabs, the version and news.
-        ``tab``: address of the tab to which the page belongs. ``live``: whether it updates itself.
+        ``signed_in``: whether it is for people who may see everything. Only they get the menu, the version and news.
+        ``tab``: address of the entry in the menu to which the page belongs. ``live``: whether it updates itself.
 
         @relation(REV-092, scope=function)
         """
@@ -285,25 +367,41 @@ class Frame:
         if signed_in and live:
             again += '<script src="/web.js" defer></script>'
         text = self._t("The web page does not answer at the moment. What you see may be out of date.")
-        stale = f'<p id="stale" class="bad" role="status" data-text="⚠ {text}"></p>' if signed_in else ""
-        current = ' aria-current="true"'
-        tabs = "".join(
-            f'<a href="{address}"{current if address == tab else ""}>{self._t(name)}</a>'
-            for address, name in self._tabs().items())
-        links = f"<nav>{tabs}</nav>" if signed_in else ""
-        person = (f'<form class="person" method="post" action="/sign-out"><span class="quiet">{_e(self._person)}</span>'
-                  f'<button>{self._t("Sign out")}</button></form>') if self._person else ""
-        brand = ('<div class="brand"><img src="/logo.png" alt="" width="40" height="40"><div><strong>ClawDigger</strong>'
-                 f'{self._version()}</div></div>') if signed_in else ""
-        header = f'<header>{brand}<div class="corner">{self._project()}{person}</div>{links}</header>'
+        stale = f'<p id="stale" class="warn" role="status" data-text="⚠ {text}"></p>' if signed_in else ""
+        skip = f'<a class="skip" href="#main">{self._t("Skip the menu")}</a>' if signed_in else ""
+        header = f'<header>{self._menu(tab, live) if signed_in else ""}{self._project()}</header>'
         return (
-            f'<!DOCTYPE html><html lang="{self.language}"><head><meta charset="utf-8">{again}'
+            f'<!DOCTYPE html><html lang="{self.language}" data-theme="{self._theme}"><head><meta charset="utf-8">{again}'
             '<meta name="viewport" content="width=device-width, initial-scale=1">'
             f'<title>{title} - ClawDigger</title><link rel="stylesheet" href="/web.css">'
-            f'<link rel="icon" type="image/png" href="/logo.png"></head><body>{header}{stale}<main>{body}</main></body></html>')
+            f'<link rel="icon" type="image/png" href="/logo.png"></head><body class="{"inside" if signed_in else "outside"}">'
+            f'{skip}{header}{stale}<main id="main">{body}</main></body></html>')
+
+    def _menu(self, tab: str, live: bool) -> str:
+        current = ' aria-current="true"'
+        tabs = "".join(
+            f'<a href="{address}"{current if address == tab else ""}>{self._t(name)}{self._count(address)}</a>'
+            for address, name in self._tabs().items())
+        person = (f'<form class="person" method="post" action="/sign-out"><span>{self._t("Signed in as {}", self._person)}</span>'
+                  f'<button class="link">{self._t("Sign out")}</button></form>') if self._person else ""
+        # A page that does not update itself would lose what it shows.
+        foot = (self._themes() if live else "") + self._version() + person
+        return (f'<div class="shaft"><div class="brand">{marks.BRAND}<strong>ClawDigger</strong></div>'
+                f'<nav aria-label="{self._t("Menu")}">{tabs}</nav><div class="foot">{foot}</div></div>')
+
+    def _themes(self) -> str:
+        """@relation(REV-952, scope=function)"""
+        names = {"auto": "Auto", "light": "Light", "dark": "Dark"}
+        buttons = "".join(f'<button name="theme" value="{theme}" aria-pressed="{str(theme == self._theme).lower()}">'
+                          f"{self._t(names[theme])}</button>" for theme in THEMES)
+        return f'<form class="seg" method="post" action="{THEME}" aria-label="{self._t("Colours")}">{buttons}</form>'
 
     def _tabs(self) -> dict[str, str]:
         return _TABS
+
+    def _count(self, _address: str) -> str:
+        """A number next to an entry of the menu."""
+        return ""
 
     def _version(self) -> str:
         """Nothing for people who have not signed in, because it would tell them which holes are still open."""
@@ -325,7 +423,7 @@ class Frame:
     def sign_in(self, ways: SignIn, error: SignInError | None = None) -> str:
         """@relation(REV-057, scope=function)"""
         title = self._t("Sign in")
-        parts = ['<div class="card box"><img src="/logo.png" alt="" width="112" height="112"><h1>ClawDigger</h1>']
+        parts = ['<div class="box"><img src="/logo.png" alt="" width="112" height="112"><h1>ClawDigger</h1>']
         if error:
             parts.append(f'<p class="alert" role="alert">{self._t(error.text, *error.values)}</p>')
         if ways.has_password:
@@ -348,23 +446,33 @@ class Page(Frame):
     """Builds the pages for one request."""
 
     def __init__(self, settings: Settings, store: Store, language: str, now: float, creator: Creator | None = None,
-                 stars: int | None = None, newest: str | None = None) -> None:
-        super().__init__(language, creator.name if creator else "", stars)
+                 stars: int | None = None, newest: str | None = None, theme: str = THEMES[0]) -> None:
+        super().__init__(language, creator.name if creator else "", stars, theme)
         self._creator = creator
         self._newest = newest
         self._settings, self._store, self._now = settings, store, now
         self._control = Control(settings.control)
         self._repositories = Repositories(settings, self._control)
         self._tokens = Tokens(settings.tokens)
+        self._texts = Texts("German" if language == "de" else "English")
 
     def _tabs(self) -> dict[str, str]:
         return _TABS | ({TOKENS: "Access tokens"} if self._tokens.possible else {})
+
+    @cached_property
+    def _needs(self) -> list[Need]:
+        return needs.find(self._settings, self._store, self._control, self._repositories, self._now)
+
+    def _count(self, address: str) -> str:
+        name, count = {"/": ("Needs a person", len(self._needs)),
+                       "/repositories": ("Active", len(self._repositories.active()))}.get(address, ("", 0))
+        return f'<span class="count"><span class="unseen">{self._t(name)}: </span>{count}</span>' if count else ""
 
     def _version(self) -> str:
         """@relation(REV-091, scope=function)"""
         own = version("clawdigger")
         newer = project.is_newer(self._newest, own)
-        shown = f'<span class="quiet">{self._t("Version {}", own)}{"" if newer is not False else " · " + self._t("up to date")}</span>'
+        shown = f'<span>{self._t("Version {}", own)}{"" if newer is not False else ", " + self._t("up to date")}</span>'
         if newer:
             shown += (f'<a class="update" {_out(f"{project.REPOSITORY}/releases/tag/v{self._newest}")}>'
                       f'{self._t("Update to {} available", self._newest)}</a>')
@@ -381,50 +489,177 @@ class Page(Frame):
 
     def missing(self) -> str:
         text = self._t("This page does not exist.")
-        return self.html(text, f"<h1>{text}</h1>")
+        return self.html(text, _head(text))
+
+    def _section(self, key: str, title: str, content: str, beside: str = "") -> str:
+        """``title`` is a text of this file, ``beside`` stands in the line of the heading."""
+        heading = f'<h2 id="{key}">{self._t(title)}</h2>'
+        if beside:
+            heading = f'<div class="row apart">{heading}{beside}</div>'
+        return f'<section aria-labelledby="{key}">{heading}{content}</section>'
+
+    def _none(self, text: str) -> str:
+        return f'<p class="quiet">{self._t(text)}</p>'
+
+    def _item(self, mark: str, heading: str, text: str, action: str = "") -> str:
+        """An entry of a list: what it is, what is known about it, and what a person can do."""
+        return f"<li>{mark}<div><h3>{heading}</h3>{text}</div>{f'<div class="row">{action}</div>' if action else ''}</li>"
+
+    def _to(self, address: str, text: str, about: str = "", main: bool = False) -> str:
+        """A link that looks like a button. ``about`` is escaped already and tells links with the same text apart."""
+        label = f' aria-label="{self._t(text)}: {about}"' if about else ""
+        kind = "button main" if main else "button"
+        if address.startswith("/"):
+            return f'<a class="{kind}" href="{address}"{label}>{self._t(text)}</a>'
+        return f'<a class="{kind}" {_out(address)}{label}>{self._t(text)}{marks.OUT}</a>'
 
     # Overview ------------------------------------------------------------
 
     def overview(self, before: int | None) -> str:
-        """@relation(REV-040, REV-136, scope=function)"""
-        parts = [f"<h1>{self._t('Overview')}</h1>"]
-        if before is None:
-            parts += [self._life(), self._unknown(self._settings.unknown, "The service does not know these entries in clawdigger.yml and leaves them out. Either they are misspelt, or they "
-                                                  "need a newer version of the service. A restriction that is misspelt does not hold."),
-                      self._paused(), f"<h2>{self._t('Limits')}</h2>", self._limits(),
-                      f"<h2>{self._t('Queue')}</h2>", self._queue()]
-        parts += [f"<h2>{self._t('Reviews')}</h2>", self._reviews(before, "/")]
-        return self.html(self._t("Overview"), "".join(parts), refresh=0 if before is not None else 5 if self._control.starts() else 60,
-                         tab="/")
+        """@relation(REV-040, scope=function)"""
+        if before is not None:
+            title = self._t("Older reviews")
+            crumb = f'<p><a href="/">{self._t("Overview")}</a></p>'
+            return self.html(title, _head(title, above=crumb) + self._reviews(before, "/"), tab="/")
+        queue = self._store.queue()
+        running = [job for job in queue if job.state == "running" or not job.number and job.model]
+        waiting = [job for job in queue if job not in running]
+        work = "".join((
+            self._section("needs", "Needs a person", self._needed()),
+            self._section("running", "Running now", "".join(map(self._running, running)) or self._none("Nothing is running.")),
+            self._section("queue", "Queue", self._queue(waiting))))
+        body = (_head(self._standing(bool(running), bool(waiting)), self._life() + self._paused())
+                + f'<div class="cols"><div class="stack wide-gap">{work}</div>{self._section("limits", "Limits", self._limits())}</div>'
+                + self._section("reviews", "Last reviews", self._reviews(None, "/")))
+        return self.html(self._t("Overview"), body, refresh=5 if self._control.starts() else 60, tab="/")
+
+    def _standing(self, running: bool, waiting: bool) -> str:
+        """How things stand, in one sentence for the service and one for the people.
+
+        @relation(REV-950, scope=function)
+        """
+        last, count = self._store.last_sign_of_life("poll"), len(self._needs)
+        service = ("The service has not asked GitHub yet." if last is None else
+                   "The service does not answer." if not self._store.is_alive(self._now, self._settings.poll_seconds) else
+                   "Reviews are running." if running else "Reviews are waiting." if waiting else "Nothing is running.")
+        people = self._t(_COUNTS[count]) if count < len(_COUNTS) else self._t("{} things need a person.", count)
+        return f"{self._t(service)} {people}"
 
     def _life(self) -> str:
         last = self._store.last_sign_of_life("poll")
         if last is None:
-            return f'<p class="quiet">{self._t("The service has not asked GitHub yet.")}</p>'
+            return ""
         if not self._store.is_alive(self._now, self._settings.poll_seconds):
-            text = self._t("The service does not answer. It was last active at {}.", self._time(last))
-            return f'<p class="bad">⚠ {text}</p>'
-        return f'<p class="quiet">{self._t("The service was last active at {}.", self._time(last))}</p>'
+            return f'<p class="warn">⚠ {self._t("It was last active at {}. What stands here may be out of date.", self._time(last))}</p>'
+        return f'<p class="quiet">{self._t("The service last asked GitHub at {}. This page updates itself.", self._time(last))}</p>'
 
     def _paused(self) -> str:
         names = [name for name in self._repositories.active() if self._control.paused_since(name) is not None]
         links = ", ".join(f'<a href="{address_of(name)}">{_e(name)}</a>' for name in names)
-        return f"<p>⏸ {self._t('Paused:')} {links}</p>" if names else ""
+        return f'<p>{self._t("Paused:")} {links}. {self._t("Nothing new is reviewed there.")}</p>' if names else ""
+
+    def _needed(self) -> str:
+        """@relation(REV-950, scope=function)"""
+        if not self._needs:
+            return self._none("Nothing.")
+        shown = "".join(map(self._need, self._needs[:FIRST]))
+        rest = "".join(map(self._need, self._needs[FIRST:]))
+        note = ("" if all(need.kind != needs.BLOCKING for need in self._needs) else
+                f"""<p class="quiet small">{self._t("ClawDigger does not know here whether somebody has merged or closed a pull "
+                                                    "request since its last review. After {} days, it is not listed any more.",
+                                                    needs.DAYS)}</p>""")
+        more = (f'<details><summary>{self._t("{} more", len(self._needs) - FIRST)}</summary><ul class="lines">{rest}</ul></details>'
+                if rest else "")
+        return f'<ul class="lines">{shown}</ul>{more}{note}'
+
+    def _need(self, need: Need) -> str:
+        """@relation(REV-950, scope=function)"""
+        name = self._name(need.repository, need.number)
+        review, repository = f"/jobs/{need.job}", address_of(need.repository)
+        linked = f'<a href="{review if need.job else repository}">{name}</a>'
+        here = self._to(repository, "Open the repository", name)
+        if need.kind == needs.BLOCKING:
+            worst = next((level for level in reversed(marks.LAYERS) if need.levels.get(level)), "medium")
+            counts = ", ".join(f"{need.levels[level]} {self._t(level)}" for level in BLOCKING if need.levels.get(level))
+            return self._item(marks.layers(worst), self._around("{} has blocking findings", linked),
+                              f'<p class="quiet">{f"{counts}: " if counts else ""}{_e(need.title)}</p>',
+                              self._to(review, "Open the review", name))
+        if need.kind in (needs.FAILED, needs.UNWRITTEN):
+            failed = need.kind == needs.FAILED
+            text = f'<p class="quiet">{_e(plain(need.reason))}</p>'
+            if failed and need.number:
+                text += f'<p class="quiet">{self._t("A comment with the command review in the pull request starts it again.")}</p>'
+            return self._item(
+                marks.ALERT, self._around("The review of {} failed" if failed else "The review of {} could not be written to GitHub", linked), text,
+                here if failed and not need.number else self._to(review, "Open the review", name))
+        if need.kind == needs.PERMISSION:
+            text = self._t("It needs “{}”.", need.reason) + " " + self._t(
+                "Until then, confidential findings only stand here. For private repositories, GitHub offers no drafts for them."
+                if need.job else "Until then, what belongs to it only stands here.")
+            return self._item(marks.LOCK, self._around("The GitHub App lacks a permission in {}", linked), f'<p class="quiet">{text}</p>',
+                              self._to(f"{self._settings.url}/{quote(need.repository)}/settings/installations", "Grant on GitHub", name))
+        if need.kind == needs.NOT_INSTALLED:
+            return self._item(marks.LOCK, self._around("The GitHub App is not installed in {}", linked),
+                              self._none("The service can neither review nor write anything there."), here)
+        if need.kind == needs.TWO_FILES:
+            text = self._t("Only {} counts, and {} has no effect.", *need.files)
+            return self._item(marks.FILE, self._around("{} has two settings files", linked), f'<p class="quiet">{text}</p>', here)
+        if need.kind == needs.UNKNOWN:
+            names = ", ".join(f"<code>{_e(entry.name)}</code>" for entry in need.unknown[:SOME])
+            names += f", {self._t('{} more', len(need.unknown) - SOME)}" if len(need.unknown) > SOME else ""
+            return self._item(marks.FILE, self._around("Unknown settings in {}", linked),
+                              f'<p class="quiet">{self._around("The service leaves out: {}", names)}</p>', here)
+        return self._item(marks.FILE, self._t("Unknown settings in {}", "clawdigger.yml"), self._unknown(need.unknown, _OWN_UNKNOWN))
+
+    def _running(self, job: Job) -> str:
+        """@relation(REV-040, REV-951, scope=function)"""
+        so_far = self._t("{} so far.", self._dollars(self._store.cost(job)))
+        if job.number:
+            return (f'<div class="stack"><div><h3>{self._link(job)}</h3><p class="quiet">{_e(job.title)}</p>'
+                    f'<p class="quiet">{so_far}</p></div>{self._steps(job)}</div>')
+        return (f'<div class="stack"><div><h3>{self._link(job)}</h3><p class="quiet">{self._so_far(job)} '
+                f'{self._t("Goes on between the reviews of pull requests.")}</p></div>{self._parts(job)}</div>')
+
+    def _so_far(self, job: Job) -> str:
+        count = self._store.parts(job)
+        return self._t("{} of {} parts are finished, {} of about {}.", count["done"], count["total"],
+                       self._dollars(self._store.cost(job)), self._dollars(job.estimate))
+
+    def _parts(self, job: Job) -> str:
+        count = self._store.parts(job)
+        return marks.parts(count["done"], count["total"])
+
+    def _steps(self, job: Job) -> str:
+        """What is done, what runs and what is still to come. @relation(REV-951, scope=function)"""
+        progress = self._store.progress(job)
+        if progress is None:
+            return self._none("It has just begun.")
+        items = []
+        for number, step in enumerate(progress.steps):
+            name = _e(self._texts(step))
+            if number == progress.done:
+                items.append(f'<li class="now" aria-current="step"><i></i><span><strong>{name}</strong><br>{self._t("running")}</span></li>')
+            else:
+                kind, state = ("done", "done") if number < progress.done else ("todo", "still to come")
+                items.append(f'<li class="{kind}"><i></i><span>{name}<span class="unseen">: {self._t(state)}</span></span></li>')
+        count, dropped = len(progress.found) + len(progress.dropped), len(progress.dropped)
+        found = "" if not count else (
+            self._texts("Candidates: {}, dropped: {}", count, dropped) if progress.decided
+            else self._texts("Candidates so far, before the counter-check: {}", count))
+        return f'<ol class="steps">{"".join(items)}</ol>' + (f'<p class="quiet small">{_e(found)}</p>' if found else "")
 
     def _limits(self) -> str:
-        cards = []
+        items = []
         for window in limits.windows(self._settings.limits, self._store.spent(), self._now):
             until = self._t("not begun")
             if window.resets_at:
                 until = f'{self._t("resets {}", self._time(window.resets_at))} <span class="line">{self._left(window)}</span>'
-            share = 100 * min(1.0, window.used / window.limit)
-            of = self._t("{} of {}", self._dollars(window.used), self._dollars(window.limit))
-            cards.append(
-                f'<div class="card"><div class="quiet">{self._t(window.name)}</div><div class="number">{of}</div>'
-                '<svg class="meter" viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true">'
-                f'<rect class="track" width="100" height="8"/><rect class="used" width="{share:.1f}" height="8"/></svg>'
-                f'<div class="quiet">{until}</div></div>')
-        return f'<div class="cards">{"".join(cards)}</div>'
+            of = self._around("{} of {}", f"<strong>{self._dollars(window.used)}</strong>", self._dollars(window.limit))
+            items.append(f'<li><div class="row apart"><span class="first">{self._t(window.name)}</span>'
+                         f'<span class="small">{self._t("soft limit")}</span></div><p class="used">{of}</p>'
+                         f'{marks.tunnel(window.used / window.limit)}<p class="quiet small">{until}</p></li>')
+        text = self._t("At a soft limit, a review that has begun is finished, and new ones wait.")
+        return f'<ul class="limits">{"".join(items)}</ul><p class="quiet small">{text}</p>'
 
     def _left(self, window: limits.Window) -> str:
         """How long the window still lasts: for the month only the days of the calendar, until its last hours.
@@ -442,15 +677,27 @@ class Page(Frame):
             del parts[0]
         return self._t("(in {})", " ".join(f"{value}{unit}" for value, unit in parts))
 
-    def _queue(self) -> str:
-        rows = []
-        for job in self._store.queue():
-            when = self._t("from {}", self._time(job.ready_at)) if job.state == "waiting" else ""
-            rows.append([self._pull(job.id, job.repository, job.number, job.title), self._t(job.state),
-                         " · ".join(filter(None, (when, _e(plain(job.reason))))) + self._start(job)])
-        if not rows:
-            return f'<p class="quiet">{self._t("Nothing is waiting.")}</p>'
-        return self._table(("Pull request", "State", "Next step"), rows)
+    def _queue(self, jobs: Iterable[Job]) -> str:
+        items = [self._item(marks.CLOCK, self._link(job), (f"<p>{_e(job.title)}</p>" if job.number else "")
+                            + f'<p class="quiet">{self._waits(job)}</p>', self._start(job)) for job in jobs]
+        return f'<ul class="lines">{"".join(items)}</ul>' if items else self._none("Nothing is waiting.")
+
+    def _waits(self, job: Job) -> str:
+        """In one sentence, what a job in the queue waits for."""
+        at, reason = self._time(job.ready_at), plain(job.reason)
+        if job.state == "batch":
+            return self._t("In the Batch API since {}, at half the price.", self._time(job.batch_since or job.created))
+        if job.reason == CONFLICT:
+            return self._t("Waits until the merge conflict is resolved.")
+        if job.reason.startswith(LIMIT):
+            return self._t("Waits for a limit until {}: {}", at, reason)
+        if waits_for_attempt(vars(job)):
+            return self._t("An attempt failed. The next one comes at {}: {}", at, reason)
+        if reason:
+            return self._t("Waits until {}: {}", at, reason)
+        if job.ready_at <= self._now:
+            return self._t("Waits for its turn.")
+        return self._t("Starts at {}" if job.requested or not job.number else "Waits for further pushes until {}.", at)
 
     def _start(self, job: Job) -> str:
         """The button, if it can start the review.
@@ -461,96 +708,165 @@ class Page(Frame):
                 or not self._control.possible or self._control.paused_since(job.repository) is not None):
             return ""
         if job.id in self._control.starts():
-            return f'<p class="quiet">{self._t("The service has not taken the order yet.")}</p>'
-        return f'<form class="switch" method="post" action="/jobs/{job.id}">{self._button("start", "Start now")}</form>'
+            return self._none("The service has not taken the order yet.")
+        button = self._button("start", "Start now", about=self._name(job.repository, job.number))
+        return f'<form class="switch" method="post" action="/jobs/{job.id}">{button}</form>'
 
     def _reviews(self, before: int | None, address: str, repository: str | None = None) -> str:
         found = self._store.finished(PAGE + 1, before, repository and (repository,))
+        levels = self._store.levels([row["id"] for row in found[:PAGE]])
         rows = []
         for row in found[:PAGE]:
             done = row["state"] == "done"
-            result = self._t(row["state"]) + (f": {_e(plain(row['reason']))}" if row["reason"] else "")
+            result = self._state_of(row["state"], row["reason"])
             if done:
-                count = self._t("{} finding" if row["findings"] == 1 else "{} findings", row["findings"])
-                result = f"{self._verdict(row['verdict'])}<br>{count}"
-            rows.append([self._pull(row["id"], row["repository"], row["number"], row["title"]), result,
+                result = self._verdict(row["verdict"], short=True)
+            title = f'<a href="/jobs/{row["id"]}">{self._name(row["repository"], row["number"])}</a>' + (
+                f'<br>{_e(row["title"])}' if row["number"] else "")
+            rows.append([title, result, self._levels(levels.get(row["id"], {})) if done else "",
                          self._number(row["lines"]) if done else "", self._dollars(row["dollars"]) if row["dollars"] else "",
                          self._time(row["at"])])
         if not rows:
-            return f'<p class="quiet">{self._t("No reviews yet.")}</p>'
-        older = (f'<p><a href="{address}?before={found[PAGE - 1]["id"]}">{self._t("Older")}</a></p>'
+            return self._none("No reviews yet.")
+        older = (f'<p><a href="{address}?before={found[PAGE - 1]["id"]}">{self._t("Older reviews")}</a></p>'
                  if len(found) > PAGE else "")
-        return self._table(("Pull request", "Result", "Lines", "Cost", "Date"), rows, right=(2, 3, 4)) + older
+        return self._table(("Pull request", "Result", "Findings", "Lines", "Cost", "Date"), rows, right=(3, 4, 5), bare=(1,)) + older
 
-    def _verdict(self, verdict: str) -> str:
+    def _state_of(self, state: str, reason: str) -> str:
+        return f'<span class="first">{self._t(state)}{f": {_e(plain(reason))}" if reason else ""}</span>'
+
+    def _levels(self, levels: Mapping[str, int]) -> str:
+        """How many findings there are of each severity. @relation(REV-953, scope=function)"""
+        shown = [f'<span>{marks.layers(level)}{levels[level]} {self._t(level)}</span>'
+                 for level in reversed(marks.LAYERS) if levels.get(level)]
+        if levels.get(CLEAN_CODE):
+            shown.append(f"<span>{levels[CLEAN_CODE]} {self._t('Clean code')}</span>")
+        return f'<span class="levels">{"".join(shown)}</span>' if shown else self._t("None.")
+
+    def _verdict(self, verdict: str, short: bool = False) -> str:
         if verdict == "clear":
-            return f'<span class="good">✓ {self._t("No blocking finding")}</span>'
-        return f'<span class="bad">✗ {self._t("Blocking findings are open")}</span>'
+            return f'<span class="verdict">{marks.TICK}<span>{self._t("No blocking finding")}</span></span>'
+        text = self._t("Blocking" if short else "Blocking findings are open")
+        return f'<span class="verdict stop">{marks.CROSS}<span>{text}</span></span>'
 
-    def _pull(self, job: int, repository: str, number: int, title: str) -> str:
-        if not number:
-            return f'<a href="/jobs/{job}">{self._t("{}, whole repository", repository)}</a>'
-        return f'<a href="/jobs/{job}">{_e(repository)}#{number}</a><br>{_e(title)}'
+    def _name(self, repository: str, number: int) -> str:
+        """Of a pull request or a whole repository, escaped. Without a number, only the repository."""
+        return f"{_e(repository)}#{number}" if number else _e(repository)
 
-    def _table(self, heads: Sequence[str], rows: Iterable[Sequence[str]], right: tuple[int, ...] = ()) -> str:
-        def cell(tag: str, number: int, text: str) -> str:
-            name = ' class="right"' if number in right else ' class="title"' if number == 0 else ""
-            return f"<{tag}{name}>{text}</{tag}>"
+    def _link(self, job: Job) -> str:
+        link = f'<a href="/jobs/{job.id}">{self._name(job.repository, job.number)}</a>'
+        return link if job.number else self._around("{}, whole repository", link)
 
-        head = "".join(cell("th", n, self._t(text)) for n, text in enumerate(heads))
-        body = "".join("<tr>" + "".join(cell("td", n, text) for n, text in enumerate(row)) + "</tr>" for row in rows)
-        return f'<div class="wide"><table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table></div>'
+    def _table(self, heads: Sequence[str], rows: Iterable[Sequence[str]], right: tuple[int, ...] = (),
+               bare: tuple[int, ...] = (), narrow: bool = False, total: bool = False) -> str:
+        """On a narrow screen every row becomes a block. Then each cell says what it is, except those in ``bare``.
+
+        ``narrow`` tables fit there as they are. ``total``: the last row is the sum of the others.
+        """
+        def kind(number: int) -> str:
+            return ' class="right"' if number in right else ""
+
+        def cell(number: int, text: str) -> str:
+            if not number:
+                return f'<th scope="row">{text}</th>'
+            label = f' data-label="{self._t(heads[number])}:"' if heads[number] and number not in bare and text else ""
+            return f"<td{kind(number)}{label}>{text}</td>"
+
+        head = "".join(f'<th scope="col"{kind(n)}>{self._t(text) or "<br>"}</th>' for n, text in enumerate(heads))
+        body = "".join("<tr>" + "".join(cell(n, text) for n, text in enumerate(row)) + "</tr>" for row in rows)
+        kinds = f"{'narrow' if narrow else 'blocks'}{' total' if total else ''}"
+        return f'<div class="wide"><table class="{kinds}"><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table></div>'
 
     # Repositories ----------------------------------------------------------
 
-    def _state(self, repository: str) -> str:
-        if repository not in self._repositories.active():
-            return f'<span class="quiet line">○ {self._t("not activated")}</span>'
+    def _is_missing(self, repository: str) -> bool:
+        """Whether the GitHub App is known not to be installed there."""
         found = self._control.found()
-        if found.branches is not None and not found.has(repository):
-            return f'<span class="bad">⚠ {self._t("The GitHub App is not installed here.")}</span>'
+        return found.branches is not None and not found.has(repository)
+
+    def _state(self, repository: str) -> str:
+        """A mark and a few words."""
+        if repository not in self._repositories.active():
+            return f'<span class="state">{marks.OFFERED}{self._t("Not activated")}</span>'
+        if self._is_missing(repository):
+            return f'<span class="state">{marks.ALERT}{self._t("The GitHub App is not installed here.")}</span>'
         since = self._control.paused_since(repository)
         if since is None:
-            return f'<span class="good">✓ {self._t("active")}</span>'
-        return f'<span class="line">⏸ {self._t("paused since {}", self._time(since))}</span>'
+            return f'<span class="state">{marks.TICK}{self._t("Active")}</span>'
+        return f'<span class="state">{marks.PAUSE}{self._t("Paused since {}", self._time(since))}</span>'
 
     def _warning(self, repository: str) -> str:
         """For the list of repositories. The page of the repository has the details."""
-        setup = self._control.setup(repository) if repository in self._repositories.active() else None
-        return f'<br><span class="bad">⚠ {self._t("Unknown settings")}</span>' if setup and setup.unknown else ""
+        setup = self._control.setup(repository)
+        return f'<br><span class="state">{marks.FILE}{self._t("Unknown settings")}</span>' if setup and setup.unknown else ""
+
+    def _results(self, repository: str) -> str:
+        return self._t("Writes into pull requests" if self._repositories.publishes(repository) else "Results only on this page")
 
     def repositories(self) -> str:
-        """@relation(REV-048, REV-085, REV-136, scope=function)"""
+        """@relation(REV-048, REV-085, scope=function)"""
         totals = self._store.totals(limits.first_day(self._now))
-        rows = [[(f'{_e(name)}<br><a href="{address_of(name)}" aria-label="{self._t("Details")}: {_e(name)}">'
-                 f'{self._t("Details")}</a>'), self._state(name) + self._warning(name) + self._activate(name), *(value for _, value in self._figures(totals.get(name)))]
-                for name in (*self._repositories.active(), *self._repositories.inactive())]
-        title = self._t("Repositories")
-        heads = ("Repository", "State", *(head for head, _ in self._figures(None)))
-        return self.html(title, f"<h1>{title}</h1>{self._search()}" + self._table(heads, rows, right=(2, 3, 4, 5)),
-                         refresh=5 if self._control.is_searching else 0, tab="/repositories")
+        active, offered = self._repositories.active(), self._repositories.inactive()
+        paused = sum(self._control.paused_since(name) is not None for name in active)
+        reviewed = len(active) - paused
+        title = ", ".join((
+            self._t("No repository is reviewed" if not reviewed else "1 repository is reviewed" if reviewed == 1 else
+                    "{} repositories are reviewed", reviewed),
+            self._t("none is paused" if not paused else "1 is paused" if paused == 1 else "{} are paused", paused)))
+        body = _head(title, self._search()) + self._section(
+            "active", "Reviewed by ClawDigger", self._active(active, totals) if active else self._none("None."))
+        if offered:
+            text = self._t("The GitHub App is installed here. Nothing is reviewed, written or paid until you activate one.")
+            body += self._section("offered", "Offered", f'<p class="quiet">{text}</p><ul class="lines">'
+                                  + "".join(self._offer(name, totals.get(name)) for name in offered) + "</ul>")
+        return self.html(self._t("Repositories"), body, refresh=5 if self._control.is_searching else 0, tab="/repositories")
+
+    def _active(self, names: Iterable[str], totals: Mapping[str, Mapping[str, Any]]) -> str:
+        rows = []
+        for name in names:
+            (_, reviews), (_, pulls), (_, recent), (_, total) = self._figures(totals.get(name))
+            rows.append([f"<strong>{_e(name)}</strong><br>{self._state(name)}{self._warning(name)}", self._results(name),
+                         reviews, pulls, recent, total, f'<div class="row">{self._pause(name)}{self._details(name)}</div>'])
+        return self._table(("Repository", "Results", *(head for head, _ in self._figures(None)), ""), rows, right=(2, 3, 4, 5), bare=(1,))
+
+    def _details(self, name: str) -> str:
+        return self._to(address_of(name), "Details", _e(name))
+
+    def _offer(self, name: str, total: Mapping[str, Any] | None) -> str:
+        """@relation(REV-086, scope=function)"""
+        state = self._t("Not activated")
+        if total and (total["reviews"] or total["dollars"]):
+            state += f'. {self._t("Reviews")}: {self._number(total["reviews"])}, {self._t("Cost in total")}: {self._dollars(total["dollars"])}'
+        return self._item(marks.OFFERED, _e(name), f'<p class="quiet">{state}</p>', self._activate(name) + self._details(name))
 
     def _search(self) -> str:
         """How old the list is, and the button for a new one. @relation(REV-085, scope=function)"""
         if not self._control.possible:
             return ""
         found = self._control.found()
-        parts = [f"""<p class="quiet">{self._t("Repositories in which you install the GitHub App appear here by themselves. "
-                                               "They cost nothing and get no comments until you activate them. Then "
-                                               "new pull requests are reviewed there.")}</p>"""]
-        if found.error:
-            parts.append(f'<p class="bad">⚠ {self._t("The list could not be updated: {}", found.error)}</p>')
+        text = self._t("Repositories in which you install the GitHub App appear here by themselves.")
         age = self._t("Last update of the list: {}.", self._time(found.at)) if found.at else ""
         button = (f'<span>{self._t("The service asks GitHub for the list.")}</span>' if self._control.is_searching
                   else self._button("search", "Update the list"))
-        parts.append(f'<form class="switch" method="post" action="/repositories">{button}<span class="quiet">{age}</span></form>')
-        return "".join(parts)
+        error = (f'<p class="warn">⚠ {self._t("The list could not be updated: {}", found.error)}</p>' if found.error else "")
+        return (f'<p class="quiet">{text}</p>{error}<form class="switch" method="post" action="/repositories">'
+                f'<span class="quiet">{age}</span>{button}</form>')
 
     def _activate(self, name: str) -> str:
-        """The button for one that is not active. @relation(REV-086, scope=function)"""
-        if name in self._repositories.active() or not self._control.possible:
+        """The buttons for one that is not active. @relation(REV-086, scope=function)"""
+        if not self._control.possible:
             return ""
-        return f'<form class="switch" method="post" action="{address_of(name)}">{self._button("activate", "Activate")}</form>'
+        return (f'<form class="switch" method="post" action="{address_of(name)}">'
+                f'{self._button("activate", "Activate, write to GitHub", about=_e(name))}'
+                f'{self._button("quiet", "Activate quietly", about=_e(name))}</form>')
+
+    def _pause(self, name: str, more: str = "") -> str:
+        """@relation(REV-049, scope=function)"""
+        if not self._control.possible:
+            return ""
+        end = self._control.paused_since(name) is not None
+        button = self._button("end", "End the pause", about=_e(name)) if end else self._button("pause", "Pause", about=_e(name))
+        return f'<form class="switch" method="post" action="{address_of(name)}">{button}{more}</form>'
 
     def _figures(self, row: Mapping[str, Any] | None) -> list[tuple[str, str]]:
         """Name and value of what ``Store.totals`` knows about a repository."""
@@ -561,15 +877,19 @@ class Page(Frame):
     def repository(self, name: str, before: int | None) -> str:
         """@relation(REV-048, REV-049, REV-086, scope=function)"""
         active = name in self._repositories.active()
-        parts = [f'<h1>{_e(name)}</h1><p><a {_out(f"{self._settings.url}/{quote(name)}")}>GitHub</a></p>']
+        crumb = f'<p><a href="/repositories">{self._t("Repositories")}</a></p>'
+        github = self._to(f"{self._settings.url}/{quote(name)}", "Open on GitHub")
+        parts = [_head(_e(name), (self._switch(name, github) if active else self._inactive(name, github)) if before is None else "", crumb)]
         if before is None:
-            figures = self._figures(self._store.totals(limits.first_day(self._now)).get(name))
-            parts += [self._switch(name) if active else self._inactive(name), self._facts(figures)]
+            figures = self._facts(self._figures(self._store.totals(limits.first_day(self._now)).get(name)))
             if active:
-                parts += [f"<h2>{self._t('Settings of the repository')}</h2>", self._setup(name),
-                          f"<h2>{self._t('Whole repository')}</h2>", self._whole(name)]
-            parts += [f"<h2>{self._t('Commands')}</h2>", self._commands(name)]
-        parts += [f"<h2>{self._t('Reviews')}</h2>", self._reviews(before, address_of(name), name)]
+                whole = self._section("whole", "Whole repository", self._whole(name))
+                setup = self._section("setup", "Settings of the repository", self._setup(name))
+                parts.append(f'<div class="panel">{whole}<div class="stack wide-gap">{self._section("figures", "So far", figures)}{setup}</div></div>')
+            else:
+                parts.append(f'<div class="panel">{self._section("figures", "So far", figures)}</div>')
+            parts.append(self._section("commands", "Commands", self._commands(name)))
+        parts.append(self._section("reviews", "Reviews" if before is None else "Older reviews", self._reviews(before, address_of(name), name)))
         # In a browser without scripts, only loading it again can show what the service has done.
         # An offer changes nothing by itself, and loading it again would undo what somebody is just choosing.
         job = self._store.open_whole(name)
@@ -578,17 +898,14 @@ class Page(Frame):
             self._control.order(name) or self._control.setup(name) is None and job is None)
         return self.html(_e(name), "".join(parts), refresh=5 if soon else 60 if busy else 0, tab="/repositories")
 
-    def _inactive(self, name: str) -> str:
+    def _inactive(self, name: str, github: str) -> str:
         """@relation(REV-086, scope=function)"""
         text = self._t("The service does nothing here. Once you activate the repository, it reviews new pull requests within "
                        "your limits, obeys commands and writes both into the pull requests. If {} is missing, it opens a "
                        "pull request for it. Pull requests that are open already are only reviewed after a command.",
                        REPO_FILE)
-        if not self._control.possible:
-            return f"<p>{self._state(name)}</p>"
-        return (f'<p>{self._state(name)}</p><p class="quiet">{text}</p><form class="switch" method="post" '
-                f'action="{address_of(name)}">{self._button("activate", "Activate")}'
-                f'{self._button("quiet", "Activate, but write nothing on GitHub")}</form>')
+        about = f'<p class="quiet measure">{text}</p>' if self._control.possible else ""
+        return f'<p>{self._state(name)}</p>{about}<div class="row">{self._activate(name)}{github}</div>'
 
     def _setup(self, name: str) -> str:
         """@relation(REV-087, REV-136, scope=function)"""
@@ -600,8 +917,7 @@ class Page(Frame):
             address = f"{self._settings.url}/{quote(name)}/blob/HEAD/{file}"
             text = self._t("This repository has two settings files. Only {} counts, and {} has no effect.", file, setup.overruled)
             return (f'<p><a {_out(address)}>{self._t("{} exists.", file)}</a></p>'
-                    + (f'<p class="bad">⚠ {text}</p>' if setup.overruled else "") + self._unknown(setup.unknown, "The service does not know these entries in the settings of the repository and leaves them out. Either they are "
-                                    "misspelt, or they need a newer version of the service."))
+                    + (f'<p class="warn">⚠ {text}</p>' if setup.overruled else "") + (self._unknown(setup.unknown, _UNKNOWN) if setup.unknown else ""))
         if setup.pull.startswith("https://"):
             return (f'<p>{self._t("The service has opened a pull request that adds {}:", REPO_FILE)} '
                     f'<a {_out(setup.pull)}>{_e(setup.pull)}</a></p>')
@@ -609,25 +925,26 @@ class Page(Frame):
                    if setup.refused else "")
         branch = (self._control.found().branches or {}).get(name, "HEAD")
         return (f'<p>{self._t("There is no {}, so the defaults hold.", REPO_FILE)}</p>{refused}'
-                f'<p><a class="button" {_out(starter.link(self._settings.url, name, branch))}>'
-                f'{self._t("Create the file on GitHub")}</a></p><details><summary>{self._t("Content to copy")}</summary>'
+                f'<p>{self._to(starter.link(self._settings.url, name, branch), "Create the file on GitHub")}</p>'
+                f'<details><summary>{self._t("Content to copy")}</summary>'
                 f'<div class="wide"><pre>{_e(starter.TEXT)}</pre></div></details>')
 
     def _unknown(self, entries: Sequence[Unknown], text: str) -> str:
-        if not entries:
-            return ""
+        """@relation(REV-136, scope=function)"""
         items = "".join(f"<li>{self._t('Line {}', entry.line)}: <code>{_e(entry.name)}</code></li>" for entry in entries)
         more = (f"<p>{self._t("As long as there is an unknown entry under approve, only a person approves pull requests here.")}</p>"
                 if approval_unclear(entries) else "")
-        return f'<p class="bad">⚠ {self._t(text)}</p><ul>{items}</ul>{more}'
+        return f'<p class="warn">⚠ {self._t(text)}</p><ul class="bullets">{items}</ul>{more}'
 
-    def _button(self, value: str, text: str) -> str:
-        return f'<button name="action" value="{value}">{self._t(text)}</button>'
+    def _button(self, value: str, text: str, main: bool = False, about: str = "") -> str:
+        """``about`` is escaped already and tells buttons with the same text apart."""
+        label = f' aria-label="{self._t(text)}: {about}"' if about else ""
+        return f'<button name="action" value="{value}"{label}{' class="main"' if main else ""}>{self._t(text)}</button>'
 
     def _whole(self, name: str) -> str:
         """@relation(REV-052, REV-120, scope=function)"""
         if not self._control.possible:
-            return f'<p class="quiet">{self._t("None.")}</p>'
+            return self._none("None.")
         if order := self._control.order(name):
             return "<p>" + self._t("The service counts the files. The estimate appears here in a moment."
                                    if order in ("standard", "deep", "continue") else "The service has not taken the order yet.") + "</p>"
@@ -654,8 +971,8 @@ class Page(Frame):
                            "have to wait for the limits.")
             half = self._t("or {} with the Batch API", self._dollars(job.estimate * BATCH_SHARE))
             return (f'<p><span class="number">{self._t("About {}", self._dollars(job.estimate))}</span> {half}</p>'
-                    f'<p>{facts}</p><form method="post" action="{address_of(name)}">{self._start_whole(job)}</form>'
-                    f'<p class="quiet">{text}</p>{self._limits()}')
+                    f'<p>{facts}</p><form class="stack" method="post" action="{address_of(name)}">{self._start_whole(job)}</form>'
+                    f'<p class="quiet small">{text}</p>{self._limits()}')
         when = f" {self._t('from {}', self._time(job.ready_at))}" if job.state == "waiting" else ""
         result = self._store.whole_result(job)
         state = self._t(job.state) + when
@@ -666,13 +983,11 @@ class Page(Frame):
         if result["finish_by"]:
             state += f", {self._t('finished by about {}', self._time(result['finish_by']))}"
         reason = f": {_e(plain(job.reason))}" if job.reason else ""
-        so_far = self._t("{} of {} parts are finished, {} of about {}.", count["done"], count["total"],
-                         self._dollars(self._store.cost(job)), self._dollars(job.estimate))
         buttons = [] if result["ended"] else [self._button(f"stop-{job.id}", "Stop")]
         if job.model:  # otherwise nothing has begun, and both would do the same
             buttons += [self._button(f"abort-{job.id}", "Stop at once"), self._about_stopping()]
         stop = form.format("".join(buttons)) if count["open"] else ""
-        return f'<p>{state}{reason}</p><p>{so_far}</p>{stop}'
+        return f'<p class="first">{state}{reason}</p><p>{self._so_far(job)}</p>{self._parts(job)}{stop}'
 
     def _about_stopping(self) -> str:
         """Shows itself under the mouse and with the keyboard focus, which a touch also gives. @relation(REV-076, scope=function)"""
@@ -682,7 +997,7 @@ class Page(Frame):
                                   "taken back and only cost something if the model is already working on them."))]
         text = "".join(f"<span><strong>{self._t(name)}:</strong> {self._t(what)}</span>" for name, what in rows)
         return (f'<span class="info" tabindex="0" role="button" aria-label="{self._t("What is the difference?")}" '
-                f'aria-describedby="about-stopping">ⓘ<span class="tip" role="tooltip" id="about-stopping">{text}'
+                f'aria-describedby="about-stopping">{marks.INFO}<span class="tip" role="tooltip" id="about-stopping">{text}'
                 f'<span>{self._t("Finished parts become the result either way.")}</span></span></span>')
 
     def _start_whole(self, job: Job) -> str:
@@ -694,16 +1009,16 @@ class Page(Frame):
         return ('<button formmethod="dialog" hidden></button><label class="choice"><input type="checkbox" name="batch" value="on">'
                 f'{self._t("Use the Batch API: half the price, but it takes many hours")}</label>'
                 f'<div class="only-batch"><label class="choice">{self._t("Finished by about (optional)")}'
-                '<input type="time" name="by"></label><p class="quiet">'
+                '<input type="time" name="by"></label><p class="quiet small">'
                 + self._t("If batches would take too long for this time, the rest goes on without them. That costs more, at "
                           "most about as much as without the Batch API. The limits still hold.") + '</p></div>'
-                f'<div class="switch">{self._button(f"start-{job.id}", "Start")}'
+                f'<div class="switch">{self._button(f"start-{job.id}", "Start", main=True)}'
                 f'{self._button(f"stop-{job.id}", "Do not start")}</div>'
-                f'<details><summary class="button">{self._t("Start scheduled")}</summary><div class="switch">'
+                f'<details><summary>{self._t("Start scheduled")}</summary><div class="switch">'
                 f'<input type="time" name="at" value="{self._settings.whole_start}" required '
                 f'aria-label="{self._t("Start scheduled")}">'
                 f'{self._button(f"later-{job.id}", "Start at this time")}</div>'
-                f'<p class="quiet">{self._t("The review starts when this time comes next, and reviews the commit named above.")}'
+                f'<p class="quiet small">{self._t("The review starts when this time comes next, and reviews the commit named above.")}'
                 '</p></details>')
 
     def _rest(self, name: str, form: str) -> str:
@@ -715,7 +1030,7 @@ class Page(Frame):
         text = self._t("The last review ended after {} of {} parts. Continue only reviews the other {}, in the same commit {}, "
                        "and adds them to the result. Here, too, you first see what it will probably cost.",
                        done, total, total - done, job.head[:12])
-        return f'<p class="quiet">{text}</p>{form.format(self._button("continue", "Continue"))}'
+        return f'{marks.parts(done, total)}<p class="quiet">{text}</p>{form.format(self._button("continue", "Continue"))}'
 
     def _last(self, name: str) -> str:
         job: Job | None = self._store.latest_job(name, 0)
@@ -725,20 +1040,23 @@ class Page(Frame):
         return (f'<p>{self._t("Last time:")} <a href="/jobs/{job.id}">{self._time(job.created)}</a>, '
                 f'{self._t(job.state)}{reason}</p>')
 
-    def _switch(self, name: str) -> str:
+    def _switch(self, name: str, github: str) -> str:
         """@relation(REV-049, REV-086, scope=function)"""
+        publishes = self._repositories.publishes(name)
+        results = f'<span class="quiet">{self._results(name)}</span>' if publishes else ""
+        state = f'<p class="row">{self._state(name)}{results}</p>'
         if not self._control.possible:
             text = self._t("Pausing is not possible, because the web page cannot write to the volume control. See the installation guide.")
-            return f'<p>{self._state(name)}</p><p class="quiet">{text}</p>'
-        paused = self._control.paused_since(name) is not None
-        text = self._t("Nothing new is reviewed here. New pull requests and commands get a comment that says so. When "
-                       "the pause ends, the reviews that were left out in open pull requests start by themselves.")
-        return (f'<form class="switch" method="post" action="{address_of(name)}"><span>{self._state(name)}</span>'
-                f'{self._button("end", "End the pause") if paused else self._button("pause", "Pause")}'
-                + ("" if self._repositories.is_fixed(name) else self._button("deactivate", "Deactivate")) + "</form>"
-                + ("" if self._repositories.publishes(name) else
-                   f'<p class="quiet">{self._t("Results only stand on this page, nothing is written on GitHub.")}</p>')
-                + (f'<p class="quiet">{text}</p>' if paused else ""))
+            return f'{state}<p class="quiet">{text}</p><div class="row">{github}</div>'
+        more = "" if self._repositories.is_fixed(name) else self._button("deactivate", "Deactivate")
+        text = ""
+        if self._control.paused_since(name) is not None:
+            text = self._t("Nothing new is reviewed here. New pull requests and commands get a comment that says so. When "
+                           "the pause ends, the reviews that were left out in open pull requests start by themselves.")
+        elif not publishes:
+            text = self._t("Results only stand on this page, nothing is written on GitHub.")
+        about = f'<p class="quiet measure">{text}</p>' if text else ""
+        return f'{state}{about}<div class="row">{self._pause(name, more)}{github}</div>'
 
     def _commands(self, name: str) -> str:
         groups: dict[tuple[str, str], tuple[set[int], dict[str, tuple[int, float]]]] = {}
@@ -749,7 +1067,7 @@ class Page(Frame):
                 count, dollars = models.get(run.model, (0, 0.0))
                 models[run.model] = count + 1, dollars + run.dollars
         if not groups:
-            return f'<p class="quiet">{self._t("Nothing has run yet.")}</p>'
+            return self._none("Nothing has run yet.")
         known = {"": self._t("automatic review"), "whole": self._t("whole repository"),
                  "whole deep": self._t("whole repository, deep")}
         rows = []
@@ -765,63 +1083,106 @@ class Page(Frame):
 
     # One review ----------------------------------------------------------
 
-    def job(self, number: int) -> str | None:
-        """@relation(REV-040, scope=function)"""
+    def job(self, number: int, show: str = "") -> str | None:
+        """``show``: only findings of this severity, or ``CLEAN_CODE``. @relation(REV-040, scope=function)"""
         job = self._store.job(number)
         if job is None:
             return None
         where = f"{self._settings.url}/{quote(job.repository)}"
-        if job.number:
-            name = f"{_e(job.repository)}#{job.number}"
-            parts = [f'<h1>{_e(job.title)}</h1><p><a {_out(f"{where}/pull/{job.number}")}>{name}</a></p>']
-        else:
-            name = self._t("{}, whole repository", job.repository)
-            parts = [f'<h1>{name}</h1><p><a href="{address_of(job.repository)}">{_e(job.repository)}</a></p>']
+        name = self._name(job.repository, job.number) if job.number else self._t("{}, whole repository", job.repository)
+        crumb = f'<p><a href="/">{self._t("Overview")}</a> <span class="quiet">/ {name}</span></p>'
+        title = _e(job.title) if job.number else name
+        link = self._to(f"{where}/pull/{job.number}", "Open on GitHub", main=True) if job.number else self._to(
+            address_of(job.repository), "Open the repository")
         review = self._store.review(number)
         if review is None:
-            reason = f": {_e(plain(job.reason))}" if job.reason else ""
-            when = f" {self._t('from {}', self._time(job.ready_at))}" if job.state == "waiting" else ""
-            parts.append(f"<p>{self._t(job.state)}{when}{reason}</p>{self._start(job)}")
-            return self.html(name, "".join(parts), refresh=60 if job.state in ("waiting", "running", "batch") else 0,
-                             tab="/")
+            state = self._waits(job) if job.state in ("waiting", "batch") else self._state_of(job.state, job.reason)
+            begun = self._steps(job) if job.state in ("running", "batch") and job.number else self._parts(job) if not job.number else ""
+            body = _head(title, f"<p>{state}</p>", crumb) + (f'<div class="stack">{begun}</div>' if begun else "") + f'<div class="row">{self._start(job)}{link}</div>'
+            return self.html(name, body, refresh=60 if job.state in ("waiting", "running", "batch") else 0, tab="/")
         data = json.loads(review["data"])
-        usage = data["usage"]
-        parts += [
-            f"<p>{self._verdict(data['verdict'])}</p>",
-            self._facts([
-                ("Cost", self._dollars(review["dollars"])), ("Lines", self._number(review["lines"])),
-                ("Input tokens", self._number(usage["input"] + usage["cache_write"] + usage["cache_read"])),
-                ("of them from the cache", self._number(usage["cache_read"])),
-                ("Output tokens", self._number(usage["output"])), ("Model", _e(review["model"])),
-                ("Commit", f"<code>{_e(job.head[:12])}</code>"), ("Date", self._time(review["at"])),
-                *([("Parts", self._t("{} of {}", *data["parts"].values())
-                   + (f" ({_e(data['ended'])})" if data.get("ended") else ""))] if "parts" in data else [])]),
-        ]
-        if not job.number:
-            parts.append(self._on_github(job, where))
+        findings = data["findings"]
+        facts = self._t("{} lines, reviewed: {}", self._number(review["lines"]), self._time(review["at"]))
         blob = f"{where}/blob/{quote(job.head)}"
-        for title, kind in (("Findings", "defect"), ("Clean code", "clean_code")):
-            chosen = [self._finding(found, blob, not job.number and confidential(found)) for found in data["findings"] if found["kind"] == kind]
-            none = f'<p class="quiet">{self._t("None.")}</p>'
-            parts.append(f"<h2>{self._t(title)}</h2>" + ("".join(chosen) or none))
-        if data.get("fixed"):
-            rows = [[f"{self._principle(item['finding'])}{_e(item['finding']['title'])}<br>{self._place(item['finding'], blob)}", _text(item["reason"])]
-                    for item in data["fixed"]]
-            parts.append(f"<h2>{self._t('Fixed since the last review')}</h2>" + self._table(("Finding", "Reason"), rows))
+        verdict = self._verdict(data["verdict"])
+        if count := sum(found["kind"] == "defect" and found["severity"] in BLOCKING for found in findings):
+            verdict += f'<span class="quiet">{self._t("{} of {} findings", count, sum(found["kind"] == "defect" for found in findings))}</span>'
+        about = "" if job.number else self._on_github(job, where)
+        body = (_head(title, f'<p class="quiet">{name}, {facts}</p>', crumb)
+                + f'<div class="stack"><p class="result{" stop" if data["verdict"] != "clear" else ""}">{verdict}</p>{about}<div class="row">{link}</div></div>'
+                + f'<div class="cols"><div class="stack wide-gap">{self._findings(job, findings, show, blob)}{self._settled(data, blob)}'
+                + f'{self._material(data, blob)}</div><div class="rail">{self._guide(job)}{self._cost_of(job, review, data)}'
+                + self._section("analysers", "Static analysers", self._analysers(data["reports"])) + "</div></div>")
+        return self.html(name, body, tab="/")
+
+    def _findings(self, job: Job, findings: Sequence[dict[str, Any]], show: str, blob: str) -> str:
+        """The heaviest first. The filters are links, so they work without scripts. @relation(REV-953, scope=function)"""
+        kinds = [*reversed(marks.LAYERS), CLEAN_CODE]
+        sorted_ = sorted(findings, key=lambda found: kinds.index(_kind(found)) if _kind(found) in kinds else len(kinds))
+        counts = Counter(map(_kind, findings))
+        if show not in counts:
+            show = ""
+        chosen = [self._finding(found, blob, not job.number and confidential(found))
+                  for found in sorted_ if show in ("", _kind(found))]
+        filters = [("", "All", len(findings)), *((kind, _KINDS[kind], counts[kind]) for kind in kinds if counts[kind])]
+        links = "".join(
+            f'<a href="/jobs/{job.id}{f"?show={kind}" if kind else ""}#findings"{" aria-current=\"true\"" if kind == show else ""}>'
+            f'{self._t(text)} <span class="quiet">{count}</span></a>' for kind, text, count in filters)
+        menu = f'<nav class="chips" aria-label="{self._t("Show findings")}">{links}</nav>' if len(filters) > 2 else ""
+        about = self._t("Critical, high and medium findings block. Low ones and remarks on clean code do not.")
+        return self._section("findings", "Findings", f'{menu}<p class="quiet small">{about}</p><div>{"".join(chosen)}</div>' if findings
+                             else self._none("None."))
+
+    def _settled(self, data: Mapping[str, Any], blob: str) -> str:
+        """What is fixed, and what the counter-check has dropped."""
+        parts = []
+        for key, title, unfolded in (("fixed", "Fixed since the last review", True), ("dropped", "Left out by the counter-check", False)):
+            items = "".join(
+                f"<li>{self._principle(item['finding'])}{_text(item['finding']['title'])}<br>{self._place(item['finding'], blob)}"
+                f'<br><span class="quiet">{_text(item["reason"])}</span></li>' for item in data.get(key, ()))
+            if items:
+                parts.append(f'<details{" open" if unfolded else ""}><summary>{self._t(title)}: {len(data[key])}</summary>'
+                             f'<ul class="settled">{items}</ul></details>')
+        return self._section("settled", "Settled", "".join(parts)) if parts else ""
+
+    def _material(self, data: Mapping[str, Any], blob: str) -> str:
+        """What the review has looked at besides the findings."""
+        parts = []
         if data.get("criteria"):
-            parts.append(f"<h2>{self._t('Criteria of the OpenSSF')}</h2>" + self._criteria(data["criteria"]))
-        if data.get("requirements"):
-            tree = _e("\n".join(data["requirements"]))
-            parts.append(f'<h2>{self._t("Requirements")}</h2><div class="wide"><pre>{tree}</pre></div>')
-        if data["dropped"]:
-            rows = [[f"{self._principle(item['finding'])}{_e(item['finding']['title'])}<br>{self._place(item['finding'], blob)}", _text(item["reason"])]
-                    for item in data["dropped"]]
-            parts.append(f"<h2>{self._t('Left out')}</h2>" + self._table(("Finding", "Reason"), rows))
-        if data.get("left_out"):
-            paths = _e("\n".join(data["left_out"]))
-            parts.append(f'<h2>{self._t("Not reviewed, too large")}</h2><div class="wide"><pre>{paths}</pre></div>')
-        parts.append(f"<h2>{self._t('Static analysers')}</h2>" + self._analysers(data["reports"], blob))
-        return self.html(name, "".join(parts), tab="/")
+            parts.append(self._section("criteria", "Criteria of the OpenSSF", self._criteria(data["criteria"])))
+        for key, title in (("requirements", "Requirements"), ("left_out", "Not reviewed, too large")):
+            if data.get(key):
+                parts.append(self._section(key, title, f'<div class="wide"><pre>{_e(chr(10).join(data[key]))}</pre></div>'))
+        messages = [message for report in data["reports"] for message in report["messages"]]
+        if messages:
+            parts.append(self._section("messages", "Messages of the analysers", self._table(("File", "Analyser", "Message"), [
+                [self._place(message, blob), f"{_e(message['tool'])}<br>{_e(message['rule'])}", _e(message["text"])]
+                for message in messages], bare=(1, 2))))
+        return "".join(parts)
+
+    def _guide(self, job: Job) -> str:
+        """What the model has written for the pull request, also if it is not there yet. @relation(REV-951, scope=function)"""
+        post = self._store.post(job.id)
+        guide = json.loads(post["guide"] or "null") if post else None
+        if not guide:
+            return ""
+        parts = "".join(
+            f'<li><div><strong>{_text(part["title"])}</strong> <span class="quiet">{_text(part["text"])}</span>'
+            f'{"".join(f"<br><code>{_e(path)}</code>" for path in part["files"])}</div></li>' for part in guide["parts"])
+        cut = self._texts("The description covers only the first part of this large change.") if guide.get("cut") else ""
+        return self._section("guide", "Read in this order", f'<p>{_text(guide["summary"])}</p>'
+                             + (f'<p class="quiet small">{_e(cut)}</p>' if cut else "") + (f'<ol class="order">{parts}</ol>' if parts else ""))
+
+    def _cost_of(self, job: Job, review: Mapping[str, Any], data: Mapping[str, Any]) -> str:
+        usage = data["usage"]
+        facts = [("This review", f"<strong>{self._dollars(review['dollars'])}</strong>"), ("Model", _e(review["model"])),
+                 ("Input tokens", self._number(usage["input"] + usage["cache_write"] + usage["cache_read"])),
+                 ("of them cached", self._number(usage["cache_read"])), ("Output tokens", self._number(usage["output"])),
+                 ("Commit", f"<code>{_e(job.head[:12])}</code>")]
+        if "parts" in data:
+            ended = f" ({_e(data['ended'])})" if data.get("ended") else ""
+            facts.append(("Parts", self._t("{} of {}", *data["parts"].values()) + ended))
+        return self._section("cost", "Cost", self._facts(facts))
 
     def _on_github(self, job: Job, where: str) -> str:
         """Where the findings of a whole repository stand. @relation(REV-053, scope=function)"""
@@ -843,27 +1204,25 @@ class Page(Frame):
         return f"<p>{self._t('On GitHub')}: {', '.join(links)}</p>{refused}"
 
     def _facts(self, facts: Iterable[tuple[str, str]]) -> str:
-        return ('<div class="wide"><table><tbody>'
-                + "".join(f"<tr><th>{self._t(name)}</th><td>{value}</td></tr>" for name, value in facts)
-                + "</tbody></table></div>")
+        return '<dl class="facts">' + "".join(f"<dt>{self._t(name)}</dt><dd>{value}</dd>" for name, value in facts) + "</dl>"
 
     def _place(self, found: dict[str, Any], blob: str) -> str:
         path = found["path"].encode("utf-8", "surrogateescape")
         if not found["line"]:  # the whole file, which may be gone
-            return _e(found["path"])
-        return (f'<a {_out(f"{blob}/{quote(path)}#L{int(found["line"])}")}>'
-                f'{_e(found["path"])}:{int(found["line"])}</a>')
+            return f"<code>{_e(found["path"])}</code>"
+        return (f'<a {_out(f"{blob}/{quote(path)}#L{int(found["line"])}")}><code>'
+                f'{_e(found["path"])}:{int(found["line"])}</code></a>')
 
     def _criteria(self, criteria: list[dict[str, Any]]) -> str:
         """@relation(REV-135, scope=function)"""
-        t = Texts("German" if self.language == "de" else "English")
+        t = self._texts
         rows = []
         for one in criteria:
             first, others = first_files(one["files"])
             files = ", ".join([*first, *([t("{} more", others)] if others else [])])
             note = f"{t(NOTES[one['note']]) if one['note'] else ''} {files}".strip()
             rows.append([_e(t(NAMES[one["name"]])), _e(t(STATES[one["state"]])), _e(note)])
-        return self._table(("Criterion", "State", "Note"), rows)
+        return self._table(("Criterion", "State", "Note"), rows, bare=(1, 2))
 
     def _principle(self, found: dict[str, Any]) -> str:
         """Start of the title of a clean code remark, with a link to the explanation."""
@@ -871,29 +1230,28 @@ class Page(Frame):
         return f'<a {_out(principle_page(name, self.language == "de"))}>{name}</a>: ' if name else ""
 
     def _finding(self, found: dict[str, Any], blob: str, secret: bool = False) -> str:
-        level = f"{self._t(found['severity'])}: " if found["kind"] == "defect" else self._principle(found)
-        rule = f' <span class="quiet">{_e(found["rule"])}</span>' if found["rule"] else ""
+        """Red only says that it blocks. The severity stands there in words. @relation(REV-953, scope=function)"""
+        if found["kind"] == "defect":
+            level = f'<p class="level{" stop" if found["severity"] in BLOCKING else ""}">{marks.layers(found["severity"])}<span class="first">{self._t(found["severity"])}</span></p>'
+        else:
+            level = f'<p class="level">{self._t("Clean code")}</p>'
+        rule = f' <span class="quiet small">{_e(found["rule"])}</span>' if found["rule"] else ""
         if secret:
-            rule += f' <span class="quiet">({self._t("confidential")})</span>'
-        source = (f'<p class="quiet">{self._t("First reported by {}.", found["analyser"])}</p>'
+            rule += f' <span class="quiet small">({self._t("confidential")})</span>'
+        source = (f'<p class="quiet small">{self._t("First reported by {}.", found["analyser"])}</p>'
                   if found["analyser"] else "")
         if found.get("origin"):
-            source += f'<p class="quiet">{self._t("Stands since job {}.", found["origin"]["job"])}</p>'
-        return (f'<div class="card finding"><h3>{level}{_text(found["title"])}</h3>'
-                f'{self._place(found, blob)}{rule}<p>{_text(found["text"])}</p>{source}</div>')
+            source += f'<p class="quiet small">{self._t("Stands since job {}.", found["origin"]["job"])}</p>'
+        return (f'<article class="finding">{level}<div><h3>{self._principle(found)}{_text(found["title"])}</h3>'
+                f'<p>{self._place(found, blob)}{rule}</p><p class="text">{_text(found["text"])}</p>{source}</div></article>')
 
-    def _analysers(self, reports: list[dict[str, Any]], blob: str) -> str:
+    def _analysers(self, reports: list[dict[str, Any]]) -> str:
         if not reports:
-            return f'<p class="quiet">{self._t("None.")}</p>'
-        shown = self._table(("Analyser", "State", "Files", "Messages"), [
-            [_e(report["tool"]), self._t(report["state"]) if report["state"] in _GERMAN else _e(report["state"]),
-             self._number(report["files"]), self._number(len(report["messages"]))] for report in reports], right=(2, 3))
-        messages = [message for report in reports for message in report["messages"]]
-        if not messages:
-            return shown
-        return f"{shown}<h2>{self._t('Messages')}</h2>" + self._table(("Files", "Analyser", "Messages"), [
-            [self._place(message, blob), f"{_e(message['tool'])}<br>{_e(message['rule'])}", _e(message["text"])]
-            for message in messages])
+            return self._none("None.")
+        return self._table(("Analyser", "Files", "Messages"), [
+            [_e(report["tool"]) + ("" if report["state"] == "ran" else
+                                   f'<br><span class="quiet small">{self._t(report["state"]) if report["state"] in _GERMAN else _e(report["state"])}</span>'),
+             self._number(report["files"]), self._number(len(report["messages"]))] for report in reports], right=(1, 2), narrow=True)
 
     # Access tokens ---------------------------------------------------------
 
@@ -907,16 +1265,16 @@ class Page(Frame):
             return None
         title = self._t("Access tokens")
         text = self._t("Programs use the API with them, and language models the MCP server. You only see your own ones.")
-        head = f'<h1>{title}</h1><p class="quiet">{text}</p>'
+        head = _head(title, f'<p class="quiet">{text}</p>{self._alert(error)}')
         if self._creator is None:
             text = self._t("There are only access tokens if the web page has a sign-in. See the installation guide.")
             return self.html(title, f"{head}<p>{text}</p>", tab=TOKENS)
         rows = [self._token(token) for token in self._tokens.of(self._creator)]
         table = (self._table(("Name", "API", "MCP server", "Budget", "Repositories", "Ends", ""), rows) if rows
-                 else f'<p class="quiet">{self._t("None.")}</p>')
+                 else self._none("None."))
         form = self._token_form(TOKENS, "", Rights(READ, READ, False, None), "create", "Create")
-        return self.html(title, f'{head}{self._alert(error)}{table}<h2>{self._t("New access token")}</h2>{form}', tab=TOKENS,
-                         live=not error)
+        return self.html(title, head + self._section("own", "Your access tokens", table) + self._section("new", "New access token", form),
+                         tab=TOKENS, live=not error)
 
     def token(self, number: str, error: bool = False) -> str | None:
         """What one token may do, to change it. @relation(REV-098, scope=function)"""
@@ -927,11 +1285,12 @@ class Page(Frame):
         form = self._token_form(address, token.name, token.rights, "change", "Save",
                                 repositories_for(token, self._repositories))
         facts = self._t("Created: {}. Ends: {}.", self._time(token.created), self._time(token.until))
-        return self.html(title, f'<h1>{title}</h1><p class="quiet">{facts}</p>{self._alert(error)}{form}'
-                                f'<h2>{self._t("Revoke")}</h2><form class="switch" method="post" action="{address}">'
-                                f'{self._button("revoke", "Revoke")}<span class="quiet">'
-                                f'{self._t("The token ends at once. This cannot be undone.")}</span></form>'
-                                f'<p><a href="{TOKENS}">{self._t("Back to the access tokens")}</a></p>', tab=TOKENS, live=not error)
+        crumb = f'<p><a href="{TOKENS}">{self._t("Access tokens")}</a></p>'
+        revoke = (f'<form class="switch" method="post" action="{address}">{self._button("revoke", "Revoke")}<span class="quiet">'
+                  f'{self._t("The token ends at once. This cannot be undone.")}</span></form>')
+        body = (_head(title, f'<p class="quiet">{facts}</p>{self._alert(error)}', crumb) + self._section("rights", "Change", form)
+                + self._section("end", "Revoke", revoke))
+        return self.html(title, body, tab=TOKENS, live=not error)
 
     def _alert(self, error: bool) -> str:
         if not error:
@@ -943,15 +1302,14 @@ class Page(Frame):
     def _token(self, token: Token) -> list[str]:
         rights, ends = token.rights, _words(self._time(token.until))
         if not is_valid(token, self._settings, self._control, self._now):
-            ends += f'<br><span class="bad">{self._t("no longer valid")}</span>'
+            ends += f'<br><span class="warn">{self._t("no longer valid")}</span>'
         seen = self._t("all") if rights.repositories is None else "<br>".join(map(_e, rights.repositories))
         if rights.security:
             seen += f'<br><span class="quiet">{self._t("also confidential findings")}</span>'
-        change = f'{self._t("Change")}: {_e(token.name)}'
         # The name leads there, too, because on a phone the button only comes after scrolling.
         return [f'<a href="{TOKENS}/{token.id}">{_e(token.name)}</a>', _words(self._t(_LEVELS[rights.api])),
                 _words(self._t(_LEVELS[rights.mcp])), _words(self._budget(token)), seen, ends,
-                f'<a class="button" href="{TOKENS}/{token.id}" aria-label="{change}">{self._t("Change")}</a>']
+                self._to(f"{TOKENS}/{token.id}", "Change", _e(token.name))]
 
     def _budget(self, token: Token) -> str:
         """Also what a token has cost whose budget somebody has taken away. @relation(REV-100, scope=function)"""
@@ -987,14 +1345,14 @@ class Page(Frame):
         return (f'<form class="token" method="post" action="{address}">'
                 f'<label class="field">{self._t("Name")}<input name="name" value="{_e(name)}" maxlength="{MAX_NAME}" '
                 f'autocomplete="off" required></label>{days}'
-                f'<div class="levels">{level("api", "API", rights.api)}{level("mcp", "MCP server", rights.mcp)}</div>'
+                f'<div class="pair">{level("api", "API", rights.api)}{level("mcp", "MCP server", rights.mcp)}</div>'
                 f'<p class="quiet">{write}</p><label class="field">{self._t("Budget per month in dollars")}<input name="budget" '
                 f'type="number" min="0" max="{MAX_BUDGET}" step="0.01" value="{rights.budget:g}" required></label>'
                 f'<p class="quiet">{spend}</p><fieldset><legend>{self._t("Repositories")}</legend>'
                 f'{box("all", "on", self._t("All repositories, also later ones"), rights.repositories is None)}'
                 f'<div class="only-some">{names}</div></fieldset>'
                 f'{box("security", "on", self._t("May also read confidential findings"), rights.security)}'
-                f'<p class="quiet">{secret}</p>{self._button(action, label)}</form>')
+                f'<p class="quiet">{secret}</p><div>{self._button(action, label, main=True)}</div></form>')
 
     def created_token(self, token: Token, secret: str) -> str:
         """The only page that ever shows the token. It does not update itself, because the token would vanish then.
@@ -1003,22 +1361,21 @@ class Page(Frame):
         """
         title = self._t("New access token")
         rights = token.rights
-        facts = "".join(f"<dt>{self._t(name)}</dt><dd>{value}</dd>" for name, value in (
-            ("API", self._t(_LEVELS[rights.api])), ("MCP server", self._t(_LEVELS[rights.mcp])),
-            ("Budget", self._budget(token)), ("Ends", self._time(token.until))))
+        facts = self._facts((("API", self._t(_LEVELS[rights.api])), ("MCP server", self._t(_LEVELS[rights.mcp])),
+                             ("Budget", self._budget(token)), ("Ends", self._time(token.until))))
         return self.html(title, (
-            f'<h1>{title}</h1><section class="card new-token"><h2>{_e(token.name)}</h2>'
+            f'{_head(title)}<section class="panel new-token"><h2>{_e(token.name)}</h2>'
             f'<p id="once">{self._t("Copy the token now. Nobody can see it again later.")}</p>'
             f'<div class="copying"><code class="secret" aria-describedby="once">{_e(secret)}</code>'
             f'<button type="button" class="copy" aria-live="polite" data-done="✓ {self._t("Copied")}" '
             f'data-failed="{self._t("Please copy it by hand")}" hidden>{self._t("Copy")}</button></div>'
-            f'<dl>{facts}</dl></section><p><a class="button" href="{TOKENS}">{self._t("Back to the access tokens")}</a></p>'
+            f'{facts}</section><p>{self._to(TOKENS, "Back to the access tokens")}</p>'
             '<script src="/copy.js" defer></script>'), tab=TOKENS, live=False)
 
-    # Consumption ---------------------------------------------------------
+    # Cost ----------------------------------------------------------------
 
-    def consumption(self) -> str:
-        """@relation(REV-040, scope=function)"""
+    def consumption(self, by: str = "") -> str:
+        """``by``: whether the bars stand for models instead of repositories. @relation(REV-040, scope=function)"""
         today = datetime.fromtimestamp(self._now).date()
         days = [today - timedelta(days=back) for back in range(DAYS - 1, -1, -1)]
         per_day: dict[date, float] = dict.fromkeys(days, 0.0)
@@ -1031,53 +1388,72 @@ class Page(Frame):
             group = groups.setdefault((row["repository"], row["model"]), [0.0, 0.0, 0.0])
             for place, value in enumerate((row["read"], row["output"], row["dollars"])):
                 group[place] += value
-        title = self._t("Consumption")
-        rows = [[_e(repository), _e(model), self._number(read), self._number(output), self._dollars(dollars)]
-                for (repository, model), (read, output, dollars) in sorted(groups.items(), key=lambda g: -g[1][2])]
-        rows.append([self._t("Total"), "", *(self._number(sum(g[n] for g in groups.values())) for n in (0, 1)),
-                     self._dollars(sum(per_day.values()))])
-        used = [[self._day(day), self._dollars(dollars)] for day, dollars in reversed(per_day.items()) if dollars]
-        return self.html(title, "".join([
-            f"<h1>{title}</h1>", f"<h2>{self._t('Cost per day, last {} days', DAYS)}</h2>",
-            f'<div class="wide">{self._chart(per_day)}</div>',
-            f"<h2>{self._t('Cost per repository, last {} days', DAYS)}</h2>", self._shares(groups),
-            self._table(("Repository", "Model", "Input tokens", "Output tokens", "Cost"), rows, right=(2, 3, 4)),
-            f"<h2>{self._t('Day')}</h2>" + self._table(("Day", "Cost"), used, right=(1,)) if used else ""]), tab="/consumption")
+        month = next(window for window in limits.windows(self._settings.limits, self._store.spent(), self._now) if window.name == "month")
+        facts = self._t("{} to {}. In this month, {} of {} are used.", self._day(days[0]), self._day(today), self._dollars(month.used),
+                        self._dollars(month.limit))
+        body = _head(self._whereto(groups, sum(per_day.values())), f'<p class="quiet">{facts}</p>')
+        if any(per_day.values()):
+            most = max(per_day, key=per_day.__getitem__)
+            text = self._t("Most on {}: {}.", self._day(most), self._dollars(per_day[most]))
+            used = [[self._day(day), self._dollars(dollars)] for day, dollars in reversed(per_day.items()) if dollars]
+            body += self._section("days", "Per day", (
+                f'{self._chart(per_day)}<p class="quiet small">{text}</p><details><summary>{self._t("All days as a table")}</summary>'
+                f'{self._table(("Day", "Cost"), used, right=(1,), narrow=True)}</details>'))
+            by = by if by == "model" else ""
+            choices = "".join(f'<a href="/consumption{address}"{" aria-current=\"true\"" if chosen else ""}>{self._t(name)}</a>'
+                              for address, name, chosen in (("#shares", "By repository", not by), ("?by=model#shares", "By model", bool(by))))
+            body += self._section("shares", "Where it goes", self._shares(groups, bool(by)),
+                                  f'<nav class="seg" aria-label="{self._t("Group the cost")}">{choices}</nav>')
+        if groups:
+            rows = [[_e(repository), _e(model), self._number(read), self._number(output), self._dollars(dollars)]
+                    for (repository, model), (read, output, dollars) in sorted(groups.items(), key=lambda g: -g[1][2])]
+            rows.append([self._t("Total"), "", *(self._number(sum(g[n] for g in groups.values())) for n in (0, 1)),
+                         self._dollars(sum(per_day.values()))])
+            body += self._section("numbers", "All numbers", self._table(
+                ("Repository", "Model", "Input tokens", "Output tokens", "Cost"), rows, right=(2, 3, 4), bare=(1,), total=True))
+        return self.html(self._t("Cost"), body, tab="/consumption")
+
+    def _whereto(self, groups: Mapping[tuple[str, str], Sequence[float]], total: float) -> str:
+        """The result in one sentence."""
+        if not total:
+            return self._t("No cost in the last {} days", DAYS)
+        sums = Counter[str]()
+        for (repository, _), (*_, dollars) in groups.items():
+            sums[repository] += dollars
+        (largest, dollars), = sums.most_common(1)
+        if len(+sums) == 1:
+            return self._t("{} in {} days, all of it for {}", self._dollars(total), DAYS, largest)
+        return self._t("{} in {} days, {}\N{NO-BREAK SPACE}% of it for {}", self._dollars(total), DAYS, self._number(100 * dollars / total), largest)
 
     def _day(self, day: date) -> str:
         return f"{day:%d.%m.}" if self.language == "de" else f"{day:%b} {day.day}"
 
     def _chart(self, per_day: dict[date, float]) -> str:
-        width, height, left, top, bottom = 960, 240, 64, 16, 32
+        """All places are percentages, so the diagram fits every width without smaller letters."""
         step = _step(max(per_day.values()))
         high = step
         while high < max(per_day.values()):
             high += step
-        scale = (height - top - bottom) / high
-        slot = (width - left - 16) / len(per_day)
-        base = height - bottom
-        parts = []
+        slot, scale, axis, lines, bars = 100 / len(per_day), 100 / high, "", "", ""
         for line in range(round(high / step) + 1):
-            y = base - line * step * scale
-            parts.append(f'<line class="grid" x1="{left}" x2="{width - 16}" y1="{y:.1f}" y2="{y:.1f}"/>'
-                         f'<text x="{left - 8}" y="{y + 4:.1f}" text-anchor="end">{self._dollars(line * step)}</text>')
+            y = 100 - line * step * scale
+            axis += f'<text x="100%" y="{y:.1f}%" dy=".35em" text-anchor="end">{self._dollars(line * step)}</text>'
+            lines += f'<line class="grid" x2="100%" y1="{y:.1f}%" y2="{y:.1f}%"/>'
+        last = len(per_day) - 1
         for number, (day, dollars) in enumerate(per_day.items()):
-            x, tall = left + number * slot, dollars * scale
-            bar = ""
-            if dollars:
-                wide, tall = slot - 8, max(tall, 1.0)
-                round_ = min(4.0, tall)
-                bar = (f'<path class="bar" d="M{x + 4:.1f} {base}v{round_ - tall:.1f}q0 {-round_:.1f} {round_:.1f} {-round_:.1f}'
-                       f'h{wide - 2 * round_:.1f}q{round_:.1f} 0 {round_:.1f} {round_:.1f}V{base}z"/>')
-            parts.append(f'<g><rect class="hit" x="{x:.1f}" y="{top}" width="{slot:.1f}" height="{base - top}"/>{bar}'
-                         f"<title>{self._day(day)}: {self._dollars(dollars)}</title></g>")
-            if (len(per_day) - 1 - number) % 7 == 0:
-                parts.append(f'<text x="{x + slot / 2:.1f}" y="{height - 10}" text-anchor="middle">{self._day(day)}</text>')
-        return (f'<svg class="chart" viewBox="0 0 {width} {height}" role="img" '
-                f'aria-label="{self._t("Cost per day, last {} days", DAYS)}">{"".join(parts)}</svg>')
+            tall = max(dollars * scale, 0.5)  # even the smallest one stays visible
+            bar = (f'<rect class="bar" x="{number * slot + 0.15:.2f}%" y="{100 - tall:.2f}%" width="{slot - 0.3:.2f}%" '
+                   f'height="{tall:.2f}%"/>') if dollars else ""
+            bars += (f'<g><rect class="hit" x="{number * slot:.2f}%" width="{slot:.2f}%" height="100%"/>{bar}'
+                     f"<title>{self._day(day)}: {self._dollars(dollars)}</title></g>")
+            if (last - number) % 7 == 0:
+                place = ('x="100%" text-anchor="end"' if number == last else f'x="{(number + .5) * slot:.2f}%" text-anchor="middle"')
+                bars += f'<text {place} y="100%" dy="1.6em">{self._day(day)}</text>'
+        label = self._t("Cost per day, last {} days", DAYS)
+        return f'<div class="chart" role="img" aria-label="{label}"><svg class="axis">{axis}</svg><svg class="plot">{lines}{bars}</svg></div>'
 
-    def _shares(self, groups: dict[tuple[str, str], list[float]]) -> str:
-        """One bar per repository, divided by model. The table below has the same numbers."""
+    def _shares(self, groups: dict[tuple[str, str], list[float]], by_model: bool) -> str:
+        """One bar per repository, divided by model, or one per model. The table below has the same numbers."""
         models: dict[str, float] = {}
         for (_, model), (*_, dollars) in groups.items():
             models[model] = models.get(model, 0.0) + dollars
@@ -1089,39 +1465,35 @@ class Page(Frame):
         bars: dict[str, list[float]] = {}
         for (repository, model), (*_, dollars) in groups.items():
             if dollars > 0:
-                bar = bars.setdefault(repository, [0.0] * len(names))
+                bar = bars.setdefault(model if by_model else repository, [0.0] * len(names))
                 bar[named.index(model) if model in named else COLOURS] += dollars
-        if not bars:
-            return ""
-        width, left, right, row, thick = 960, 264, 88, 32, 16
-        scale = (width - left - right) / max(map(sum, bars.values()))
-        parts = []
-        for number, (repository, bar) in enumerate(sorted(bars.items(), key=lambda b: -sum(b[1]))):
-            top, x, last = 8 + number * row, float(left), max(place for place, dollars in enumerate(bar) if dollars)
-            middle, y, marks = top + row / 2 + 4, top + (row - thick) // 2, ""
+        scale = 100 / max(map(sum, bars.values()))
+        items = []
+        for name, bar in sorted(bars.items(), key=lambda b: -sum(b[1])):
+            x, marks_ = 0.0, ""
             for place, dollars in enumerate(bar):
-                if not dollars:
-                    continue
-                # A gap of two separates the parts. Even the smallest part stays visible.
-                gap = 0 if place == last else 2
-                wide = max(dollars * scale - gap, 1.0)
-                round_ = min(4.0, wide) if place == last else 0.0
-                marks += (f'<path class="part model-{place}" d="M{x:.1f} {y}h{wide - round_:.1f}q{round_:.1f} 0 {round_:.1f} '
-                          f'{round_:.1f}v{thick - 2 * round_:.1f}q0 {round_:.1f} {-round_:.1f} {round_:.1f}H{x:.1f}z"/>')
-                x += wide + gap
-            short = repository if len(repository) <= 36 else f"{repository[:17]}…{repository[-18:]}"  # Names often differ at the end.
-            told = [f"{repository}: {self._dollars(sum(bar))}",
-                    *(f"{name}: {self._dollars(dollars)}" for name, dollars in zip(names, bar, strict=True) if dollars)]
-            parts.append(f'<g><rect class="hit" x="0" y="{top}" width="{width}" height="{row}"/>'
-                         f'<text x="{left - 12}" y="{middle:.0f}" text-anchor="end">{_e(short)}</text>{marks}'
-                         f'<text class="sum" x="{x + 8:.1f}" y="{middle:.0f}">{self._dollars(sum(bar))}</text>'
-                         f"<title>{_e(chr(10).join(told))}</title></g>")
-        height = 16 + len(bars) * row
-        parts.append(f'<line class="grid" x1="{left - .5}" x2="{left - .5}" y1="8" y2="{height - 8}"/>')
+                if dollars:
+                    wide = max(dollars * scale, 0.5)
+                    marks_ += f'<rect class="part model-{place}" x="{x:.2f}%" width="{wide:.2f}%" height="100%"/>'
+                    x += wide
+            told = [f"{name}: {self._dollars(sum(bar))}"]
+            if not by_model:
+                told += [f"{model}: {self._dollars(dollars)}" for model, dollars in zip(names, bar, strict=True) if dollars]
+            items.append(f'<li><span class="of">{_e(name)}</span><svg aria-hidden="true">{marks_}<title>{_e(chr(10).join(told))}</title></svg>'
+                         f'<span class="right">{self._dollars(sum(bar))}</span></li>')
         legend = "".join(f'<span><i class="key model-{place}"></i>{_e(name)}</span>' for place, name in enumerate(names))
-        return (f'<div class="wide shares">{f"""<p class="legend">{legend}</p>""" if len(names) > 1 else ""}'
-                f'<svg class="chart" viewBox="0 0 {width} {height}" role="img" '
-                f'aria-label="{self._t("Cost per repository, last {} days", DAYS)}">{"".join(parts)}</svg></div>')
+        shown = f'<p class="legend small">{legend}</p>' if len(names) > 1 and not by_model else ""
+        return f'{shown}<ul class="bars">{"".join(items)}</ul>'
+
+
+def _head(title: str, below: str = "", above: str = "") -> str:
+    """The top of a page. Everything is HTML already."""
+    return f'<div class="head">{above}<h1>{title}</h1>{below}</div>'
+
+
+def _kind(found: Mapping[str, Any]) -> str:
+    """The severity of a finding, or ``CLEAN_CODE``."""
+    return found["severity"] if found["kind"] == "defect" else CLEAN_CODE
 
 
 def _words(text: str) -> str:

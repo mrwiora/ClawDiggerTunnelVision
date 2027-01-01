@@ -466,10 +466,26 @@ Limits Geld kosten. Schalte die [Anmeldung](#anmeldung-auf-der-webseite) ein, un
 nie eine Adresse ein, die im Internet offen ist. Die Seite läuft in einem eigenen Container ohne
 die Schlüssel des Dienstes, der die Datenbank nur lesen kann.
 
+Die Übersicht beginnt mit einem Satz: ob Reviews laufen oder warten, und wie viele Dinge einen Menschen brauchen.
+*Braucht einen Menschen* listet sie auf: blockierende Befunde im neuesten Review eines Pull Requests, fehlgeschlagene
+Reviews, Ergebnisse, die sich nicht auf GitHub schreiben ließen, fehlende Rechte der GitHub App, eine zweite Datei mit
+Einstellungen ohne Wirkung und unbekannte Einstellungen.
+
+- **Nur was gespeichert ist:** Die Seite fragt niemanden. Sie weiß nicht, ob ein Pull Request nach seinem Review gemergt
+  oder geschlossen wurde, darum verschwindet ein Eintrag dazu spätestens nach 14 Tagen. Er verschwindet auch, solange ein
+  neueres Review unterwegs ist, oder sobald die blockierenden Befunde auf GitHub erledigt sind.
+- **Nicht in der Liste:** Konten, die bei der Anmeldung abgelehnt wurden, stehen nur im Log der Webseite.
+
+*Läuft gerade* zeigt die Schritte eines Reviews. Erledigtes ist ausgefüllt, was noch kommt, gestrichelt. Auf der Seite eines
+Reviews kannst du Befunde nach Schweregrad auswählen und den Reviewer's Guide lesen, falls es einen gibt.
+
+Die Seite folgt der hellen oder dunklen Einstellung deines Systems. *Auto*, *Hell* und *Dunkel* im Menü ändern das für
+diesen Browser. Ein Cookie ohne persönliche Daten merkt sich die Wahl.
+
 Die Links oben rechts führen zum Repository von ClawDigger selbst. Für die Zahl der Sterne fragt
 der Container GitHub höchstens alle sechs Stunden; ohne Zugang zum Internet fehlt sie.
 
-Unter dem Namen steht die Version, die gerade läuft, und ob es eine neuere gibt, mit einem Link zu
+Am Ende des Menüs steht die Version, die gerade läuft, und ob es eine neuere gibt, mit einem Link zu
 deren Release Notes. Danach fragt der Container GitHub höchstens einmal in der Stunde. Die Seite
 installiert nichts, siehe *Update* unter [Gut zu wissen](#gut-zu-wissen). Die Seite zum Anmelden zeigt die Version nicht.
 
@@ -489,7 +505,7 @@ nächsten Versuch oder auf die Batch API wartet. Es macht dasselbe wie
 `@clawdigger review`: Die Limits gelten weiter, und ein Review in der Batch API läuft ohne sie
 weiter, zum vollen Preis.
 
-Unter *Details* kannst du ein Repository auch **pausieren**:
+Unter *Repositories* und unter *Details* kannst du ein Repository auch **pausieren**:
 
 - Neues wird nicht geprüft. Ein begonnenes Review läuft noch zu Ende und wird geschrieben.
 - Ein neuer Pull Request bekommt einmal einen Kommentar, der das sagt, ebenso jeder Befehl.
@@ -510,10 +526,9 @@ Installierst du die GitHub App in einem weiteren Repository, erscheint es von se
 **nicht aktiviert**: Der Dienst prüft dort nichts, schreibt nichts und kostet nichts. Auf der Seite
 wählst du:
 
-- **Aktivieren:** als stünde das Repository in `clawdigger.yml` unter `repositories` und `publish`.
-- **Aktivieren, aber nichts auf GitHub schreiben** (unter *Details*): Die Ergebnisse stehen nur auf
-  der Seite.
-- **Deaktivieren:** beendet beides. Ein begonnenes Review läuft noch zu Ende, wird aber nicht mehr
+- **Aktivieren, auf GitHub schreiben:** als stünde das Repository in `clawdigger.yml` unter `repositories` und `publish`.
+- **Still aktivieren:** Die Ergebnisse stehen nur auf der Seite, auf GitHub wird nichts geschrieben.
+- **Deaktivieren** (unter *Details*): beendet beides. Ein begonnenes Review läuft noch zu Ende, wird aber nicht mehr
   geschrieben.
 
 Das wirkt nach etwa einer Minute, ohne Neustart. Pull Requests, die dann schon offen sind, werden

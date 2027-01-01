@@ -74,6 +74,7 @@ async function refresh() {
     const failed = !page.getElementById("stale") || fresh.includes(null);
     warn(failed);
     if (failed) return;
+    document.documentElement.dataset.theme = page.documentElement.dataset.theme;
     PARTS.forEach((part, at) => update(document.querySelector(part), sent[at], fresh[at]));
     sent = fresh;
   } catch {
@@ -100,6 +101,20 @@ function connect() {
     setTimeout(connect, RETRY);
   };
 }
+
+// The choice of the colours is a form that loads the page again. Like this, what a person is typing stays.
+document.addEventListener("submit", async (event) => {
+  const form = event.target;
+  if (form.getAttribute("action") !== "/theme" || !event.submitter) return;
+  event.preventDefault();
+  try {
+    const body = new URLSearchParams([[event.submitter.name, event.submitter.value]]);
+    await fetch(form.action, { method: "POST", body, redirect: "manual" });
+    refresh();
+  } catch {
+    warn(true);
+  }
+});
 
 // Browsers allow only a few connections to one server, so a tab in the background gives its own back.
 document.addEventListener("visibilitychange", () => {

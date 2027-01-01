@@ -107,7 +107,7 @@ Der Verbrauch auf der Webseite, mit Beispieldaten:
   Du startest es auf der Webseite, nachdem du die voraussichtlichen Kosten gesehen hast,
   auf Wunsch zu einer festen Uhrzeit und über die Batch API zum halben Preis. Das Ergebnis wird ein Issue. In einem öffentlichen Repository kommen mögliche
   Sicherheitslücken nur in einen privaten Entwurf.
-- **Webseite für dein Netz:** Reviews, Warteschlange, Limits und Verbrauch, auch die Kosten
+- **Webseite für dein Netz:** Was einen Menschen braucht, Reviews, Warteschlange, Limits und Verbrauch, auch die Kosten
   je Repository. Dort aktivierst du die Repositories, in denen die GitHub App installiert ist, und kannst sie pausieren. Sie zeigt auch, ob es ein Update gibt. Die Seite ist
   [als Vorgabe aus](docs/installation_de.md#webseite), auf Wunsch
   mit Anmeldung über GitHub oder mit Passwort.
