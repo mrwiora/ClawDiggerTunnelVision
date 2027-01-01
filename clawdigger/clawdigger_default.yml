@@ -38,6 +38,7 @@ ignore:
   - "**/*.map"
 
 # Additional rules. Possible: kicad, vhdl, embedded, freertos, arduino, automotive
+# For written requirements: ears, sophist, incose, iso29148
 # You can add files with your own rules, for all changes or only for some files:
 #   - file: .clawdigger/rules/api.md
 #     paths: ["api/**"]

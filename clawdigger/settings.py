@@ -71,6 +71,12 @@ def principle_page(name: str, german: bool) -> str:
     return f"{_DOCS}/clean-code{'_de' if german else ''}.md#{name.lower()}"
 
 
+#: Files in which people keep requirements: StrictDoc, ReqIF, Doorstop, Sphinx-Needs and plain documents.
+_DOCUMENTS = (".sdoc", ".reqif", ".md", ".markdown", ".rst", ".adoc", ".asciidoc", ".txt", ".tex", ".yml", ".yaml")
+
+#: Additional rules for written requirements. They share rules/requirements.md.
+FOR_REQUIREMENTS = ("ears", "sophist", "incose", "iso29148")
+
 #: Additional rules for special fields, as files in rules/packs. Each has to be switched on. The value names the
 #: files without which it does not matter, empty: it goes with every change.
 PACKS: dict[str, tuple[str, ...]] = {
@@ -80,6 +86,7 @@ PACKS: dict[str, tuple[str, ...]] = {
     "freertos": (),
     "arduino": (),
     "automotive": (),
+    **dict.fromkeys(FOR_REQUIREMENTS, _DOCUMENTS),
 }
 GROUPS = ("maintainers", "collaborators", "outside")
 
