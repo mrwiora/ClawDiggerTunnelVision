@@ -484,6 +484,39 @@ func TestPushThatIsTakenBack(t *testing.T) {
 	}
 }
 
+func TestCommitThatComesBackIsTheNewest(t *testing.T) {
+	for _, ends := range []string{"postponed", "disappeared"} {
+		s, _ := filled(t)
+		back := add(t, s, Order{Repository: 1, Number: 1, Head: "x", Ready: start})
+		gone := add(t, s, Order{Repository: 1, Number: 1, Head: "y", Ready: start})
+		worker := claim(t, s, start)
+		if worker.Job != gone {
+			t.Fatal(worker.Head)
+		}
+		add(t, s, Order{Repository: 1, Number: 1, Head: "x", Ready: start})
+		now := start.Add(2 * time.Minute)
+		if ends == "postponed" {
+			if err := s.Postpone(ctx, worker.Lease, start, "a limit"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for job := claim(t, s, now); job != nil; job = claim(t, s, now) {
+			if job.Head == "x" {
+				if err := s.Finish(ctx, job.Lease, "done", ""); err != nil {
+					t.Fatal(err)
+				}
+			} else if ends == "postponed" || state(t, s, back) == "done" {
+				t.Fatal(ends, ": the commit that is gone is reviewed")
+			} else {
+				now = now.Add(2 * time.Minute) // first the earlier job goes on, and its worker disappears once more
+			}
+		}
+		if state(t, s, back) != "done" || state(t, s, gone) == "waiting" {
+			t.Error(ends, state(t, s, back), state(t, s, gone))
+		}
+	}
+}
+
 // The windows are kept up to date with every request. They have to be the same as if all spending was read again.
 func TestWindowsFitToTheSpending(t *testing.T) {
 	s, _ := filled(t, 1)

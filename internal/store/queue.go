@@ -11,6 +11,8 @@ import (
 // MaxCrashes is how often a worker may disappear with the same job. After that, the job counts as the reason.
 const MaxCrashes = 3
 
+const nextInQueue = "(SELECT COALESCE(MAX(queued), 0) + 1 FROM jobs)"
+
 // Order is a wish for a review.
 type Order struct {
 	Repository int64
@@ -58,12 +60,12 @@ func (s *Store) Add(ctx context.Context, order Order, now time.Time) (id int64, 
 		}
 		isNew = true
 		if id != 0 {
-			_, err := tx.ExecContext(ctx, "UPDATE jobs SET state = 'waiting', reason = '', crashes = 0, ready = ? WHERE id = ?",
+			_, err := tx.ExecContext(ctx, "UPDATE jobs SET state = 'waiting', reason = '', crashes = 0, queued = "+nextInQueue+", ready = ? WHERE id = ?",
 				millis(order.Ready), id)
 			return err
 		}
-		return tx.QueryRowContext(ctx, "INSERT INTO jobs (repository, number, head, requested, force, deep, state, created, ready) "+
-			"VALUES (?, ?, ?, ?, ?, ?, 'waiting', ?, ?) RETURNING id", order.Repository, order.Number, order.Head, order.Requested,
+		return tx.QueryRowContext(ctx, "INSERT INTO jobs (repository, number, head, requested, force, deep, state, queued, created, ready) "+
+			"VALUES (?, ?, ?, ?, ?, ?, 'waiting', "+nextInQueue+", ?, ?) RETURNING id", order.Repository, order.Number, order.Head, order.Requested,
 			order.Force, order.Deep, millis(now), millis(order.Ready)).Scan(&id)
 	})
 	return id, isNew, err
@@ -88,7 +90,7 @@ WHERE id = (
     SELECT id FROM jobs AS next WHERE (state = 'waiting' AND ready <= ? OR state = 'running' AND lease_until <= ?)
     AND NOT EXISTS (SELECT 1 FROM jobs AS other WHERE other.repository = next.repository AND other.number = next.number
         AND other.id != next.id AND other.state = 'running' AND other.lease_until > ?)
-    ORDER BY force DESC, number = 0, id LIMIT 1)
+    ORDER BY force DESC, number = 0, queued LIMIT 1)
 RETURNING id, lease, repository, number, head, requested, force, deep, created, ready, crashes`,
 			millis(now.Add(lease)), at, at, at).Scan(&job.Job, &job.number, &job.Repository, &job.Number, &job.Head,
 			&job.Requested, &job.Force, &job.Deep, &created, &ready, &job.Crashes)
@@ -102,8 +104,8 @@ RETURNING id, lease, repository, number, head, requested, force, deep, created, 
 		found = job
 		// An earlier worker of this pull request gave no sign of life. If it was only slow, it has to stop now.
 		_, err = tx.ExecContext(ctx, "UPDATE jobs SET lease = lease + 1, crashes = crashes + 1, "+
-			"state = IIF(id < ?1, 'superseded', 'waiting'), reason = IIF(id < ?1, 'a newer job replaced it', ''), "+
-			"estimate = IIF(id < ?1, 0, estimate) WHERE repository = ?2 AND number = ?3 AND id != ?1 AND state = 'running'",
+			"state = IIF(queued < (SELECT queued FROM jobs WHERE id = ?1), 'superseded', 'waiting'), reason = IIF(queued < (SELECT queued FROM jobs WHERE id = ?1), 'a newer job replaced it', ''), "+
+			"estimate = IIF(queued < (SELECT queued FROM jobs WHERE id = ?1), 0, estimate) WHERE repository = ?2 AND number = ?3 AND id != ?1 AND state = 'running'",
 			job.Job, job.Repository, job.Number)
 		return err
 	})
@@ -118,9 +120,12 @@ func (s *Store) Alive(ctx context.Context, lease Lease, now time.Time, longer ti
 	return s.held(ctx, lease, "lease_until = ?", millis(now.Add(longer)))
 }
 
-// Postpone gives the job back. It goes on with the answers so far.
+// Postpone gives the job back. It goes on with the answers so far, except if a newer job has come in the meantime.
 func (s *Store) Postpone(ctx context.Context, lease Lease, ready time.Time, reason string) error {
-	return s.held(ctx, lease, "state = 'waiting', crashes = 0, ready = ?, reason = ?", millis(ready), reason)
+	return s.held(ctx, lease, "crashes = 0, ready = ?, (state, reason, estimate) = (SELECT IIF(newer, 'superseded', 'waiting'), "+
+		"IIF(newer, 'a newer job replaced it', ?), IIF(newer, 0, jobs.estimate) FROM (SELECT EXISTS (SELECT 1 FROM jobs AS other "+
+		"WHERE other.repository = jobs.repository AND other.number = jobs.number AND other.state = 'waiting' "+
+		"AND other.queued > jobs.queued) AS newer))", millis(ready), reason)
 }
 
 // Finish ends the job in one of the states after "running".

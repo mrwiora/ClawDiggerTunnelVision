@@ -40,6 +40,7 @@ CREATE TABLE jobs (
     state TEXT NOT NULL CHECK (state IN ('waiting', 'running', 'done', 'skipped', 'refused', 'superseded', 'failed')),
     reason TEXT NOT NULL DEFAULT '',
     created INTEGER NOT NULL,
+    queued INTEGER NOT NULL UNIQUE, -- counts up, also if a job waits again because its commit has come back
     ready INTEGER NOT NULL,
     -- Who works on it, and until when without a sign of life. "lease" counts up, so that a worker that was given up
     -- cannot write anything any more.
