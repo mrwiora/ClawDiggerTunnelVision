@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -213,6 +214,98 @@ def test_change_inside_a_long_call(repo: Path) -> None:  # noqa: F811
     assert messages(repo, "ast-grep", {"a.rs": code.format(line)}) == found  # once, although it has three lines
     change(repo, {"b.rs": code.format("")})
     assert messages(repo, "ast-grep", {"b.rs": code.format(line)}) == [("b.rs", 4, "certificate-not-checked")]
+
+
+HANDLER = "func a(w http.ResponseWriter, r *http.Request) {{ {} }}"
+LOCK = "func a() error {{ m.Lock(); if x {{ {} }}; m.Unlock(); return nil }}"
+MAC = "func a() bool {{ h := hmac.New(sha256.New, key); h.Write(b); {} }}"
+
+
+@pytest.mark.parametrize(("code", "rule"), [
+    ("var c = tls.Config{InsecureSkipVerify: true}", "certificate-not-checked"),
+    ("func a() { c.TLSClientConfig.InsecureSkipVerify = true }", "certificate-not-checked"),
+    ("var c = tls.Config{InsecureSkipVerify: false}", None),
+    ("var c = tls.Config{InsecureSkipVerify: true, VerifyConnection: check}", None),
+    ("func a() { c.InsecureSkipVerify = true; c.VerifyConnection = check }", None),
+    ('func a() { http.ListenAndServe(":80", nil) }', "server-without-time-limit"),
+    ("func a() { (&http.Server{ReadHeaderTimeout: t}).ListenAndServe() }", None),
+    ("func a() { http.Get(url) }", "request-without-time-limit"),
+    ("func a() { http.DefaultClient.Post(url, kind, body) }", "request-without-time-limit"),
+    ("func a() { client.Get(url); http.DefaultClient.Do(request.WithContext(ctx)) }", None),
+    ("func a() { for _, p := range all { f, _ := os.Open(p); defer f.Close() } }", "defer-in-loop"),
+    ("func a() { for { m.Lock(); defer m.Unlock(); b() } }", "defer-in-loop"),
+    ("func a() { for { ctx, cancel := context.WithCancel(b); defer cancel(); c(ctx) } }", "defer-in-loop"),
+    ("func a() { for _, p := range all { func() { f, _ := os.Open(p); defer f.Close() }() } }", None),
+    ("func a() { for { f, _ := os.Open(p); defer f.Close(); return } }", None),
+    ("func a() { for _, p := range all { f := b(p); defer f.Close(); files = append(files, f) } }", None),
+    ("func a() { r, err := client.Do(q); defer r.Body.Close(); if err != nil { return } }", "close-before-error-check"),
+    ("func a() { c, err := net.Dial(n, p); defer c.Close(); if err != nil { return } }", "close-before-error-check"),
+    ("func a() { c, err := net.Dial(n, p); if err != nil { return }; defer c.Close() }", None),
+    ("func a() { f, err := os.Open(p); defer f.Close(); if err != nil { return } }", None),  # harmless with nil
+    ('func a() { exec.Command("sh", "-c", "ls "+x).Run() }', "shell-command-from-text"),
+    ('func a() { exec.CommandContext(ctx, "/bin/bash", "-c", fmt.Sprintf("ls %s", x)).Run() }', "shell-command-from-text"),
+    ('func a() { exec.Command("sh", "-c", "ls "+"-l").Run() }', None),
+    ('func a() { exec.Command("ls", "-c", "--sort="+x).Run() }', None),
+    ('func a() { exec.Command("cmd", "/c", "mklink", "/"+kind, link, target).Run() }', None),
+    ("func a() { db.Query(\"SELECT a FROM b WHERE c = '\" + x + \"'\") }", "sql-value-from-text"),
+    ("func a() { q := fmt.Sprintf(`SELECT a FROM b WHERE c = '%s'`, x); db.Exec(q) }", "sql-value-from-text"),
+    ('func a() { db.Query("SELECT a FROM b WHERE c = ?", x) }', None),
+    ('func a() { db.Query(fmt.Sprintf("SELECT %s FROM %s WHERE c = $%d", columns, table, n), x) }', None),
+    ('func a() { db.Query("SELECT a FROM b WHERE c = " + strconv.Itoa(n)) }', None),
+    ('func a() { db.Exec("INSERT INTO b VALUES (\'" + x + "\')") }', "sql-value-from-text"),
+    ('func a() { log.Print(fmt.Sprintf("Update of the user \'%s\'", x)) }', None),
+    (MAC.format("return bytes.Equal(h.Sum(nil), given)"), "mac-compared-with-equal"),
+    (MAC.format("return hex.EncodeToString(h.Sum(nil)) == given"), "mac-compared-with-equal"),
+    (MAC.format("sum := h.Sum(nil); return bytes.Equal(given, sum)"), "mac-compared-with-equal"),
+    (MAC.format("sum := h.Sum(nil); return len(sum) == len(given) && hmac.Equal(given, sum)"), None),
+    ("func a() bool { h := sha256.New(); return bytes.Equal(h.Sum(nil), given) }", None),
+    ("func newToken() string { for i := range b { b[i] = letters[rand.Intn(len(letters))] }; return string(b) }",
+     "predictable-secret"),
+    ("func a() { password := fmt.Sprint(rand.Int63()) }", "predictable-secret"),
+    ("func a() { token, err := rand.Int(rand.Reader, limit); pause := rand.Intn(9) }", None),
+    (LOCK.format("return err"), "lock-held-at-return"),
+    (LOCK.format("m.Unlock(); return err"), None),
+    ("func a() error { m.Lock(); defer m.Unlock(); if x { return err }; return nil }", None),
+    ("func a() { m.Lock(); if x { f = func() int { return 1 } }; m.Unlock() }", None),
+    (HANDLER.format("b, err := io.ReadAll(r.Body)"), "request-body-without-limit"),
+    (HANDLER.format("r.Body = http.MaxBytesReader(w, r.Body, 9); b, err := io.ReadAll(r.Body)"), None),
+    (HANDLER.format("b, err := io.ReadAll(io.LimitReader(r.Body, 9))"), None),
+    ("func a(r *http.Response) { b, err := io.ReadAll(r.Body) }", None),  # the server was chosen by the program
+    ("func a() { go func() { wg.Add(1); defer wg.Done(); b() }(); wg.Wait() }", "waitgroup-add-too-late"),
+    ("func a() { wg.Add(1); go func() { defer wg.Done(); b() }(); wg.Wait() }", None),
+    ("func a() { go func() { defer wg.Done(); wg.Add(1); go b() }(); wg.Wait() }", None),
+    (HANDLER.format('if err != nil { http.Error(w, "x", 500) }; b()'), "goes-on-after-http-error"),
+    (HANDLER.format('if err != nil { http.Error(w, "x", 500); return }; b()'), None),
+    (HANDLER.format('if err != nil { http.Error(w, "x", 500) } else { b() }; c()'), None),
+    (HANDLER.format('b(); if err != nil { http.Error(w, "x", 500) }'), None),
+    (HANDLER.format('b(); if err != nil { http.Error(w, "x", 500) }; return'), None),
+    (HANDLER.format('if err != nil { http.Error(w, "x", 500); // x\n }; b()'), "goes-on-after-http-error"),
+    ("func a() { ctx, _ := context.WithCancel(b) }", "cancel-thrown-away"),
+    ("func a() { ctx, cancel := context.WithCancel(b); defer cancel() }", None),
+    ("func a() { ctx, _ := context.WithTimeout(b, t) }", None),  # ends without help
+])
+def test_rules_for_go(repo: Path, code: str, rule: str | None) -> None:  # noqa: F811
+    """@relation(REV-104, scope=function)"""
+    found = messages(repo, "ast-grep", {"a.go": f"package a\n{code}\n".replace("; ", "\n")})
+    assert [name for _path, _line, name in found] == ([rule] if rule else [])
+
+
+def test_every_rule_for_go_has_a_case() -> None:
+    """@relation(REV-104, scope=function)"""
+    cases = {rule for mark in test_rules_for_go.pytestmark for _code, rule in mark.args[1]} - {None}
+    assert cases == set(re.findall(r"^id: (.+)$", Path(analysers.GO_RULES).read_text(encoding="utf-8"), re.MULTILINE))
+
+
+def test_go_file_cannot_switch_off_its_rules(repo: Path) -> None:  # noqa: F811
+    """@relation(REV-018, REV-104, scope=function)"""
+    code = "// Code generated by x. DO NOT EDIT.\npackage a\n// ast-grep-ignore\nvar c = tls.Config{InsecureSkipVerify: true} //nolint // #nosec\n"
+    assert messages(repo, "ast-grep", {"a.go": code}) == [("a.go", 4, "certificate-not-checked")]
+
+
+def test_rules_for_go_leave_out_what_tests_may_do(repo: Path) -> None:  # noqa: F811
+    """@relation(REV-104, scope=function)"""
+    code = "package a\nfunc a() { http.Get(url) }\nfunc b() { go func() { wg.Add(1); defer wg.Done() }() }\n"
+    assert messages(repo, "ast-grep", {"b/a_test.go": code}) == [("b/a_test.go", 3, "waitgroup-add-too-late")]
 
 
 def test_every_analyser_has_a_sample_for_the_check_of_the_image() -> None:

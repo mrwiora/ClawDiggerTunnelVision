@@ -150,7 +150,7 @@ opengrep und gitleaks sind geplant, die übrigen angebunden.
 | HTML samt Skripten und Styles, CSS | biome |
 | JSON, YAML, XML | nur Syntax, mit den Parsern von Python |
 | Rust | ast-grep mit [eigenen Regeln](clawdigger/rust.yml), opengrep |
-| Go | opengrep |
+| Go | ast-grep mit [eigenen Regeln](clawdigger/go.yml), opengrep |
 | C, C++ | cppcheck, opengrep |
 | VHDL | nur Syntax, mit GHDL, wenn die Regeln `vhdl` eingeschaltet sind |
 | Shell | shellcheck |
@@ -160,7 +160,8 @@ opengrep und gitleaks sind geplant, die übrigen angebunden.
 | Geheimnisse in allen Dateien | gitleaks |
 
 Sie lesen den Code nur. Werkzeuge, die Code aus dem Repository ausführen, etwa
-clippy oder ESLint mit Plugins, startet der Dienst nicht. Formatierung und Stil
+clippy oder ESLint mit Plugins, startet der Dienst nicht, auch nicht go vet,
+staticcheck und gosec. Formatierung und Stil
 bleiben bei pre-commit und CI. Einen Syntaxfehler meldet er nur, wenn die Datei vor
 der Änderung lesbar war, und nie bei einer Vorlage.
 

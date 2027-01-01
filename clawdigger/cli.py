@@ -50,7 +50,7 @@ from clawdigger.vulnerabilities import Vulnerabilities
 CONFIG = Path(os.environ.get("CLAWDIGGER_CONFIG", "/etc/clawdigger/clawdigger.yml"))
 _SAMPLES = ("a.py", "a.sh", ".github/workflows/a.yml", "Dockerfile", "a.js", "a.c", "a.cpp", "a.html", "a.json",
             "a.zsh", "a.ino", "a.vhd", "a.rs",
-            "Cargo.lock")
+            "Cargo.lock", "a.go")
 _WORKFLOW = b"on: push\njobs: {a: {runs-on: ubuntu-latest, steps: [{run: echo}]}}\n"
 
 

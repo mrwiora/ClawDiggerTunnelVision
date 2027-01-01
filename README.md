@@ -147,7 +147,7 @@ opengrep and gitleaks are planned, the others are connected.
 | HTML with its scripts and styles, CSS | biome |
 | JSON, YAML, XML | syntax only, with the parsers of Python |
 | Rust | ast-grep with [rules of our own](clawdigger/rust.yml), opengrep |
-| Go | opengrep |
+| Go | ast-grep with [rules of our own](clawdigger/go.yml), opengrep |
 | C, C++ | cppcheck, opengrep |
 | VHDL | syntax only, with GHDL, if the rules `vhdl` are switched on |
 | Shell | shellcheck |
@@ -157,7 +157,8 @@ opengrep and gitleaks are planned, the others are connected.
 | Secrets in all files | gitleaks |
 
 They only read the code. Tools that execute code from the repository, such as
-clippy or ESLint with its plugins, are not started. Formatting and style are left
+clippy or ESLint with its plugins, are not started, and neither are go vet,
+staticcheck and gosec. Formatting and style are left
 to pre-commit and CI. A syntax error is reported only if the file was readable
 before the change, and never for a template.
 

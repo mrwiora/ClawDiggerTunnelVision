@@ -120,8 +120,13 @@ The rule IDs are for reference. A real defect that no rule covers is still worth
 - **RS-02** Is a blocking lock held across `.await`, or does `select!` drop a future that loses data when cancelled? [TOKIO-SHARED] [TOKIO-SELECT]
 
 ### Go
-- **GO-01** Can a goroutine wait forever on a channel nobody serves, or do goroutines write to a map without a lock? [GO-PIPE] [GO-FAQ]
-- **GO-02** Is a nil pointer returned as a non-nil `error`, a wrapped error compared with `==`, or an array shared by two slices changed by accident? [GO-FAQ] [GO-ERR] [GO-SPEC]
+- **GO-01** Can a goroutine wait forever on a channel nobody serves, or go on after its context ended? Do goroutines use a map or variable without a lock, although one of them writes? HTTP handlers run in goroutines of their own. [GO-PIPE] [GO-FAQ] [GO-MEM] [GO-HTTP]
+- **GO-02** Is a nil pointer returned as a non-nil `error`, a wrapped error compared with `==`, or an error lost because `:=` in an inner block declares a new `err`? Does `append` change an array that another slice still uses? [GO-FAQ] [GO-ERR] [GO-SPEC]
+- **GO-03** Is the error of `Flush` or `Close` ignored for a file that was written? It can be the only sign that data is missing. Does the code take a single `Read` for all data? [GO-BUFIO] [GO-IO] [LINUX-CLOSE]
+- **GO-04** Does a check rely on `json.Unmarshal` being strict? It ignores unknown keys, accepts keys in other case, lets a later duplicate win, and leaves a missing field at its zero value. [GO-JSON]
+- **GO-05** Can a conversion such as `int32(n)` or `uint(n)` cut off a value or change its sign? Go reports nothing. [GO-SPEC]
+- **GO-06** Does a handler go on after `http.Error`, which does not end it? [GO-HTTP]
+- **GO-07** Does `%v` or `%+v` print a struct with a secret? For an unexported field, `fmt` does not call the `String` method that should hide it. [GO-FMT]
 
 ### C and C++
 - **CPP-01** Is each index, length and copy size checked against the real buffer, with the length taken from trusted data? [CWE-787] [CWE-125]

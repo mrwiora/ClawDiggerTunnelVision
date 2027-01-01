@@ -27,6 +27,7 @@ MAX_FILE = 2_000_000
 LISTS = Path("/lists")
 #: Rules of our own for ast-grep.
 RUST_RULES = str(Path(__file__).with_name("rust.yml"))
+GO_RULES = str(Path(__file__).with_name("go.yml"))
 #: Rule name of an error that makes the whole file unreadable.
 SYNTAX = "syntax"
 
@@ -232,6 +233,8 @@ _CPPCHECK_CALL = [
     "--suppress=missingInclude", "--template={file}\t{line}\t{id}\t{message}",
 ]
 
+_AST_GREP_CALL = ["ast-grep", "scan", "--no-ignore=hidden", "--no-ignore=dot", "--no-ignore=vcs", "--json=compact"]
+
 ANALYSERS = [
     Analyser("ruff", _suffix(".py", ".pyi"),
              ["ruff", "check", "--isolated", "--no-cache", "--output-format=json",
@@ -256,8 +259,7 @@ ANALYSERS = [
     Analyser("cppcheck", _suffix(".ino"), [*_CPPCHECK_CALL, "--language=c++"], _cppcheck, (0,), pack="arduino"),
     # @relation(REV-077, scope=line)
     # Clippy would have to compile the dependencies, which executes their code.
-    Analyser("ast-grep", _suffix(".rs"), ["ast-grep", "scan", f"--rule={RUST_RULES}", "--no-ignore=hidden",
-                                          "--no-ignore=dot", "--no-ignore=vcs", "--json=compact"], _ast_grep, (0,), every_line=True),
+    Analyser("ast-grep", _suffix(".rs"), [*_AST_GREP_CALL, f"--rule={RUST_RULES}"], _ast_grep, (0,), every_line=True),
     # Also checks the scripts and styles inside HTML.
     Analyser("biome", _suffix(*_WEB),
              ["biome", "lint", "--config-path={config}", "--reporter=json", "--max-diagnostics=none"], _biome),
@@ -267,6 +269,9 @@ ANALYSERS = [
     Analyser("emulation", _workflow, [sys.executable, "-I", emulation.__file__], _emulation, (0,)),
     Analyser("RustSec", lambda path: PurePosixPath(path).name == "Cargo.lock",
              [sys.executable, "-I", rustsec.__file__, "{list}"], _packages, (0,), list_name="rustsec"),
+    # go vet, staticcheck and gosec need the types of all packages. To load them, go can run other programs (cgo).
+    # @relation(REV-104, scope=line)
+    Analyser("ast-grep", _suffix(".go"), [*_AST_GREP_CALL, f"--rule={GO_RULES}"], _ast_grep, (0,), every_line=True),
 ]
 
 #: Names of the analysers that compare with a list. Everybody can read these lists.

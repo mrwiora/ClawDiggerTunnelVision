@@ -2185,3 +2185,31 @@ RELATIONS:
   VALUE: REV-052
 - TYPE: Parent
   VALUE: REV-053
+
+[REQUIREMENT]
+MID: fb10064b2f483f2a7ca47dcb4c561308
+UID: REV-104
+STATUS: Verified
+STAGE: Base
+TITLE: Checker for Go
+STATEMENT: >>>
+The service must check changed Go files with a static analyser that neither compiles the code nor loads its dependencies. Its rules must name only places where the form of the code alone makes a defect likely, such as a return that leaves a lock held.
+<<<
+RATIONALE: >>>
+go vet, staticcheck and gosec need the types of all dependencies. To load them, go can start other programs (cgo, another version of Go), and the checkers have no network.
+<<<
+COMMENT: >>>
+[Claude] Derived from a request by mrwiora on 01.01.2027.
+<<<
+COMMENT: >>>
+[DE] Prüfer für Go
+
+Aussage: Der Dienst muss geänderte Go-Dateien mit einem statischen Prüfer untersuchen, der den Code nicht übersetzt und auch seine Abhängigkeiten nicht lädt. Dessen Regeln dürfen nur Stellen nennen, an denen schon die Form des Codes einen Fehler wahrscheinlich macht, zum Beispiel ein Return, das eine Sperre nicht freigibt.
+
+Begründung: go vet, staticcheck und gosec brauchen die Typen aller Abhängigkeiten. Um sie zu laden, kann go andere Programme starten (cgo, eine andere Version von Go), und die Prüfer haben kein Netz.
+
+Kommentar: [Claude] Aus einem Wunsch von mrwiora vom 01.01.2027 abgeleitet.
+<<<
+RELATIONS:
+- TYPE: Parent
+  VALUE: REV-003
