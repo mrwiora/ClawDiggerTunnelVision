@@ -163,8 +163,7 @@ func (p *Payer) send(ctx context.Context, at store.Place, question string, reque
 
 // order puts the request into a batch. Its answer comes later.
 func (p *Payer) order(ctx context.Context, at store.Place, question string, request *Request) error {
-	most := (request.Most + 1) / 2
-	if err := p.reserve(ctx, most); err != nil {
+	if err := p.reserve(ctx, request.MostInBatch); err != nil {
 		return err
 	}
 	within, cancel := context.WithTimeout(ctx, patience)
@@ -176,7 +175,7 @@ func (p *Payer) order(ctx context.Context, at store.Place, question string, requ
 		var api *claude.Error
 		if !errors.As(failed, &api) || api.Status == 0 || api.Status >= 500 && api.Status != 529 {
 			// The batch can exist, and nobody knows its ID. So it counts with the most that it can cost.
-			cost = most
+			cost = request.MostInBatch
 		}
 		if err := p.Store.Spend(always, p.Lease, p.Model, cost, p.Now()); err != nil {
 			return err
@@ -187,7 +186,7 @@ func (p *Payer) order(ctx context.Context, at store.Place, question string, requ
 	if err != nil {
 		return err
 	}
-	if err := p.Store.Ordered(always, p.Lease, store.Batch{ID: id, Job: p.Lease.Job, Model: p.Model}, most, at, data); err != nil {
+	if err := p.Store.Ordered(always, p.Lease, store.Batch{ID: id, Job: p.Lease.Job, Model: p.Model}, request.MostInBatch, at, data); err != nil {
 		return err
 	}
 	return p.waiting()

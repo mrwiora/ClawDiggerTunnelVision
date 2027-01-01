@@ -139,7 +139,9 @@ func (w *world) order(id string) {
 	}
 }
 
-func ask(body string) *Request { return &Request{Body: []byte(body), Most: store.Dollar} }
+func ask(body string) *Request {
+	return &Request{Body: []byte(body), Most: store.Dollar, MostInBatch: store.Dollar / 2}
+}
 
 func TestNothingIsPaidTwice(t *testing.T) {
 	w := begin(t)
