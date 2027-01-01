@@ -140,6 +140,22 @@ def test_purposes_are_those_of_the_broker() -> None:
     assert all(f'"{name}":' in table for name in names)
 
 
-def test_settings_still_name_the_keys(tmp_path: Path) -> None:
-    (tmp_path / "x.yml").write_text("github: {app_id: 1}\nrepositories: [a/b]\n")
+@pytest.mark.parametrize("missing", ["app_id", "private_key_file"])
+def test_settings_still_name_the_app(tmp_path: Path, capsys: pytest.CaptureFixture[str], missing: str) -> None:
+    given = {"app_id": "1", "private_key_file": "/k"}
+    del given[missing]
+    text = ", ".join(f"{name}: {value}" for name, value in given.items())
+    (tmp_path / "x.yml").write_text(f"github: {{{text}}}\nrepositories: [a/b]\ncheckers: /s\n")
     assert cli.main(["serve", "--config", str(tmp_path / "x.yml")]) == 2
+    assert f"missing: {missing}" in capsys.readouterr().err
+
+
+def test_release_publishes_all_images() -> None:
+    """@relation(DEL-004, scope=function)"""
+    services = yaml.safe_load((ROOT / "deploy" / "compose.yml").read_text(encoding="utf-8"))["services"]
+    jobs = yaml.safe_load((ROOT / ".github" / "workflows" / "build.yml").read_text(encoding="utf-8"))["jobs"]
+    parts = {"" if part == "service" else f"-{part}" for part in jobs["push-image"]["strategy"]["matrix"]["part"]}
+    prefix = "ghcr.io/the78mole/clawdiggertunnelvision"
+    assert {one["image"].partition(":")[0].removeprefix(prefix) for one in services.values()} == parts
+    assert jobs["publish-image"]["strategy"]["matrix"]["part"] == jobs["push-image"]["strategy"]["matrix"]["part"]
+    assert {"test", "go", "image"} <= set(jobs["release"]["needs"])

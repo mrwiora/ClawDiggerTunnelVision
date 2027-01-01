@@ -239,8 +239,8 @@ veröffentlicht GitHub Pages neu:
   Die Notizen bestehen aus dem Abschnitt "Summary" jedes enthaltenen Pull Requests.
 - **Signatur:** `ClawDiggerTunnelVision-v<version>.intoto.jsonl` weist nach, aus welchem
   Commit und welchem Workflow die Dateien stammen. Auch das Image hat einen solchen Nachweis.
-- **Container-Image:** `ghcr.io/the78mole/clawdiggertunnelvision` für amd64 und
-  arm64, mit den Tags `<version>` und `latest`.
+- **Container-Images:** `ghcr.io/the78mole/clawdiggertunnelvision`, und dasselbe mit `-broker` und `-webhook`,
+  für amd64 und arm64, mit den Tags `<version>` und `latest`.
 - **GitHub Pages:** die [Übersichtsseite](https://the78mole.github.io/ClawDiggerTunnelVision/)
   mit Anforderungen, Testbericht und Coverage.
 

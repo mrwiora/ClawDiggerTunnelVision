@@ -236,8 +236,8 @@ GitHub Pages:
   The notes consist of the section "Summary" of every pull request in it.
 - **Signature:** `ClawDiggerTunnelVision-v<version>.intoto.jsonl` proves which commit and
   which workflow the files come from. The image has such a proof, too.
-- **Container image:** `ghcr.io/the78mole/clawdiggertunnelvision` for amd64 and
-  arm64, with the tags `<version>` and `latest`.
+- **Container images:** `ghcr.io/the78mole/clawdiggertunnelvision`, and the same with `-broker` and `-webhook`,
+  for amd64 and arm64, with the tags `<version>` and `latest`.
 - **GitHub Pages:** the [overview page](https://the78mole.github.io/ClawDiggerTunnelVision/)
   with requirements, test report and coverage.
 

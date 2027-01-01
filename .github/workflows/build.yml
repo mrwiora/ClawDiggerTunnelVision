@@ -293,7 +293,7 @@ jobs:
 
   release:
     name: Release
-    needs: [version, package, image, test, licenses, requirements]
+    needs: [version, package, image, test, go, licenses, requirements]
     # A rerun on a commit that already has a release does not create a
     # second one.
     if: >-
@@ -363,7 +363,7 @@ jobs:
             "ClawDiggerTunnelVision-${TAG}.intoto.jsonl"
 
   push-image:
-    name: Push container image
+    name: Push container image (${{ matrix.part }}, ${{ matrix.platform }})
     needs: [version, release]
     # Not with "always": without a release there is no image.
     runs-on: ${{ matrix.platform == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
@@ -372,9 +372,13 @@ jobs:
       packages: write
     env:
       CLAWDIGGER_VERSION: ${{ needs.version.outputs.version }}
-      IMAGE: &image ghcr.io/the78mole/clawdiggertunnelvision
+      # The image of the service has no ending.
+      IMAGE: &image ghcr.io/the78mole/clawdiggertunnelvision${{ matrix.part != 'service' && format('-{0}', matrix.part) || '' }}
+      PART: ${{ matrix.part }}
     strategy:
       matrix:
+        # All images in deploy/compose.yml, tests/test_broker.py compares them.
+        part: &parts [service, broker, webhook]
         platform: [amd64, arm64]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -387,7 +391,11 @@ jobs:
       - name: Build and push without a tag
         # Nobody gets it before both platforms are there. The next job gives the tags.
         run: |
-          docker buildx build --build-arg CLAWDIGGER_VERSION \
+          source=(--build-arg CLAWDIGGER_VERSION)
+          if [ "${PART}" != service ]; then
+            source=(--file deploy/go.Dockerfile --build-arg "PROGRAM=clawdigger-${PART}")
+          fi
+          docker buildx build "${source[@]}" \
             --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
             --label "org.opencontainers.image.licenses=MIT" \
             --label "org.opencontainers.image.version=${CLAWDIGGER_VERSION}" \
@@ -397,15 +405,19 @@ jobs:
           jq --exit-status --raw-output '."containerimage.digest"' metadata.json > "digests/${{ matrix.platform }}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: digest-${{ matrix.platform }}
+          name: digest-${{ matrix.part }}-${{ matrix.platform }}
           path: digests
           if-no-files-found: error
           overwrite: true
 
   publish-image:
-    name: Publish container image
+    name: Publish container image (${{ matrix.part }})
+    # Only once all images are there, because they belong together.
     needs: [version, push-image]
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        part: *parts
     permissions:
       packages: write
       id-token: write      # certificate of Sigstore for the signature
@@ -416,7 +428,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          pattern: digest-*
+          pattern: digest-${{ matrix.part }}-*
           path: digests
           merge-multiple: true
       - name: Join both platforms under the version and "latest"
