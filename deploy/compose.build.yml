@@ -1,0 +1,15 @@
+# Builds the images from this checkout instead of fetching published ones. deploy/install.sh uses it.
+services:
+  service:
+    build: {context: ..}
+    pull_policy: never
+  broker:
+    build: {context: .., dockerfile: deploy/go.Dockerfile, args: {PROGRAM: clawdigger-broker}}
+    pull_policy: never
+  webhook:
+    build: {context: .., dockerfile: deploy/go.Dockerfile, args: {PROGRAM: clawdigger-webhook}}
+    pull_policy: never
+  # These use the image of the service.
+  checkers: {pull_policy: never}
+  web: {pull_policy: never}
+  api: {pull_policy: never}

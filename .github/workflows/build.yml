@@ -199,7 +199,9 @@ jobs:
             if docker run --rm --read-only --network none "clawdigger-${program}:test"; then exit 1; fi
           done
       - name: Check Compose file
-        run: docker compose --file deploy/compose.yml config --quiet
+        run: |
+          docker compose --file deploy/compose.yml config --quiet
+          docker compose --file deploy/compose.yml --file deploy/compose.build.yml config --quiet
 
   licenses:
     name: Licenses

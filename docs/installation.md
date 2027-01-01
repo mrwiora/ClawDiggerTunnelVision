@@ -9,6 +9,20 @@ the service asks GitHub once a minute. [Webhooks](#webhooks) make it faster, if 
 > At first, the service only keeps its results in its own database. It writes into pull
 > requests as soon as you name the repositories, see [Write into pull requests](#write-into-pull-requests).
 
+## From the source
+
+For a branch without published images, such as one that you want to try: this builds the images, leads through
+the GitHub App, asks for the keys and starts everything. You only need Docker with Compose.
+
+```sh
+git clone --branch BRANCH https://github.com/OWNER/ClawDiggerTunnelVision && cd ClawDiggerTunnelVision
+deploy/install.sh          # again after a change, to build and restart
+deploy/install.sh keys     # enter other keys
+deploy/install.sh check    # check keys and repositories, costs nothing
+```
+
+The rest of this guide is for the published images.
+
 ## 1. Create the GitHub App
 
 Everyone who runs ClawDigger creates an app of their own. It needs no server and no

@@ -11,6 +11,20 @@ offener Port ist nicht nötig: Der Dienst fragt GitHub einmal pro Minute. Mit
 > Requests schreibt er, sobald du die Repositories nennst, siehe
 > [In Pull Requests schreiben](#in-pull-requests-schreiben).
 
+## Aus dem Quelltext
+
+Für einen Branch ohne veröffentlichte Images, etwa zum Ausprobieren: Das baut die Images, führt durch die
+GitHub App, fragt nach den Schlüsseln und startet alles. Du brauchst nur Docker mit Compose.
+
+```sh
+git clone --branch BRANCH https://github.com/OWNER/ClawDiggerTunnelVision && cd ClawDiggerTunnelVision
+deploy/install.sh          # nach einer Änderung noch einmal, baut und startet neu
+deploy/install.sh keys     # andere Schlüssel eingeben
+deploy/install.sh check    # Schlüssel und Repositories prüfen, kostet nichts
+```
+
+Der Rest dieser Anleitung gilt für die veröffentlichten Images.
+
 ## 1. GitHub App anlegen
 
 Wer ClawDigger betreibt, legt eine eigene App an. Sie braucht keinen Server und keine
