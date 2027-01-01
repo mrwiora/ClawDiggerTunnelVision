@@ -93,12 +93,14 @@ def windows(limits: Limits, spent: Sequence[tuple[float, float]], now: float) ->
     ]
 
 
-def decide(state: Sequence[Window], estimate: float, force: bool = False) -> Decision:
-    """``force`` only helps against soft limits.
+def _that_hold(state: Iterable[Window], force: bool) -> list[Window]:
+    """``force`` only helps against soft limits. @relation(REV-027, REV-902, scope=function)"""
+    return [window for window in state if window.hard or not force]
 
-    @relation(REV-013, REV-026, REV-027, REV-902, scope=function)
-    """
-    state = [window for window in state if window.hard or not force]
+
+def decide(state: Sequence[Window], estimate: float, force: bool = False) -> Decision:
+    """@relation(REV-013, REV-026, scope=function)"""
+    state = _that_hold(state, force)
     for window in state:
         if estimate > window.limit:
             return Decision(False, None, f"the estimate of {estimate:.2f} $ is above the whole limit "
