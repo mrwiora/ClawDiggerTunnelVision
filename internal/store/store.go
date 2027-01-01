@@ -20,13 +20,18 @@ import (
 
 // Each entry leads from one version of the database to the next.
 var schemas = []string{`
--- "id" is the number of the repository on GitHub, which never changes. Somebody else can take over a name that has
--- become free, and must not get what belongs to the earlier repository. Then that one has no name here any more.
+-- "number" is that of the repository on its platform, such as https://github.com, and never changes. Two platforms can
+-- use the same one. Somebody else can take over a name that has become free, and must not get what belongs to the
+-- earlier repository. Then that one has no name here any more.
 CREATE TABLE repositories (
-    id INTEGER PRIMARY KEY CHECK (id > 0),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    platform TEXT NOT NULL CHECK (platform <> ''),
+    number INTEGER NOT NULL CHECK (number > 0),
     name TEXT NOT NULL,
-    key TEXT UNIQUE, -- the name in lower case, NULL: another repository has it now
-    first_seen INTEGER NOT NULL
+    key TEXT, -- the name in lower case, NULL: another repository has it now
+    first_seen INTEGER NOT NULL,
+    UNIQUE (platform, number),
+    UNIQUE (platform, key)
 ) STRICT;
 -- Times are milliseconds since 1970, and money is in millionths of a dollar.
 CREATE TABLE jobs (
@@ -37,6 +42,7 @@ CREATE TABLE jobs (
     requested INTEGER NOT NULL DEFAULT 0, -- by a person, so the same commit can be reviewed again
     force INTEGER NOT NULL DEFAULT 0,
     deep INTEGER NOT NULL DEFAULT 0,
+    payer TEXT NOT NULL DEFAULT '', -- whose own budget pays besides the limits, such as an access token. Empty: nobody's
     state TEXT NOT NULL CHECK (state IN ('waiting', 'running', 'done', 'skipped', 'refused', 'superseded', 'failed')),
     reason TEXT NOT NULL DEFAULT '',
     created INTEGER NOT NULL,
@@ -76,7 +82,8 @@ CREATE TABLE spending (
     cost INTEGER NOT NULL CHECK (cost >= 0)
 ) STRICT;
 CREATE INDEX spending_by_time ON spending (at, cost);
-CREATE INDEX spending_by_job ON spending (job, cost);
+CREATE INDEX spending_by_job ON spending (job, at, cost);
+CREATE INDEX jobs_of_a_payer ON jobs (payer) WHERE payer <> '';
 -- The windows that begin with the first request after the one before has ended. So nobody has to read all spending.
 CREATE TABLE windows (name TEXT PRIMARY KEY, began INTEGER NOT NULL, used INTEGER NOT NULL) STRICT;
 `}

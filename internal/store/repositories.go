@@ -11,30 +11,33 @@ import (
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/repository"
 )
 
-// See a repository under this name. Its data belongs to the number, so it stays after a new name, and a repository that
-// takes over the name of another one begins without any. isNew: it was not known before.
-func (s *Store) See(ctx context.Context, id int64, name string, now time.Time) (isNew bool, err error) {
-	if id <= 0 || !repository.Valid(name) {
-		return false, fmt.Errorf("no repository: %d %q", id, name)
+// See a repository under this name. number is the one on its platform, which is the address, such as
+// https://github.com. The data belongs to this number, so it stays after a new name, and a repository that takes over the
+// name of another one begins without any. id is the number in this database. isNew: it was not known before.
+func (s *Store) See(ctx context.Context, platform string, number int64, name string, now time.Time) (id int64, isNew bool, err error) {
+	if platform == "" || number <= 0 || !repository.Valid(name) {
+		return 0, false, fmt.Errorf("no repository: %q %d %q", platform, number, name)
 	}
 	key := strings.ToLower(name)
 	err = s.write(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, "UPDATE repositories SET key = NULL WHERE key = ? AND id != ?", key, id); err != nil {
+		if _, err := tx.ExecContext(ctx, "UPDATE repositories SET key = NULL WHERE platform = ? AND key = ? AND number <> ?",
+			platform, key, number); err != nil {
 			return err
 		}
-		if err := tx.QueryRowContext(ctx, "SELECT NOT EXISTS (SELECT 1 FROM repositories WHERE id = ?)", id).Scan(&isNew); err != nil {
+		if err := tx.QueryRowContext(ctx, "SELECT NOT EXISTS (SELECT 1 FROM repositories WHERE platform = ? AND number = ?)",
+			platform, number).Scan(&isNew); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, "INSERT INTO repositories (id, name, key, first_seen) VALUES (?, ?, ?, ?) "+
-			"ON CONFLICT (id) DO UPDATE SET name = excluded.name, key = excluded.key", id, name, key, millis(now))
-		return err
+		return tx.QueryRowContext(ctx, "INSERT INTO repositories (platform, number, name, key, first_seen) VALUES (?, ?, ?, ?, ?) "+
+			"ON CONFLICT (platform, number) DO UPDATE SET name = excluded.name, key = excluded.key RETURNING id",
+			platform, number, name, key, millis(now)).Scan(&id)
 	})
-	return isNew, err
+	return id, isNew, err
 }
 
-// Repository gives the number that belongs to a name now.
-func (s *Store) Repository(ctx context.Context, name string) (id int64, err error) {
-	err = s.db.QueryRowContext(ctx, "SELECT id FROM repositories WHERE key = ?", strings.ToLower(name)).Scan(&id)
+// Repository that has this name on the platform now.
+func (s *Store) Repository(ctx context.Context, platform, name string) (id int64, err error) {
+	err = s.db.QueryRowContext(ctx, "SELECT id FROM repositories WHERE platform = ? AND key = ?", platform, strings.ToLower(name)).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = ErrUnknown
 	}

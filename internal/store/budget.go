@@ -26,6 +26,17 @@ type Limit struct {
 type Limits struct {
 	FiveHours, Week, Month Limit
 	MonthStartsOn          int // day of the month from 1 to 28, in UTC
+	Also                   []Budget
+}
+
+// Budget per month that holds besides the limits of the server, for the jobs of one repository or of one payer. Other
+// jobs are not affected, so callers can always give all budgets.
+type Budget struct {
+	Name string // for people
+	Limit
+	MonthStartsOn int
+	Repository    int64  // 0: of all
+	Payer         string // empty: of all
 }
 
 // Window of a limit.
@@ -34,6 +45,7 @@ type Window struct {
 	Limit
 	Used   Money
 	Resets time.Time // zero: nothing was spent, it has not begun
+	scope  Budget    // whose cost counts
 }
 
 // Verdict about more cost. Without Start, Ready says when it may be possible, and is zero if it never is.
@@ -85,10 +97,55 @@ func windows(ctx context.Context, db querier, limits Limits, now time.Time) ([]W
 		}
 		found = append(found, window)
 	}
-	begin := monthBegan(limits.MonthStartsOn, now)
-	month := Window{Name: "month", Limit: limits.Month, Resets: begin.AddDate(0, 1, 0)}
-	err := db.QueryRowContext(ctx, "SELECT COALESCE(SUM(cost), 0) FROM spending WHERE at >= ?", millis(begin)).Scan(&month.Used)
-	return append(found, month), err
+	for _, one := range append([]Budget{{Name: "month", Limit: limits.Month, MonthStartsOn: limits.MonthStartsOn}}, limits.Also...) {
+		begin := monthBegan(one.MonthStartsOn, now)
+		window := Window{Name: one.Name, Limit: one.Limit, Resets: begin.AddDate(0, 1, 0), scope: one}
+		query := "SELECT COALESCE(SUM(cost), 0) FROM spending WHERE at >= ?1"
+		if one.Repository != 0 || one.Payer != "" {
+			query = "SELECT COALESCE(SUM(cost), 0) FROM jobs JOIN spending ON job = jobs.id WHERE at >= ?1 AND " + inScope
+		}
+		if err := db.QueryRowContext(ctx, query, millis(begin), one.Repository, one.Payer).Scan(&window.Used); err != nil {
+			return nil, err
+		}
+		found = append(found, window)
+	}
+	return found, nil
+}
+
+func (b Budget) covers(order Order) bool {
+	return (b.Repository == 0 || b.Repository == order.Repository) && (b.Payer == "" || b.Payer == order.Payer)
+}
+
+// windowsFor are those that hold for a job.
+func windowsFor(ctx context.Context, db querier, limits Limits, order Order, now time.Time) ([]Window, error) {
+	all := limits.Also
+	limits.Also = nil
+	for _, budget := range all {
+		if budget.covers(order) {
+			limits.Also = append(limits.Also, budget)
+		}
+	}
+	return windows(ctx, db, limits, now)
+}
+
+// inScope chooses the jobs that a budget is for, with the repository as the second value and the payer as the third one.
+const inScope = "(?2 = 0 OR repository = ?2) AND (?3 = '' OR payer = ?3)"
+
+// checked fits needed into the windows. For each of them, others gives a query for what is reserved by others within its
+// scope, with job as the first value.
+func checked(ctx context.Context, db querier, state []Window, needed Money, job int64, others string, beyond bool, now time.Time,
+	more ...any) (Verdict, error) {
+	held := make([]Money, len(state))
+	for i, window := range state {
+		if others == "" {
+			break
+		}
+		values := append([]any{job, window.scope.Repository, window.scope.Payer}, more...)
+		if err := db.QueryRowContext(ctx, others, values...).Scan(&held[i]); err != nil {
+			return Verdict{}, err
+		}
+	}
+	return decide(state, needed, held, beyond, now), nil
 }
 
 func monthBegan(day int, now time.Time) time.Time {
@@ -111,28 +168,28 @@ func (s *Store) Begin(ctx context.Context, lease Lease, estimate Money, limits L
 	var verdict Verdict
 	err := s.write(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		var force bool
-		var before, paid, others Money
-		err := tx.QueryRowContext(ctx, `
-SELECT force, estimate, (SELECT COALESCE(SUM(cost), 0) FROM spending WHERE job = jobs.id),
-    (SELECT COALESCE(SUM(MAX(0, other.estimate - (SELECT COALESCE(SUM(cost), 0) FROM spending WHERE job = other.id))), 0)
-     FROM jobs AS other WHERE other.id != jobs.id AND other.estimate > 0 AND other.state IN ('waiting', 'running'))
-FROM jobs WHERE id = ? AND lease = ? AND state = 'running'`, lease.Job, lease.number).Scan(&force, &before, &paid, &others)
+		var before, paid Money
+		var order Order
+		err := tx.QueryRowContext(ctx, "SELECT repository, payer, force, estimate, (SELECT COALESCE(SUM(cost), 0) FROM spending WHERE job = jobs.id) "+
+			"FROM jobs WHERE id = ? AND lease = ? AND state = 'running'", lease.Job, lease.number).Scan(&order.Repository, &order.Payer, &force, &before, &paid)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrLeaseLost
 		} else if err != nil {
 			return err
 		}
-		state, err := windows(ctx, tx, limits, now)
+		state, err := windowsFor(ctx, tx, limits, order, now)
 		if err != nil {
 			return err
 		}
+		needed, others := estimate, "SELECT COALESCE(SUM(MAX(0, estimate - (SELECT COALESCE(SUM(cost), 0) FROM spending "+
+			"WHERE job = jobs.id))), 0) FROM jobs WHERE id <> ?1 AND estimate > 0 AND state IN ('waiting', 'running') AND "+inScope
 		begun := before > 0
-		needed := estimate
 		if begun {
-			needed, others = max(0, estimate-paid), 0
+			needed, others = max(0, estimate-paid), ""
 		}
-		if verdict = decide(state, needed, others, begun || force, now); !verdict.Start {
-			return nil
+		verdict, err = checked(ctx, tx, state, needed, lease.Job, others, begun || force, now)
+		if err != nil || !verdict.Start {
+			return err
 		}
 		// At least 1, because 0 means that it has not begun.
 		_, err = tx.ExecContext(ctx, "UPDATE jobs SET estimate = ? WHERE id = ?", max(1, estimate), lease.Job)
@@ -149,21 +206,23 @@ func (s *Store) Request(ctx context.Context, lease Lease, most Money, limits Lim
 	}
 	var verdict Verdict
 	err := s.write(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		var held bool
-		var others Money
-		if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM jobs WHERE id = ?1 AND lease = ?2 AND state = 'running'), "+
-			"(SELECT COALESCE(SUM(most), 0) FROM requests WHERE at > ?3 AND NOT (job = ?1 AND lease = ?2))",
-			lease.Job, lease.number, millis(now.Add(-RequestLife))).Scan(&held, &others); err != nil {
-			return err
-		} else if !held {
+		var order Order
+		err := tx.QueryRowContext(ctx, "SELECT repository, payer FROM jobs WHERE id = ? AND lease = ? AND state = 'running'",
+			lease.Job, lease.number).Scan(&order.Repository, &order.Payer)
+		if errors.Is(err, sql.ErrNoRows) {
 			return ErrLeaseLost
+		} else if err != nil {
+			return err
 		}
-		state, err := windows(ctx, tx, limits, now)
+		state, err := windowsFor(ctx, tx, limits, order, now)
 		if err != nil {
 			return err
 		}
-		if verdict = decide(state, most, others, true, now); !verdict.Start {
-			return nil
+		verdict, err = checked(ctx, tx, state, most, lease.Job, "SELECT COALESCE(SUM(most), 0) FROM requests JOIN jobs ON jobs.id = job "+
+			"WHERE NOT (job = ?1 AND requests.lease = ?4) AND at > ?5 AND "+inScope, true, now,
+			lease.number, millis(now.Add(-RequestLife)))
+		if err != nil || !verdict.Start {
+			return err
 		}
 		if _, err := tx.ExecContext(ctx, "DELETE FROM requests WHERE at <= ?", millis(now.Add(-RequestLife))); err != nil {
 			return err
@@ -175,10 +234,11 @@ func (s *Store) Request(ctx context.Context, lease Lease, most Money, limits Lim
 	return verdict, err
 }
 
-// decide whether needed fits next to others, which is reserved but not spent. beyond: soft limits do not count.
-func decide(state []Window, needed, others Money, beyond bool, now time.Time) Verdict {
+// decide whether needed fits next to what others have reserved but not spent, in every window. beyond: soft limits do not
+// count.
+func decide(state []Window, needed Money, others []Money, beyond bool, now time.Time) Verdict {
 	verdict := Verdict{Start: true}
-	for _, window := range state {
+	for i, window := range state {
 		if beyond && !window.Hard || needed == 0 {
 			continue
 		}
@@ -191,7 +251,7 @@ func decide(state []Window, needed, others Money, beyond bool, now time.Time) Ve
 				verdict.Ready = window.Resets
 				verdict.Reason = fmt.Sprintf("%s are needed, and %s are left (%s)", needed, max(0, left), window.Name)
 			}
-		case needed > left-others:
+		case needed > left-others[i]:
 			if ready := now.Add(Poll); verdict.Start || ready.After(verdict.Ready) {
 				verdict.Ready = ready
 				verdict.Reason = fmt.Sprintf("other reviews may need the rest of a limit (%s)", window.Name)

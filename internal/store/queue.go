@@ -21,6 +21,7 @@ type Order struct {
 	Requested  bool // by a person
 	Force      bool // also beyond soft limits
 	Deep       bool
+	Payer      string    // whose own budget pays, see Budget
 	Ready      time.Time // not before
 }
 
@@ -64,9 +65,9 @@ func (s *Store) Add(ctx context.Context, order Order, now time.Time) (id int64, 
 				millis(order.Ready), id)
 			return err
 		}
-		return tx.QueryRowContext(ctx, "INSERT INTO jobs (repository, number, head, requested, force, deep, state, queued, created, ready) "+
-			"VALUES (?, ?, ?, ?, ?, ?, 'waiting', "+nextInQueue+", ?, ?) RETURNING id", order.Repository, order.Number, order.Head, order.Requested,
-			order.Force, order.Deep, millis(now), millis(order.Ready)).Scan(&id)
+		return tx.QueryRowContext(ctx, "INSERT INTO jobs (repository, number, head, requested, force, deep, payer, state, queued, created, ready) "+
+			"VALUES (?, ?, ?, ?, ?, ?, ?, 'waiting', "+nextInQueue+", ?, ?) RETURNING id", order.Repository, order.Number, order.Head, order.Requested,
+			order.Force, order.Deep, order.Payer, millis(now), millis(order.Ready)).Scan(&id)
 	})
 	return id, isNew, err
 }
@@ -91,9 +92,9 @@ WHERE id = (
     AND NOT EXISTS (SELECT 1 FROM jobs AS other WHERE other.repository = next.repository AND other.number = next.number
         AND other.id != next.id AND other.state = 'running' AND other.lease_until > ?)
     ORDER BY force DESC, number = 0, queued LIMIT 1)
-RETURNING id, lease, repository, number, head, requested, force, deep, created, ready, crashes`,
+RETURNING id, lease, repository, number, head, requested, force, deep, payer, created, ready, crashes`,
 			millis(now.Add(lease)), at, at, at).Scan(&job.Job, &job.number, &job.Repository, &job.Number, &job.Head,
-			&job.Requested, &job.Force, &job.Deep, &created, &ready, &job.Crashes)
+			&job.Requested, &job.Force, &job.Deep, &job.Payer, &created, &ready, &job.Crashes)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}

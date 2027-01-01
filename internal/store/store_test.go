@@ -45,13 +45,26 @@ func filled(t *testing.T, numbers ...int) (*Store, string) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "a b%20?#.sqlite3")
 	s := open(t, path)
-	for id, name := range map[int64]string{1: "a/b", 2: "a/c"} {
-		must[bool](t)(s.See(ctx, id, name, start))
+	for i, name := range []string{"a/b", "a/c"} {
+		if id, _ := see(t, s, hub, int64(i)+101, name); id != int64(i)+1 {
+			t.Fatal(id)
+		}
 	}
 	for _, number := range numbers {
 		add(t, s, Order{Repository: 1, Number: number, Head: fmt.Sprint("h", number), Ready: start})
 	}
 	return s, path
+}
+
+const hub, lab = "https://github.com", "https://gitlab.com"
+
+func see(t *testing.T, s *Store, platform string, number int64, name string) (int64, bool) {
+	t.Helper()
+	id, isNew, err := s.See(ctx, platform, number, name, start)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id, isNew
 }
 
 func add(t *testing.T, s *Store, order Order) int64 {
@@ -94,28 +107,98 @@ func TestFileIsPrivateAndKnowsItsVersion(t *testing.T) {
 
 func TestNameThatSomebodyElseTakesOver(t *testing.T) {
 	s, _ := filled(t, 1)
-	if isNew := must[bool](t)(s.See(ctx, 1, "a/New", start)); isNew {
+	if id, isNew := see(t, s, hub, 101, "a/New"); id != 1 || isNew {
 		t.Error("a new name makes a new repository")
 	}
-	if _, err := s.Repository(ctx, "a/b"); !errors.Is(err, ErrUnknown) {
+	if _, err := s.Repository(ctx, hub, "a/b"); !errors.Is(err, ErrUnknown) {
 		t.Error("the old name still works:", err)
 	}
-	if id := must[int64](t)(s.Repository(ctx, "A/new")); id != 1 {
+	if id := must[int64](t)(s.Repository(ctx, hub, "A/new")); id != 1 {
 		t.Error(id)
 	}
-	if isNew := must[bool](t)(s.See(ctx, 3, "A/NEW", start)); !isNew {
+	other, isNew := see(t, s, hub, 103, "A/NEW")
+	if !isNew || other == 1 {
 		t.Error("another repository counts as the old one")
 	}
-	if id := must[int64](t)(s.Repository(ctx, "a/new")); id != 3 {
+	if id := must[int64](t)(s.Repository(ctx, hub, "a/new")); id != other {
 		t.Error(id)
 	}
 	if job := claim(t, s, start); job.Repository != 1 {
 		t.Error("the job has moved to", job.Repository)
 	}
 	for _, name := range []string{"", "a", "a/../b"} {
-		if _, err := s.See(ctx, 4, name, start); err == nil {
+		if _, _, err := s.See(ctx, hub, 4, name, start); err == nil {
 			t.Errorf("%q is accepted", name)
 		}
+	}
+	if _, _, err := s.See(ctx, "", 4, "a/x", start); err == nil {
+		t.Error("a repository without a platform")
+	}
+}
+
+func TestPlatformsDoNotMix(t *testing.T) {
+	s, _ := filled(t, 1)
+	id, isNew := see(t, s, lab, 101, "a/b") // the same number and name as on GitHub
+	if !isNew || id == 1 {
+		t.Fatal(id, isNew)
+	}
+	if github := must[int64](t)(s.Repository(ctx, hub, "a/b")); github != 1 {
+		t.Error("GitLab has taken the name on GitHub:", github)
+	}
+	add(t, s, Order{Repository: id, Number: 1, Head: "h1", Ready: start})
+	if first, second := claim(t, s, start), claim(t, s, start); first == nil || second == nil || first.Repository == second.Repository {
+		t.Error(first, second)
+	}
+}
+
+func TestBudgetsBesidesTheLimits(t *testing.T) {
+	s, _ := filled(t)
+	jobs := map[string]*Job{}
+	for i, one := range []Order{{Repository: 1, Payer: "mole"}, {Repository: 1}, {Repository: 2, Payer: "mole"}, {Repository: 2}} {
+		one.Number, one.Head, one.Ready = i+1, "x", start
+		add(t, s, one)
+		jobs[fmt.Sprint(one.Repository, one.Payer)] = claim(t, s, start)
+	}
+	with := func(budget Budget) Limits {
+		limits := plain
+		budget.MonthStartsOn = 1
+		limits.Also = []Budget{budget}
+		return limits
+	}
+	two := Limit{2 * Dollar, true}
+	ofRepository, ofPayer := with(Budget{Name: "a/b", Limit: two, Repository: 1}), with(Budget{Name: "mole", Limit: two, Payer: "mole"})
+	begin := func(job string, estimate Money, limits Limits) bool {
+		t.Helper()
+		return must[Verdict](t)(s.Begin(ctx, jobs[job].Lease, estimate, limits, start)).Start
+	}
+	if !begin("1mole", 3*Dollar/2, ofRepository) {
+		t.Fatal("no room in an empty budget")
+	}
+	// What the first one has reserved counts only where it belongs.
+	for job, limits := range map[string]Limits{"1": ofRepository, "2mole": ofPayer} {
+		if begin(job, Dollar, limits) {
+			t.Error(job, "gets a part of the budget that is reserved")
+		}
+	}
+	if !begin("2", Dollar, ofRepository) || !begin("2mole", Dollar, ofRepository) {
+		t.Error("the budget of a repository holds up another one")
+	}
+	if err := s.Spend(ctx, jobs["1mole"].Lease, "m", 3*Dollar/2, start); err != nil {
+		t.Fatal(err)
+	}
+	request := func(job string, limits Limits) Verdict {
+		t.Helper()
+		return must[Verdict](t)(s.Request(ctx, jobs[job].Lease, Dollar/2+1, limits, start))
+	}
+	if verdict := request("2mole", ofPayer); verdict.Start || !verdict.Hard || !verdict.Ready.Equal(time.Date(2027, 2, 1, 0, 0, 0, 0, time.UTC)) {
+		t.Error(verdict)
+	}
+	if !request("2", ofPayer).Start || !request("2mole", ofRepository).Start || request("1", ofRepository).Start {
+		t.Error("the cost counts for the wrong budget")
+	}
+	last := must[[]Window](t)(s.Windows(ctx, ofPayer, start))
+	if window := last[len(last)-1]; window.Name != "mole" || window.Used != 3*Dollar/2 {
+		t.Error(window)
 	}
 }
 
