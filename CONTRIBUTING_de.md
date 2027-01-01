@@ -64,7 +64,7 @@ möglichst die Standardbibliothek: Jedes weitere Modul braucht einen guten Grund
 `tools/check_licenses.py`.
 
 ```sh
-gofmt -l cmd internal && go vet ./... && go test -race ./...
+gofmt -l cmd internal && go vet ./cmd/... ./internal/... && go test -race ./cmd/... ./internal/...
 ```
 
 Für die Arbeit an den Anforderungen:
