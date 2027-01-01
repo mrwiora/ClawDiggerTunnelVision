@@ -714,15 +714,42 @@ func TestReviewedCommitIsNotReviewedAgainAfterAWishWasReplaced(t *testing.T) {
 	add(t, s, Order{Repository: 1, Number: 1, Head: "h1", Requested: true, Payer: "mole", Ready: start})
 	gone := add(t, s, Order{Repository: 1, Number: 1, Head: "y", Ready: start})
 	other := add(t, s, Order{Repository: 1, Number: 2, Head: "y", Ready: start})
-	if known := must[bool](t)(s.Reviewed(ctx, 1, 1, "new")); known || state(t, s, gone) != "waiting" {
+	if known := must[bool](t)(s.SettleOn(ctx, 1, 1, "new")); known || state(t, s, gone) != "waiting" {
 		t.Error("an unknown commit counts as reviewed")
 	}
-	if known := must[bool](t)(s.Reviewed(ctx, 1, 1, "h1")); !known || state(t, s, gone) != "superseded" || state(t, s, other) != "waiting" {
+	if known := must[bool](t)(s.SettleOn(ctx, 1, 1, "h1")); !known || state(t, s, gone) != "superseded" || state(t, s, other) != "waiting" {
 		t.Error(known, state(t, s, gone), state(t, s, other))
 	}
 	id, isNew, err := s.Add(ctx, Order{Repository: 1, Number: 1, Head: "h1", Ready: start}, start)
 	if id != 1 || isNew || err != nil || state(t, s, 1) != "done" {
 		t.Error(id, isNew, err, state(t, s, 1))
+	}
+}
+
+// A replaced job gives its part of the limits back, and has to fit into them again if its commit comes back.
+func TestReplacedJobKeepsNoReservation(t *testing.T) {
+	s, _ := filled(t, 1)
+	if err := s.Finish(ctx, claim(t, s, start).Lease, "done", ""); err != nil {
+		t.Fatal(err)
+	}
+	y := Order{Repository: 1, Number: 1, Head: "y", Ready: start}
+	add(t, s, y)
+	job := claim(t, s, start)
+	if !must[Verdict](t)(s.Begin(ctx, job.Lease, 5*Dollar, plain, start)).Start {
+		t.Fatal("no room in an empty window")
+	}
+	if err := s.Postpone(ctx, job.Lease, start, "later"); err != nil {
+		t.Fatal(err)
+	}
+	add(t, s, Order{Repository: 2, Number: 1, Head: "other", Ready: start.Add(time.Minute)})
+	must[bool](t)(s.SettleOn(ctx, 1, 1, "h1"))
+	other := claim(t, s, start.Add(time.Minute))
+	if verdict := must[Verdict](t)(s.Begin(ctx, other.Lease, 5*Dollar, plain, start)); !verdict.Start {
+		t.Error("the replaced job still holds a part of the limit:", verdict)
+	}
+	add(t, s, y)
+	if verdict := must[Verdict](t)(s.Begin(ctx, claim(t, s, start).Lease, 5*Dollar, plain, start)); verdict.Start {
+		t.Error("counts as begun, and so ignores what others have reserved")
 	}
 }
 

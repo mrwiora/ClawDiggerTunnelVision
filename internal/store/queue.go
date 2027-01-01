@@ -107,14 +107,14 @@ func jobFor(ctx context.Context, db querier, repository int64, number int, head 
 	return id, err == nil && state != "superseded" && state != "skipped" && state != "before", err
 }
 
-// Reviewed says whether this commit, the newest one of the pull request, has a job that counts. Then automatic jobs that
-// wait for another commit have nothing to do any more: their push was taken back.
-func (s *Store) Reviewed(ctx context.Context, repository int64, number int, head string) (known bool, err error) {
+// SettleOn the newest commit of a pull request. known: it has a job that counts. Then automatic jobs that wait for another
+// commit are replaced, because their push was taken back.
+func (s *Store) SettleOn(ctx context.Context, repository int64, number int, head string) (known bool, err error) {
 	err = s.write(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		if _, known, err = jobFor(ctx, tx, repository, number, head); !known || err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, "UPDATE jobs SET state = 'superseded', reason = 'the push was taken back' WHERE repository = ? "+
+		_, err := tx.ExecContext(ctx, "UPDATE jobs SET state = 'superseded', reason = 'the push was taken back', estimate = 0 WHERE repository = ? "+
 			"AND number = ? AND head <> ? AND state = 'waiting' AND NOT requested AND NOT "+begun, repository, number, head)
 		return err
 	})

@@ -354,7 +354,7 @@ func (i *Intake) consider(ctx context.Context, name string, id int64, pull platf
 	if pull.Draft || latest != nil && latest.Head == pull.Head && latest.State != "superseded" {
 		return settled, nil
 	}
-	if reviewed, err := i.store.Reviewed(ctx, id, pull.Number, pull.Head); reviewed || err != nil {
+	if known, err := i.store.SettleOn(ctx, id, pull.Number, pull.Head); known || err != nil {
 		return settled, err
 	}
 	allowed, group, err := i.mayBeReviewed(ctx, name, pull)
