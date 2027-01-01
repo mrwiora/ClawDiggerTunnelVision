@@ -48,7 +48,14 @@ type Verdict struct {
 var rolling = []struct {
 	name   string
 	length time.Duration
-}{{"5 hours", 5 * time.Hour}, {"week", 7 * 24 * time.Hour}}
+	limit  func(Limits) Limit
+}{
+	{"5 hours", 5 * time.Hour, func(l Limits) Limit { return l.FiveHours }},
+	{"week", 7 * 24 * time.Hour, func(l Limits) Limit { return l.Week }},
+}
+
+// RequestLife is how long a request without an answer still counts. A worker has to give up its requests before that.
+const RequestLife = 15 * time.Minute
 
 // Poll is how long to wait if only the reviews of others hold up a job, since nobody knows what they will really cost.
 const Poll = 10 * time.Minute
@@ -65,15 +72,15 @@ func (s *Store) Windows(ctx context.Context, limits Limits, now time.Time) ([]Wi
 
 func windows(ctx context.Context, db querier, limits Limits, now time.Time) ([]Window, error) {
 	found := []Window{}
-	for i, limit := range []Limit{limits.FiveHours, limits.Week} {
-		window := Window{Name: rolling[i].name, Limit: limit}
+	for _, one := range rolling {
+		window := Window{Name: one.name, Limit: one.limit(limits)}
 		var began int64
 		var used Money
 		err := db.QueryRowContext(ctx, "SELECT began, used FROM windows WHERE name = ?", window.Name).Scan(&began, &used)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return nil, err
 		}
-		if end := time.UnixMilli(began).Add(rolling[i].length); err == nil && now.Before(end) {
+		if end := time.UnixMilli(began).Add(one.length); err == nil && now.Before(end) {
 			window.Used, window.Resets = used, end
 		}
 		found = append(found, window)
@@ -94,7 +101,9 @@ func monthBegan(day int, now time.Time) time.Time {
 }
 
 // Begin reserves the estimate of a review, if it fits into the limits together with what the other reviews that have
-// begun will probably still cost. A review that has begun already, or that somebody forces, only meets hard limits.
+// begun will probably still cost. A review that somebody forces only meets hard limits. The same holds for one that has
+// begun already, and it does not wait for the others: otherwise two that have paused could hold up each other. Request
+// still keeps all of them within the hard limits.
 func (s *Store) Begin(ctx context.Context, lease Lease, estimate Money, limits Limits, now time.Time) (Verdict, error) {
 	if estimate < 0 {
 		return Verdict{}, errors.New("the estimate is negative")
@@ -120,7 +129,7 @@ FROM jobs WHERE id = ? AND lease = ? AND state = 'running'`, lease.Job, lease.nu
 		begun := before > 0
 		needed := estimate
 		if begun {
-			needed = max(0, estimate-paid)
+			needed, others = max(0, estimate-paid), 0
 		}
 		if verdict = decide(state, needed, others, begun || force, now); !verdict.Start {
 			return nil
@@ -140,11 +149,14 @@ func (s *Store) Request(ctx context.Context, lease Lease, most Money, limits Lim
 	}
 	var verdict Verdict
 	err := s.write(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		// Also of a worker that has disappeared: its request can still be answered, and then costs money.
+		var held bool
 		var others Money
-		if err := tx.QueryRowContext(ctx, "SELECT COALESCE(SUM(request), 0) FROM jobs WHERE id != ? AND state = 'running'",
-			lease.Job).Scan(&others); err != nil {
+		if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM jobs WHERE id = ?1 AND lease = ?2 AND state = 'running'), "+
+			"(SELECT COALESCE(SUM(most), 0) FROM requests WHERE at > ?3 AND NOT (job = ?1 AND lease = ?2))",
+			lease.Job, lease.number, millis(now.Add(-RequestLife))).Scan(&held, &others); err != nil {
 			return err
+		} else if !held {
+			return ErrLeaseLost
 		}
 		state, err := windows(ctx, tx, limits, now)
 		if err != nil {
@@ -153,9 +165,12 @@ func (s *Store) Request(ctx context.Context, lease Lease, most Money, limits Lim
 		if verdict = decide(state, most, others, true, now); !verdict.Start {
 			return nil
 		}
-		result, err := tx.ExecContext(ctx, "UPDATE jobs SET request = ? WHERE id = ? AND lease = ? AND state = 'running'",
-			most, lease.Job, lease.number)
-		return changed(result, err, ErrLeaseLost)
+		if _, err := tx.ExecContext(ctx, "DELETE FROM requests WHERE at <= ?", millis(now.Add(-RequestLife))); err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, "INSERT INTO requests (job, lease, at, most) VALUES (?, ?, ?, ?) "+
+			"ON CONFLICT DO UPDATE SET at = excluded.at, most = excluded.most", lease.Job, lease.number, millis(now), most)
+		return err
 	})
 	return verdict, err
 }
@@ -190,7 +205,7 @@ func decide(state []Window, needed, others Money, beyond bool, now time.Time) Ve
 	return verdict
 }
 
-// Spend records what a request has cost. It also counts if the worker has lost its job, because it is paid anyway.
+// Spend records what a request has cost, 0 if it has failed. It also counts if the worker has lost its job, because it is paid anyway.
 func (s *Store) Spend(ctx context.Context, lease Lease, model string, cost Money, now time.Time) error {
 	if cost < 0 {
 		return errors.New("the cost is negative")
@@ -209,7 +224,7 @@ INSERT INTO windows (name, began, used) VALUES (?1, ?2, ?3) ON CONFLICT (name) D
 				return err
 			}
 		}
-		_, err := tx.ExecContext(ctx, "UPDATE jobs SET request = 0 WHERE id = ? AND lease = ?", lease.Job, lease.number)
+		_, err := tx.ExecContext(ctx, "DELETE FROM requests WHERE job = ? AND lease = ?", lease.Job, lease.number)
 		return err
 	})
 }

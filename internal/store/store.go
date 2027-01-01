@@ -46,8 +46,7 @@ CREATE TABLE jobs (
     lease INTEGER NOT NULL DEFAULT 0,
     lease_until INTEGER NOT NULL DEFAULT 0,
     crashes INTEGER NOT NULL DEFAULT 0,
-    estimate INTEGER NOT NULL DEFAULT 0 CHECK (estimate >= 0), -- of the whole review, 0: it has not begun
-    request INTEGER NOT NULL DEFAULT 0 CHECK (request >= 0) -- what the request costs at most that is under way
+    estimate INTEGER NOT NULL DEFAULT 0 CHECK (estimate >= 0) -- of the whole review, 0: it has not begun
 ) STRICT;
 -- The same state of a pull request is reviewed twice only on request.
 CREATE UNIQUE INDEX one_job_per_commit ON jobs (repository, number, head) WHERE requested = 0;
@@ -59,6 +58,15 @@ CREATE TABLE answers (
     step INTEGER NOT NULL,
     data BLOB NOT NULL,
     PRIMARY KEY (job, part, step)
+) STRICT, WITHOUT ROWID;
+-- What requests to the model cost at most that are under way. Each belongs to a lease, because one of a worker that has
+-- lost its job can still be answered, and then costs money.
+CREATE TABLE requests (
+    job INTEGER NOT NULL REFERENCES jobs (id),
+    lease INTEGER NOT NULL,
+    at INTEGER NOT NULL,
+    most INTEGER NOT NULL CHECK (most > 0),
+    PRIMARY KEY (job, lease)
 ) STRICT, WITHOUT ROWID;
 CREATE TABLE spending (
     at INTEGER NOT NULL,

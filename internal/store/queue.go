@@ -37,16 +37,18 @@ type Job struct {
 }
 
 // Add puts a review into the queue. It replaces those of the same pull request that wait. isNew is false if this commit
-// has a job already and nobody has asked for another one.
+// has a job already and nobody has asked for another one. If that one was only replaced by a push that is gone again, it
+// waits once more.
 func (s *Store) Add(ctx context.Context, order Order, now time.Time) (id int64, isNew bool, err error) {
 	if order.Head == "" || order.Number < 0 {
 		return 0, false, errors.New("no commit or no pull request")
 	}
 	err = s.write(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		if !order.Requested {
-			err := tx.QueryRowContext(ctx, "SELECT id FROM jobs WHERE repository = ? AND number = ? AND head = ? ORDER BY id DESC LIMIT 1",
-				order.Repository, order.Number, order.Head).Scan(&id)
-			if !errors.Is(err, sql.ErrNoRows) {
+			var state string
+			err := tx.QueryRowContext(ctx, "SELECT id, state FROM jobs WHERE repository = ? AND number = ? AND head = ? ORDER BY id DESC LIMIT 1",
+				order.Repository, order.Number, order.Head).Scan(&id, &state)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) || err == nil && state != "superseded" {
 				return err
 			}
 		}
@@ -55,6 +57,11 @@ func (s *Store) Add(ctx context.Context, order Order, now time.Time) (id int64, 
 			return err
 		}
 		isNew = true
+		if id != 0 {
+			_, err := tx.ExecContext(ctx, "UPDATE jobs SET state = 'waiting', reason = '', crashes = 0, ready = ? WHERE id = ?",
+				millis(order.Ready), id)
+			return err
+		}
 		return tx.QueryRowContext(ctx, "INSERT INTO jobs (repository, number, head, requested, force, deep, state, created, ready) "+
 			"VALUES (?, ?, ?, ?, ?, ?, 'waiting', ?, ?) RETURNING id", order.Repository, order.Number, order.Head, order.Requested,
 			order.Force, order.Deep, millis(now), millis(order.Ready)).Scan(&id)
@@ -68,7 +75,7 @@ func (s *Store) Claim(ctx context.Context, now time.Time, lease time.Duration) (
 	var found *Job
 	err := s.write(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		at := millis(now)
-		if _, err := tx.ExecContext(ctx, "UPDATE jobs SET state = 'failed', estimate = 0, request = 0, lease = lease + 1, "+
+		if _, err := tx.ExecContext(ctx, "UPDATE jobs SET state = 'failed', estimate = 0, lease = lease + 1, "+
 			"reason = 'the worker disappeared several times' WHERE state = 'running' AND lease_until <= ? AND crashes >= ?",
 			at, MaxCrashes-1); err != nil {
 			return err
@@ -76,7 +83,7 @@ func (s *Store) Claim(ctx context.Context, now time.Time, lease time.Duration) (
 		job := &Job{}
 		var created, ready int64
 		err := tx.QueryRowContext(ctx, `
-UPDATE jobs SET crashes = crashes + (state = 'running'), state = 'running', lease = lease + 1, lease_until = ?, request = 0
+UPDATE jobs SET crashes = crashes + (state = 'running'), state = 'running', lease = lease + 1, lease_until = ?
 WHERE id = (
     SELECT id FROM jobs AS next WHERE (state = 'waiting' AND ready <= ? OR state = 'running' AND lease_until <= ?)
     AND NOT EXISTS (SELECT 1 FROM jobs AS other WHERE other.repository = next.repository AND other.number = next.number
@@ -88,8 +95,16 @@ RETURNING id, lease, repository, number, head, requested, force, deep, created, 
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
+		if err != nil {
+			return err
+		}
 		job.Created, job.Ready = time.UnixMilli(created), time.UnixMilli(ready)
 		found = job
+		// An earlier worker of this pull request gave no sign of life. If it was only slow, it has to stop now.
+		_, err = tx.ExecContext(ctx, "UPDATE jobs SET lease = lease + 1, crashes = crashes + 1, "+
+			"state = IIF(id < ?1, 'superseded', 'waiting'), reason = IIF(id < ?1, 'a newer job replaced it', ''), "+
+			"estimate = IIF(id < ?1, 0, estimate) WHERE repository = ?2 AND number = ?3 AND id != ?1 AND state = 'running'",
+			job.Job, job.Repository, job.Number)
 		return err
 	})
 	if err != nil {
@@ -105,7 +120,7 @@ func (s *Store) Alive(ctx context.Context, lease Lease, now time.Time, longer ti
 
 // Postpone gives the job back. It goes on with the answers so far.
 func (s *Store) Postpone(ctx context.Context, lease Lease, ready time.Time, reason string) error {
-	return s.held(ctx, lease, "state = 'waiting', crashes = 0, request = 0, ready = ?, reason = ?", millis(ready), reason)
+	return s.held(ctx, lease, "state = 'waiting', crashes = 0, ready = ?, reason = ?", millis(ready), reason)
 }
 
 // Finish ends the job in one of the states after "running".
@@ -115,7 +130,7 @@ func (s *Store) Finish(ctx context.Context, lease Lease, state, reason string) e
 	default:
 		return fmt.Errorf("a job cannot end as %q", state)
 	}
-	return s.held(ctx, lease, "state = ?, reason = ?, estimate = 0, request = 0", state, reason)
+	return s.held(ctx, lease, "state = ?, reason = ?, estimate = 0", state, reason)
 }
 
 // held changes a job only if the lease still holds.

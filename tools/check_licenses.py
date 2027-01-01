@@ -2,7 +2,7 @@
 
 Usage: ``python tools/check_licenses.py``
 
-Looks at all Python packages that are installed next to this program, and at the Go modules in go.sum.
+Looks at all Python packages that are installed next to this program, and at the Go modules in go.mod.
 
 Ends with exit code 1 if a license is missing, unknown or not allowed. To allow
 one, add it below and give the reason in the pull request.
@@ -231,14 +231,12 @@ GO = {
     "modernc.org/memory": "BSD-3-Clause",
     "modernc.org/sqlite": "BSD-3-Clause",  # SQLite itself is in the public domain
 }
-GO_SUM = Path(__file__).resolve().parent.parent / "go.sum"
+GO_MOD = Path(__file__).resolve().parent.parent / "go.mod"
 
 
-def go(path: Path = GO_SUM) -> Iterator[Component]:
-    for line in path.read_text(encoding="utf-8").splitlines():
-        name, version, _hash = line.split()
-        if version.endswith("/go.mod"):  # only its list of requirements was read, no code of it is used
-            continue
+def go(path: Path = GO_MOD) -> Iterator[Component]:
+    """All modules whose code is used, also indirectly. go.sum names many more, which only the authors of others use."""
+    for name, version in re.findall(r"^(?:require\s+|\t)(\S+\.\S+)\s+(v\S+)", path.read_text(encoding="utf-8"), re.MULTILINE):
         yield Component(name, version, GO.get(name))
 
 
