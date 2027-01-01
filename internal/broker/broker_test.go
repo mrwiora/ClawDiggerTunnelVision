@@ -3,6 +3,7 @@ package broker
 // @relation(REV-019, scope=file)
 
 import (
+	"bytes"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
@@ -10,6 +11,7 @@ import (
 	"encoding/pem"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -139,6 +141,26 @@ func TestNoToken(t *testing.T) {
 		if status, _ := ask(t, server, `{"repository": "a/ending", "purpose": "`+purpose+`"}`); status != 200 {
 			t.Error("what has begun cannot be finished:", purpose, status)
 		}
+	}
+}
+
+func TestUncheckedTextIsNotLogged(t *testing.T) {
+	server, _ := start(t, `{}`, nil)
+	var out bytes.Buffer
+	before := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&out, nil)))
+	defer slog.SetDefault(before)
+	for _, body := range []string{
+		`{"repository": "a/b\nEVIL", "purpose": "read"}`, `{"repository": "EVIL", "purpose": "read"}`,
+		`{"repository": "a/b", "purpose": "read\nEVIL"}`, `{"repository": "a/other", "purpose": "EVIL"}`, `EVIL`,
+	} {
+		if status, _ := ask(t, server, body); status != 400 {
+			t.Error(body, status)
+		}
+	}
+	server.Close() // waits for the requests
+	if strings.Contains(out.String(), "EVIL") {
+		t.Error(out.String())
 	}
 }
 

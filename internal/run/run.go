@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -16,7 +17,7 @@ import (
 
 // Main calls work until it ends or the container is stopped, and ends the program with 1 after an error.
 func Main(work func(context.Context) error) {
-	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stdout, nil)))
+	slog.SetDefault(newLog(os.Stdout))
 	stop, done := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	err := work(stop)
 	done()
@@ -25,6 +26,10 @@ func Main(work func(context.Context) error) {
 		os.Exit(1)
 	}
 }
+
+// newLog writes one line per entry. Line breaks inside of values are escaped, so that no text from outside can look
+// like an entry of its own.
+func newLog(to io.Writer) *slog.Logger { return slog.New(slog.NewTextHandler(to, nil)) }
 
 // Serve answers requests until the context ends, and then gives those that run some seconds.
 func Serve(ctx context.Context, listener net.Listener, server *http.Server) error {
