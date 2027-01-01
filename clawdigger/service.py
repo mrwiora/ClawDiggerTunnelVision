@@ -238,7 +238,8 @@ class KeepingProvider:
         try:
             answer = self._inner.ask(system, material, task, tools, schema)
         except LimitReached as error:
-            error.lost = self._store.cost(self._job) - before
+            if not isinstance(self._inner, BatchProvider):  # which keeps the conversation after every turn
+                error.lost = self._store.cost(self._job) - before
             raise
         self._store.keep_answer(self._job, self._step, answer, self._part)
         return answer

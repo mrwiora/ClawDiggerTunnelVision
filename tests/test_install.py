@@ -81,6 +81,12 @@ def test_first_installation(installer: Installer) -> None:
 def test_interrupted_installation_leaves_no_half(installer: Installer) -> None:
     assert installer.run(*FIRST[:4]).returncode == 1
     assert not (installer.deploy / "clawdigger.yml").exists()
+    (installer.programs / "chmod").write_text("#!/bin/bash\nexit 1\n")  # a failure between writing and the end
+    (installer.programs / "chmod").chmod(0o755)
+    assert installer.run(*FIRST).returncode == 1
+    assert (installer.deploy / "clawdigger.yml.new").exists()
+    assert not (installer.deploy / "clawdigger.yml").exists()
+    (installer.programs / "chmod").unlink()
     assert installer.run(*FIRST).returncode == 0
 
 

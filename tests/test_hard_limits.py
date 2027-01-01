@@ -17,7 +17,7 @@ from test_whole import Whole
 from clawdigger import limits
 from clawdigger.limits import Decision, Window, decide, next_request
 from clawdigger.provider import AnthropicProvider, BatchProvider, Conversation, Usage
-from clawdigger.service import LimitReached
+from clawdigger.service import KeepingProvider, LimitReached
 from clawdigger.settings import Limits, SettingsError, installation
 
 HOUR = 3600
@@ -172,6 +172,25 @@ def test_review_is_complete_without_a_guide(tmp_path: Path, monkeypatch: pytest.
     world.store.add_post(job.id, world.now)
     assert world.service._guide(job, "x", folder, data, world.settings.review) is None
     assert spent(world) == 0.6
+
+
+@pytest.mark.parametrize("keeps", [True, False])
+def test_turns_that_are_kept_are_not_lost(tmp_path: Path, keeps: bool) -> None:
+    world = limited(tmp_path, "five_hours")
+    world.push(1, {"b.py": "a = 1\n"})
+    world.service.poll()
+    job = world.store.jobs()[0]
+    inner: Any = BatchProvider.__new__(BatchProvider) if keeps else SimpleNamespace()
+    inner.model = "claude-sonnet-5-6"
+
+    def ask(*_args: Any) -> None:
+        world.store.spend(job, inner.model, Usage(input=100_000, calls=1), world.now)
+        raise LimitReached(Decision(False, world.now, "full", True), 0.3)
+
+    inner.ask = ask
+    with pytest.raises(LimitReached) as error:
+        KeepingProvider(inner, world.store, job).ask("", "", "", [], {})
+    assert error.value.lost == pytest.approx(0 if keeps else 0.2)
 
 
 class Batches:
