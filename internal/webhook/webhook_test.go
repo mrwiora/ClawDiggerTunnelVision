@@ -168,6 +168,9 @@ func TestOnlyWhatMattersStartsALook(t *testing.T) {
 		{"", event("opened", ""), false},
 		{"pull_request", `{"action": "opened", "repository": {"full_name": "other/repo/x"}}`, false},
 		{"pull_request", `{"action": "opened", "repository": {"full_name": "a/.."}}`, false},
+		// Neither a note nor a line of its own in the log.
+		{"pull_request", `{"action": "opened", "repository": {"full_name": "a/b\nINFO forged"}}`, false},
+		{"pull_request", `{"action": "opened", "repository": {"full_name": "a/b\r\n"}}`, false},
 		{"pull_request", `{"action": "opened", "repository": {"full_name": "` + strings.Repeat("-", 200_000) + `"}}`, false},
 		{"pull_request", `{"action": "opened", "repository": null}`, false},
 		{"pull_request", `{"action": "opened", "repository": {"full_name": 1}}`, false},
