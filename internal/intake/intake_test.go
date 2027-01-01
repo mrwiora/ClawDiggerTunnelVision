@@ -1,7 +1,6 @@
 package intake
 
 // The Python tests of the same behaviour are test_service.py, test_approval.py, test_commands.py and test_webhook.py.
-// @relation(REV-001, REV-002, REV-009, REV-011, REV-022, REV-123, REV-128, scope=file)
 
 import (
 	"context"
@@ -351,6 +350,8 @@ func (w *world) CI(context.Context, string, string) (map[string]string, error) {
 
 // Finding pull requests --------------------------------------------------
 
+//
+// @relation(REV-001, REV-128, scope=function)
 func TestOnlyWhatIsNewIsReviewed(t *testing.T) {
 	w := newWorld(t, "")
 	w.push(1, "old")
@@ -399,6 +400,7 @@ func TestClosedAndOpenedAgain(t *testing.T) {
 	w.expect(1, "x", "waiting", "")
 }
 
+// @relation(REV-020, REV-031, scope=function)
 func TestWhoIsReviewed(t *testing.T) {
 	w := newWorld(t, "people: {authors: [maintainers, outside], allow: [helper], block: [troll]}\n")
 	w.poll()
@@ -416,6 +418,7 @@ func TestWhoIsReviewed(t *testing.T) {
 	}
 }
 
+// @relation(REV-049, REV-119, scope=function)
 func TestPause(t *testing.T) {
 	w := started(t, "")
 	w.set("pause-a%2Fb", "")
@@ -470,6 +473,7 @@ func TestWishOfAPersonIsNotUsedAgain(t *testing.T) {
 	}
 }
 
+// @relation(REV-128, scope=function)
 func TestActivatedAgainBeginsAnew(t *testing.T) {
 	w := newWorld(t, "")
 	w.poll()
@@ -539,6 +543,7 @@ func TestNameOfAnotherRepository(t *testing.T) {
 	}
 }
 
+// @relation(REV-071, scope=function)
 func TestAnswersBringAReviewSooner(t *testing.T) {
 	w := started(t, "quiet_minutes: 60\n")
 	w.push(1, "x")
@@ -607,6 +612,7 @@ func (w *world) webhook(name string) {
 	w.intake.Wake(ctx)
 }
 
+// @relation(REV-002, REV-123, scope=function)
 func TestWebhookStartsALookAtOnce(t *testing.T) {
 	w := started(t, "")
 	w.push(1, "x")
@@ -624,6 +630,7 @@ func TestWebhookStartsALookAtOnce(t *testing.T) {
 	w.expect(1, "x", "waiting", "")
 }
 
+// @relation(REV-123, scope=function)
 func TestLooksLessOftenOnlyWhileWebhooksArrive(t *testing.T) {
 	w := started(t, "")
 	steps := []struct {
@@ -682,6 +689,8 @@ func TestNoteThatStaysDoesNotStartLooks(t *testing.T) {
 
 // Commands ------------------------------------------------------------------
 
+//
+// @relation(REV-009, scope=function)
 func TestReviewOnCommand(t *testing.T) {
 	w := started(t, "")
 	w.push(1, "1234567890abcdef")
@@ -704,6 +713,7 @@ func TestReviewOnCommand(t *testing.T) {
 	}
 }
 
+// @relation(REV-009, REV-020, REV-032, scope=function)
 func TestWhoMayUseCommands(t *testing.T) {
 	w := started(t, "people: {commands: [maintainers, collaborators], block: [troll]}\n")
 	w.groups["troll"] = platform.Maintainers
@@ -775,6 +785,7 @@ func TestCommandIsRepeatedAfterAFailure(t *testing.T) {
 	}
 }
 
+// @relation(REV-022, scope=function)
 func TestAnswerStandsOnce(t *testing.T) {
 	w := started(t, "")
 	w.say("@digger help", "mole")
@@ -848,6 +859,7 @@ func (w *world) is(want ...string) {
 	}
 }
 
+// @relation(REV-012, REV-088, scope=function)
 func TestApprovalWithoutFindings(t *testing.T) {
 	w := desk(t, 0)
 	w.is("x")
@@ -857,6 +869,7 @@ func TestApprovalWithoutFindings(t *testing.T) {
 	}
 }
 
+// @relation(REV-088, scope=function)
 func TestEveryFindingAndConversationCounts(t *testing.T) {
 	w := desk(t, 1)
 	w.talks[77] = platform.Conversation{ID: "of a person"}
@@ -874,6 +887,7 @@ func TestEveryFindingAndConversationCounts(t *testing.T) {
 	w.is("x") // this service took it back itself, so it may give it again
 }
 
+// @relation(REV-011, scope=function)
 func TestPushTakesTheApprovalBackBeforeAnythingElse(t *testing.T) {
 	w := desk(t, 0)
 	w.is("x")
@@ -979,6 +993,7 @@ func TestApprovalIsSwitchedOff(t *testing.T) {
 	w.is()
 }
 
+// @relation(REV-106, scope=function)
 func TestSecondSettingsFileOnlyCountsWithoutTheFirst(t *testing.T) {
 	w := started(t, "")
 	w.files[".clawdigger/config.yml"] = "language: German"

@@ -1,7 +1,5 @@
 package control
 
-// @relation(REV-049, REV-058, REV-086, REV-125, REV-128, scope=file)
-
 import (
 	"os"
 	"path/filepath"
@@ -19,6 +17,7 @@ func write(t *testing.T, folder, name, text string) {
 	}
 }
 
+// @relation(REV-058, REV-125, scope=function)
 func TestNameBelongsToItsFirstAccount(t *testing.T) {
 	folder := Folder(t.TempDir())
 	listed := []config.Account{{Name: "mole"}, {Number: 9}}
@@ -44,6 +43,7 @@ func TestNameBelongsToItsFirstAccount(t *testing.T) {
 	}
 }
 
+// @relation(REV-125, scope=function)
 func TestBlockStaysAfterANewName(t *testing.T) {
 	folder := Folder(t.TempDir())
 	listed := []config.Account{{Name: "troll"}, {Number: 9}, {Name: "renovate[bot]"}}
@@ -66,6 +66,7 @@ func TestBlockStaysAfterANewName(t *testing.T) {
 	}
 }
 
+// @relation(REV-049, REV-128, scope=function)
 func TestPauseAndFirstLook(t *testing.T) {
 	folder := Folder(t.TempDir())
 	if _, paused, err := folder.PausedSince("a/b"); paused || err != nil {
@@ -86,6 +87,7 @@ func TestPauseAndFirstLook(t *testing.T) {
 	}
 }
 
+// @relation(REV-086, scope=function)
 func TestActiveAndPublished(t *testing.T) {
 	folder := t.TempDir()
 	for name, text := range map[string]string{"active-c%2Fd": "publish", "active-c%2Fquiet": "quiet", "active-c%2Fleft": "publish ended",

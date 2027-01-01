@@ -77,7 +77,7 @@ func (i *Intake) hear(ctx context.Context, name string, id int64, comment platfo
 // obey gives the answer, and whether the command was carried out. People who may not write commands get no answer, or
 // everybody could make the bot write.
 //
-// @relation(REV-009, REV-020, REV-027, REV-032, REV-043, REV-049, scope=function)
+// @relation(REV-009, REV-020, REV-032, scope=function)
 func (i *Intake) obey(ctx context.Context, name string, id int64, comment platform.Spoken, given command.Command, slug string) (answer string, done bool, err error) {
 	group := ""
 	if !i.people.IsBlocked(i.settings.Block, comment.AuthorID, comment.Author) {
@@ -144,7 +144,7 @@ func (i *Intake) carryOut(ctx context.Context, name string, id int64, comment pl
 
 // request a review by hand, also of a pull request that was already reviewed or merged. It gives the job and its commit.
 //
-// @relation(REV-009, scope=function)
+// @relation(REV-009, REV-027, scope=function)
 func (i *Intake) request(ctx context.Context, name string, id int64, number int, given command.Command, comment int64) (job int64, head string, err error) {
 	pull, err := i.pull(ctx, name, id, number)
 	if err != nil {
