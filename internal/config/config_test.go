@@ -11,7 +11,6 @@ import (
 	"reflect"
 	"strings"
 	"testing"
-	"time"
 )
 
 const good = "github: {app_id: 7, private_key_file: /k}\nanthropic: {api_key_file: /m}\nrepositories: [a/b, c/D]\n"
@@ -132,24 +131,23 @@ func TestFilesThatPythonNeverSees(t *testing.T) {
 	}
 }
 
-func TestLongListsDoNotTakeLong(t *testing.T) {
+// A search through the whole list for every value would take hours here.
+func TestLongLists(t *testing.T) {
+	values := make([]int, 2_000_000)
+	for i := range values {
+		values[i] = i % 1_500_000
+	}
+	if found := unique(values); len(found) != 1_500_000 || found[1_499_999] != 1_499_999 {
+		t.Error(len(found))
+	}
 	base, _ := Parse(good)
 	var file strings.Builder
-	file.WriteString("ignore: [")
-	for i := range 14_000 {
-		fmt.Fprintf(&file, "p%d,", i)
-	}
-	file.WriteString("x]\n")
 	for i := range maxUnknown {
 		fmt.Fprintf(&file, "u%d: 1\n", i)
 	}
-	before := time.Now()
-	found, err := base.ForRepository(Files[0], file.String())
-	if err != nil || len(found.Ignore) != len(Generated)+14_001 || len(found.Unknown) != maxUnknown {
-		t.Fatal(len(found.Ignore), len(found.Unknown), err)
-	}
-	if took := time.Since(before); took > 5*time.Second {
-		t.Error(took)
+	found, err := base.ForRepository(Files[0], file.String()+"ignore: ["+strings.Repeat("x, y, ", 1000)+"]\n")
+	if err != nil || len(found.Ignore) != len(Generated)+2 || len(found.Unknown) != maxUnknown {
+		t.Error(len(found.Ignore), len(found.Unknown), err)
 	}
 }
 
