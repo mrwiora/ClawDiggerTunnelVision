@@ -6,15 +6,18 @@
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 from test_review import decision, finding
 from test_service import CONFIG, NONE, World
+from test_whole import Whole
 
 from clawdigger import limits
-from clawdigger.limits import Window, decide, next_request
-from clawdigger.provider import BatchProvider, Conversation, Usage
+from clawdigger.limits import Decision, Window, decide, next_request
+from clawdigger.provider import AnthropicProvider, BatchProvider, Conversation, Usage
+from clawdigger.service import LimitReached
 from clawdigger.settings import Limits, SettingsError, installation
 
 HOUR = 3600
@@ -117,7 +120,6 @@ def test_limit_that_is_too_low_is_not_spent_for_ever(tmp_path: Path, monkeypatch
     """A search needs more than a whole window, so its answer never comes."""
     world = limited(tmp_path, "five_hours")
     world.push(1, {"b.py": "a = 1\n"})
-    monkeypatch.setattr(world.store, "count_answers", lambda _job: 0)
     asked: list[int] = []
 
     def provider(model: str, _effort: str, on_usage: Any, *_more: Any) -> Any:
@@ -136,8 +138,26 @@ def test_limit_that_is_too_low_is_not_spent_for_ever(tmp_path: Path, monkeypatch
     monkeypatch.setattr(world.service, "_provider", provider)
     for _ in range(8):
         world.round(minutes=5 * 60 + 1)
-    assert (world.states(), len(asked)) == ([(1, "refused")], 9)  # three windows with three requests
+    assert (world.states(), len(asked)) == ([(1, "refused")], 3)  # one window is enough to know
     assert "too low for this review" in world.store.jobs()[0].reason
+
+
+def test_others_that_use_up_the_limit_do_not_end_a_review(tmp_path: Path) -> None:
+    world = limited(tmp_path, "five_hours", five_hours=1)
+    world.push(1, {"b.py": "a = 1\n"})
+    world.push(2, {"c.py": "a = 1\n"})
+    world.answers = [NONE] * 9
+    world.service.poll()
+    world.service.request("a/b", 2, force=True)
+    other = world.store.jobs()[1]
+    for _ in range(6):  # in every window, something else is faster
+        world.store.spend(other, "claude-sonnet-5-6", Usage(input=450_000, calls=1), world.now)
+        world.round(minutes=1)
+        world.now += 5 * HOUR
+    assert "refused" not in dict(world.states()).values()
+    world.round(minutes=5 * 60 + 1)
+    world.round(minutes=5 * 60 + 1)
+    assert dict(world.states()) == {1: "done", 2: "done"}
 
 
 def test_review_is_complete_without_a_guide(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -154,9 +174,51 @@ def test_review_is_complete_without_a_guide(tmp_path: Path, monkeypatch: pytest.
     assert spent(world) == 0.6
 
 
-def test_batches_that_are_handed_in_are_paid_already() -> None:
-    provider = BatchProvider("claude-sonnet-5-6", "medium", None, False, client=object())  # type: ignore[arg-type]
+class Batches:
+    """An invented API whose only batch has expired."""
+
+    def __init__(self) -> None:
+        self.messages = SimpleNamespace(batches=SimpleNamespace(
+            retrieve=lambda _id: SimpleNamespace(processing_status="ended"),
+            results=lambda _id: [SimpleNamespace(result=SimpleNamespace(type="expired"))]))
+
+
+def test_batches_cost_half_and_are_checked_again_if_they_go_out_directly() -> None:
+    kept: list[str | None] = []
+    memory: Any = SimpleNamespace(load=lambda: None, save=kept.append, cancelled=lambda _batch: None)
     talk = Conversation({"messages": "x" * 300_000})
-    assert provider._at_most(talk) > 0.5
+    direct = AnthropicProvider("claude-sonnet-5-6", client=object())._at_most(talk)
+    hurried = BatchProvider("claude-sonnet-5-6", "medium", memory, True, client=object())._at_most(talk)
+    provider = BatchProvider("claude-sonnet-5-6", "medium", memory, False, client=Batches())
+    assert (round(direct, 2), round(hurried, 2)) == (0.57, 0.72)  # a cache for an hour costs more to write
+    assert provider._at_most(talk) == pytest.approx(hurried / 2)
     talk.batch = "msgbatch_1"
     assert provider._at_most(talk) == 0
+    asked: list[float] = []
+
+    def stop(dollars: float) -> None:
+        asked.append(dollars)
+        raise InterruptedError
+
+    provider.before_request = stop
+    with pytest.raises(InterruptedError):
+        provider._send(talk)
+    assert asked == [hurried]
+    assert talk.batch == "" and len(kept) == 1  # the next attempt does not look for the batch again
+
+
+def test_part_of_a_repository_that_never_fits_ends(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    world = Whole(tmp_path, "limits: {five_hours: 90, hard: [five_hours]}\n")
+    world.order("standard")
+    world.order(f"start {world.job().id} batch")
+
+    def never(job: Any, dollars: float) -> None:
+        raise LimitReached(Decision(False, None, "no room", True), dollars)
+
+    monkeypatch.setattr(world.service, "_check_hard_limits", never)
+    monkeypatch.setattr(world.service, "_has_next_step", lambda *_args: True)
+    rounds = 0
+    while world.service.work():
+        rounds += 1
+        assert rounds < 50
+    assert world.store.open_whole("a/b") is None

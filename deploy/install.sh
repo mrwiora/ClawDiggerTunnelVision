@@ -57,7 +57,7 @@ ask_key() {
 # The repositories stand in the settings, which have only names that were checked.
 repositories() { sed -n 's/^repositories: \[\(.*\)\]$/\1/p' clawdigger.yml | tr -d ' ' | tr , '\n'; }
 
-set_app() { set_line github "github: {app_id: $1, private_key_file: /run/secrets/github-app.pem}"; }  # set_app ID
+set_app() { set_line github "github: {app_id: $1, private_key_file: /run/secrets/github-app.pem$(kept github url)}"; }  # set_app ID
 
 create_app() {
     local owners how closes=() id slug pem found
@@ -102,10 +102,10 @@ create_app() {
 }
 
 ask_limits() {  # ask_limits VARIABLE
-    local amounts hard number="(0*[1-9][0-9]{0,5}(\.[0-9]+)?|0*\.[0-9]*[1-9][0-9]*)"
+    local entered hard number="([1-9][0-9]{0,5}(\.[0-9]+)?|0\.[0-9]*[1-9][0-9]*)"  # "entered" must not be the name VARIABLE
     echo
     echo "How many dollars may reviews cost at most? A review of a medium change costs about 1 to 2 dollars."
-    ask amounts "Limits for 5 hours, a week and a month, for example 6 23 100:" "$number +$number +$number"
+    ask entered "Limits for 5 hours, a week and a month, for example 6 23 100:" "$number +$number +$number"
     echo "Soft limits let a review that has begun finish, and \"review force\" goes beyond them. Nothing exceeds a hard one:"
     echo "a running review then stops, and goes on when there is room again."
     ask hard "Which ones are hard? (none, all, or names: five_hours week month)" \
@@ -115,7 +115,11 @@ ask_limits() {  # ask_limits VARIABLE
         all) hard="five_hours week month" ;;
     esac
     # shellcheck disable=SC2001,SC2086  # the amounts go into words on purpose
-    printf -v "$1" 'limits: {five_hours: %s, week: %s, month: %s, hard: [%s]}' $amounts "$(sed 's/  */, /g' <<< "$hard")"
+    printf -v "$1" 'limits: {five_hours: %s, week: %s, month: %s, hard: [%s]%s}' $entered "$(sed 's/  */, /g' <<< "$hard")" "$(kept limits month_starts_on)"
+}
+
+kept() {  # kept KEY NAME: a setting of this line that the script does not ask for, with a comma before it
+    [ ! -e clawdigger.yml ] || sed -n "s/^$1: \(.*[{ ]\)\($2: [^,}]*\).*}\$/, \2/p" clawdigger.yml
 }
 
 set_line() {  # set_line KEY LINE: replaces the line of the settings that begins with KEY
@@ -152,8 +156,9 @@ ask_settings() {
         echo "$amounts"
         echo "web: {sign_in: {password: {name: admin, hash: '$hash'}}}"
         echo "checkers: /run/clawdigger/checkers.sock"
-    } > clawdigger.yml
-    chmod 644 clawdigger.yml  # the containers read it as another user
+    } > clawdigger.yml.new
+    chmod 644 clawdigger.yml.new  # the containers read it as another user
+    mv clawdigger.yml.new clawdigger.yml  # so that an interrupted installation leaves no half of it
 }
 
 check() {  # check [quiet]: quiet only says whether the app may read the repositories

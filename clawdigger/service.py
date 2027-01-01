@@ -180,11 +180,13 @@ class NotReviewed(Exception):  # no error, but the reason why there is no review
 
 
 class LimitReached(ProviderError):
-    """A hard limit has no room for the next request. Without ``ready_at``, it never has."""
+    """A hard limit has no room for the next request, which costs at most ``dollars``."""
 
-    def __init__(self, decision: limits.Decision) -> None:
+    def __init__(self, decision: limits.Decision, dollars: float) -> None:
         super().__init__(decision.reason, Usage())
-        self.ready_at = decision.ready_at
+        self.ready_at = decision.ready_at  # None: there is never enough room
+        self.dollars = dollars
+        self.lost = 0.0  # what the answer that was interrupted has cost so far
 
 
 class Aborted(Exception):  # no error, a person wants it
@@ -232,7 +234,12 @@ class KeepingProvider:
         self._step += 1
         if kept := self._store.answer(self._job, self._step, self._part):
             return kept
-        answer = self._inner.ask(system, material, task, tools, schema)
+        before = self._store.cost(self._job)
+        try:
+            answer = self._inner.ask(system, material, task, tools, schema)
+        except LimitReached as error:
+            error.lost = self._store.cost(self._job) - before
+            raise
         self._store.keep_answer(self._job, self._step, answer, self._part)
         return answer
 
@@ -1176,7 +1183,7 @@ class Service:
             return
         except LimitReached as error:  # holds for all parts
             if error.ready_at is None:
-                self._store.stop_parts(job, self._clock(), str(error))
+                self._store.stop_parts(job, self._clock(), str(error), failed=number)
             self._store.postpone(job, error.ready_at or self._clock(), str(error), 0)
             return
         except Exception as error:  # noqa: BLE001 - logged there, and the other parts must go on
@@ -1379,7 +1386,6 @@ class Service:
         if job is None:
             return False
         name = f"{job.repository}#{job.number}" if job.number else f"{job.repository} (whole)"
-        answers = self._store.count_answers(job)
         try:
             (self._review if job.number else self._review_part)(job, name)
         except NotReviewed as decision:
@@ -1396,32 +1402,40 @@ class Service:
             self._store.postpone(job, self._clock() + BATCH_POLL, "waits for the Batch API")
         except LimitReached as error:
             log.info("%s: stops, %s", name, error)
-            self._pause_at_limit(job, error, self._store.count_answers(job) > answers)
+            self._pause_at_limit(job, error)
         except Exception as error:  # the queue must go on, whatever one job does
             known = isinstance(error, (ComparisonError, PlatformError, mirror.MirrorError, ProviderError, SnapshotError))
             log.error("%s: %s", name, error if known else repr(error), exc_info=not known)
             self._later(job, f"{type(error).__name__}: {error}")
         return True
 
-    def _pause_at_limit(self, job: Job, error: LimitReached, progress: bool) -> None:
-        """Goes on with the answers so far once the limit has room again. An answer that was interrupted begins anew, so
-        a limit that is too low for a single one would otherwise be spent again and again.
+    def _pause_at_limit(self, job: Job, error: LimitReached) -> None:
+        """Goes on with the answers so far once the limit has room again.
+
+        An answer that was interrupted begins anew. If it alone needs more than a whole limit, that would never end.
 
         @relation(REV-105, scope=function)
         """
-        attempts = 0 if progress else job.attempts + 1
-        if error.ready_at is None or attempts > 2:
-            reason = f"{error}, it is too low for this review"
+        now = self._clock()
+        too_low = any(window.hard and error.lost + error.dollars > window.limit
+                      for window in limits.windows(self._settings.limits, [], now))
+        if error.ready_at is None or too_low:
+            reason = f"{error}, and even a whole one is too low for this review"
             if not job.number:
                 self._end_whole(job, "refused", reason)
                 return
             self._store.finish(job, "refused", reason)
             self._tell(job, "No review: {}.", reason, force=True, hard=True)
             return
-        if job.number and not job.reason.startswith(LIMIT) and error.ready_at - self._clock() > LONG_WAIT:
-            self._tell(job, "The review waits about {} h: {}.", math.ceil((error.ready_at - self._clock()) / 3600), str(error),
-                       force=True, hard=True)
-        self._store.postpone(job, error.ready_at, LIMIT + str(error) if job.number else str(error), attempts)
+        if job.number:
+            self._tell_wait(job, error.ready_at, str(error), hard=True)
+        self._store.postpone(job, error.ready_at, LIMIT + str(error) if job.number else str(error))
+
+    def _tell_wait(self, job: Job, ready_at: float, reason: str, hard: bool) -> None:
+        """Only for a long wait, and not again while it already waits for a limit."""
+        if not job.reason.startswith(LIMIT) and ready_at - self._clock() > LONG_WAIT:
+            self._tell(job, "The review waits about {} h: {}.", math.ceil((ready_at - self._clock()) / 3600), reason,
+                       force=True, hard=hard)
 
     # Writing to GitHub ----------------------------------------------------
 
@@ -1672,7 +1686,7 @@ class Service:
         others = self._store.reserved() - self._store.reserved(job.id)  # batches that were handed in are paid anyway
         decision = limits.next_request(limits.windows(self._settings.limits, [*self._store.spent(), (now, others)], now), dollars)
         if not decision.start:
-            raise LimitReached(decision)
+            raise LimitReached(decision, dollars)
 
     def _later(self, job: Job, reason: str) -> None:
         if job.attempts >= len(RETRIES) and not job.number:
@@ -1761,9 +1775,7 @@ class Service:
         if not decision.start:
             if decision.ready_at is None:
                 raise NotReviewed("refused", decision.reason, over_limit=True, hard=decision.hard)
-            if not job.reason and decision.ready_at - now > LONG_WAIT:
-                self._tell(job, "The review waits about {} h: {}.", math.ceil((decision.ready_at - now) / 3600),
-                           decision.reason, force=True, hard=decision.hard)
+            self._tell_wait(job, decision.ready_at, decision.reason, decision.hard)
             log.info("%s: waits, %s", name, decision.reason)
             self._store.postpone(job, decision.ready_at, LIMIT + decision.reason)
             return

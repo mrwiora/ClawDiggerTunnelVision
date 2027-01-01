@@ -14,6 +14,7 @@ node_modules/
 # Local configuration, keys and data of the service
 .env
 /deploy/clawdigger.yml
+/deploy/clawdigger.yml.new
 /deploy/secrets/
 /deploy/web-secrets/
 *.pem

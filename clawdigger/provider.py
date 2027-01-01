@@ -177,10 +177,9 @@ class AnthropicProvider:
 
     def _at_most(self, talk: Conversation) -> float:
         """About the most that the next request costs: nothing of it is in the cache, and the answer is as long as possible."""
-        if talk.batch:
-            return 0.0
-        size = len(json.dumps(talk.request, default=str))  # only the length matters
-        return Usage(cache_write=size // _CHARACTERS, output=MAX_TOKENS, calls=1).cost(self.model)
+        size = len(json.dumps(talk.request, default=str)) // _CHARACTERS  # only the length matters
+        hour = size if "ttl" in self._cache else 0
+        return Usage(cache_write=size, cache_write_hour=hour, output=MAX_TOKENS, calls=1).cost(self.model)
 
     def _count(self, message: Any, batched: bool) -> Usage:
         used = _usage(message.usage)
@@ -288,6 +287,17 @@ class BatchProvider(AnthropicProvider):
             self._on_usage(self._count(result.message, batched=True))
         return True
 
+    def _at_most(self, talk: Conversation) -> float:
+        """What lies in a batch is paid already. If it has to go out again, ``_send_now`` asks once more."""
+        if talk.batch:
+            return 0.0
+        return super()._at_most(talk) * (1 if self._hurry else BATCH_SHARE)
+
+    def _send_now(self, talk: Conversation) -> tuple[Any, bool]:
+        """Instead of the batch, at the full price."""
+        self.before_request(super()._at_most(talk))
+        return super()._send(talk)
+
     def _load(self) -> Conversation | None:
         text = self._memory.load()
         if text is None:
@@ -308,7 +318,7 @@ class BatchProvider(AnthropicProvider):
             raise BatchWaiting
         self.check()
         if not talk.batch:
-            return super()._send(talk)
+            return self._send_now(talk)
         result = next(iter(self._client.messages.batches.results(talk.batch))).result
         talk.batch = ""
         if result.type == "succeeded":
@@ -317,7 +327,7 @@ class BatchProvider(AnthropicProvider):
         if result.type == "errored":
             raise ProviderError(f"the batch failed: {result.error.error.message}", talk.usage)
         # Taken back, or not begun within the 24 hours that a batch has.
-        return super()._send(talk)
+        return self._send_now(talk)
 
 
 def _plain(block: Any) -> Any:

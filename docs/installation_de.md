@@ -351,8 +351,8 @@ limits:
 
 - **Vor jeder Anfrage** vergleicht der Dienst ein hartes Limit mit dem, was sie höchstens kosten kann. Er hält darum etwas
   zu früh an, bis etwa einen halben Dollar. Unter 2 Dollar ist ein hartes Limit deshalb nicht sinnvoll.
-- **Was verloren geht:** Eine unterbrochene Suche beginnt von vorn und wird noch einmal bezahlt. Ist ein Limit schon für
-  eine einzige zu niedrig, gibt der Dienst nach dem dritten Versuch auf und sagt das.
+- **Was verloren geht:** Eine unterbrochene Suche beginnt von vorn und wird noch einmal bezahlt. Ist selbst ein ganzes Limit
+  für eine einzige zu niedrig, gibt der Dienst auf und sagt das.
 - **Batches**, die Claude schon hat, werden auf jeden Fall bezahlt. Sie können ein hartes Limit etwas überschreiten.
 - **Andere Programme** mit demselben Schlüssel zählen hier nicht. Setze darum auch in der Claude Console ein Limit für ihn.
 

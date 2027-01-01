@@ -338,8 +338,8 @@ limits:
 
 - **Before every request** the service compares a hard limit with what this request can cost at most, so it stops a
   little early, up to about half a dollar. A limit below 2 dollars is therefore no good hard one.
-- **What is lost:** a search that was interrupted begins anew and is paid again. If a limit is too low for a single one,
-  the service gives up after the third attempt and says so.
+- **What is lost:** a search that was interrupted begins anew and is paid again. If a whole limit is too low for a single
+  one, the service gives up and says so.
 - **Batches** that Claude already has are paid in any case, so they can exceed a hard limit a little.
 - **Other programs** with the same key do not count here. So also set a limit for the key in the Claude Console.
 
