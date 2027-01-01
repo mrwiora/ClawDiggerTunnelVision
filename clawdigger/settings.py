@@ -94,7 +94,8 @@ GROUPS = ("maintainers", "collaborators", "outside")
 #: Files that programs write. They are not reviewed, and a pull request with only such files is skipped.
 GENERATED = (
     "**/*.lock", "**/package-lock.json", "**/npm-shrinkwrap.json", "**/pnpm-lock.yaml", "**/go.sum",
-    "**/gradle.lockfile", "**/*.min.js", "**/*.min.css", "**/*.map",
+    "**/gradle.lockfile", "**/.terraform.lock.hcl", "**/packages.lock.json", "**/Package.resolved",
+    "**/*.min.js", "**/*.min.css", "**/*.map",
 )
 
 #: A pull request that only changes these and generated files is skipped.
@@ -102,7 +103,8 @@ DATA = ("**/*.csv", "**/*.tsv", "**/*.parquet", "**/*.ndjson", "**/*.geojson")
 
 
 #: Files whose change only a person may approve: what a merge cannot take back, and what decides about checks and reviews.
-NOT_APPROVED = (".github/**", REPO_FILE, f"{REPO_FOLDER}/**", "**/migrations/**", "**/*.sql", "**/*.tf")
+NOT_APPROVED = (".github/**", "CODEOWNERS", "docs/CODEOWNERS", REPO_FILE, f"{REPO_FOLDER}/**",
+                "**/migrations/**", "**/*.sql", "**/*.tf")
 
 
 class SettingsError(Exception):
@@ -197,7 +199,7 @@ class ReviewSettings:
     scope_limits: ScopeLimits = ScopeLimits()
     batch: tuple[str, ...] = ("outside",)  # whose automatic reviews use the Batch API
     after_push: bool = True  # whether a push after a review starts another one
-    rules: tuple[str, ...] = ()  # names of PACKS
+    rules: tuple[str, ...] = ("openssf",)  # names of PACKS
     own_rules: tuple[OwnRules, ...] = ()  # only the repository can have them
     approve: bool = False  # whether the service approves pull requests, only where it writes comments
     not_approved: tuple[str, ...] = NOT_APPROVED
