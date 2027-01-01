@@ -22,6 +22,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/broker"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/github"
 )
 
@@ -31,17 +32,6 @@ const (
 	maxAnswer = 1 << 20
 	maxName   = 34 // characters, a limit of GitHub
 )
-
-// Rights that the app gets. They belong to the purposes in internal/broker/broker.go.
-func rights(closes bool) github.Permissions {
-	found := github.Permissions{
-		"checks": "write", "contents": "read", "issues": "write", "metadata": "read", "pull_requests": "write", "statuses": "read",
-	}
-	if closes { // GitHub closes conversations only for those who may write code
-		found["contents"] = "write"
-	}
-	return found
-}
 
 // App is what GitHub gives back.
 type App struct {
@@ -109,7 +99,7 @@ func (f *Form) manifest() (string, error) {
 	name := "clawdigger-" + strings.ToLower(f.owner)
 	text, err := json.Marshal(map[string]any{
 		"name": name[:min(len(name), maxName)], "url": homepage, "redirect_url": f.self + created, "public": false,
-		"description": "Reviews pull requests. Self-hosted.", "default_permissions": rights(f.closes), "default_events": []string{},
+		"description": "Reviews pull requests. Self-hosted.", "default_permissions": broker.Rights(f.closes), "default_events": []string{},
 	})
 	return string(text), err
 }
@@ -134,7 +124,7 @@ func (f *Form) show(w http.ResponseWriter, _ *http.Request) {
 		action = f.url + "/organizations/" + f.owner + "/settings/apps/new?state=" + f.state
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_ = page.Execute(w, map[string]any{"Owner": f.owner, "Rights": rights(f.closes), "Action": action, "Manifest": manifest})
+	_ = page.Execute(w, map[string]any{"Owner": f.owner, "Rights": broker.Rights(f.closes), "Action": action, "Manifest": manifest})
 }
 
 func (f *Form) finish(w http.ResponseWriter, r *http.Request) {
@@ -174,7 +164,7 @@ func (f *Form) take(ctx context.Context, code string) (App, error) {
 	if _, err := github.New(f.url, answer.ID, answer.PEM); err != nil {
 		return App{}, err
 	}
-	for right, level := range rights(f.closes) {
+	for right, level := range broker.Rights(f.closes) {
 		if answer.Permissions[right] != level {
 			return App{}, fmt.Errorf("the app has not got the right %s: %s", right, level)
 		}

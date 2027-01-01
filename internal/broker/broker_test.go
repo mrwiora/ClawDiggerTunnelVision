@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -107,6 +108,20 @@ func TestTokensByPurpose(t *testing.T) {
 	// The service must see the status of GitHub, because some rights are optional.
 	if status, text := ask(t, server, `{"repository": "a/b", "purpose": "read-statuses"}`); status != 502 || !strings.Contains(text, `"status":422`) {
 		t.Error(status, text)
+	}
+}
+
+func TestRightsOfTheApp(t *testing.T) {
+	want := github.Permissions{"checks": "write", "contents": "read", "issues": "write", "metadata": "read",
+		"pull_requests": "write", "statuses": "read"}
+	for range 20 { // in any order of the purposes
+		if got := Rights(false); !maps.Equal(got, want) {
+			t.Fatal(got)
+		}
+	}
+	want["contents"] = "write"
+	if got := Rights(true); !maps.Equal(got, want) {
+		t.Error(got)
 	}
 }
 

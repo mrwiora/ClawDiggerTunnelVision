@@ -17,6 +17,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/broker"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/github"
 )
 
@@ -34,7 +35,7 @@ func start(t *testing.T, kind string, closes bool) *world {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w := &world{kind: kind, answer: map[string]any{"id": 7, "slug": "digger", "permissions": rights(closes), "webhook_secret": "x",
+	w := &world{kind: kind, answer: map[string]any{"id": 7, "slug": "digger", "permissions": broker.Rights(closes), "webhook_secret": "x",
 		"pem": string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)}))}}
 	api := httptest.NewServer(http.HandlerFunc(func(out http.ResponseWriter, r *http.Request) {
 		w.asked = append(w.asked, r.Method+" "+r.URL.Path)

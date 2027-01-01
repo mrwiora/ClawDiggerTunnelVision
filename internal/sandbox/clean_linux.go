@@ -20,6 +20,23 @@ func Protect() error {
 	return nil
 }
 
+// Restore empties the folder of the socket before it is used, and makes it usable again.
+func Restore(folder string) error {
+	if os.Getpid() != 1 {
+		return errOutside
+	}
+	return restore(folder)
+}
+
+func restore(folder string) error {
+	if err := os.Chmod(folder, 0o755); err != nil {
+		return err
+	}
+	return empty(folder, "")
+}
+
+var errOutside = errors.New("this program only works as the first process of a container")
+
 // Container cleans the container of which this process is the first one.
 type Container struct {
 	Folders []string // everything that can be written, apart from the folder of the socket
@@ -37,7 +54,7 @@ func (c *Container) Remember() (err error) {
 func (c *Container) Clean() error {
 	// Anywhere else, this would end all programs of the user.
 	if os.Getpid() != 1 {
-		return errors.New("this program only works as the first process of a container")
+		return errOutside
 	}
 	if err := endOthers(); err != nil {
 		return err

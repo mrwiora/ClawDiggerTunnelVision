@@ -45,6 +45,23 @@ var purposes = map[string]github.Permissions{
 	"read-statuses": {"metadata": "read", "statuses": "read"},
 }
 
+// Rights that the app needs for all purposes. Only with closes, it may also close conversations. Advise is not part of
+// them, as GitHub does not document the name of its right.
+func Rights(closes bool) github.Permissions {
+	all := github.Permissions{}
+	for purpose, rights := range purposes {
+		if purpose == "close" && !closes {
+			continue
+		}
+		for right, level := range rights {
+			if all[right] != "write" {
+				all[right] = level
+			}
+		}
+	}
+	return all
+}
+
 // What is still possible while the service finishes its work in a repository that was deactivated.
 var whileEnding = map[string]bool{"read": true, "check": true}
 

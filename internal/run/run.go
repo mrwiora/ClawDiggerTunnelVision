@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
@@ -58,4 +59,14 @@ func Serve(ctx context.Context, listener net.Listener, server *http.Server) erro
 		return err
 	}
 	return nil
+}
+
+// ListenPrivate listens on a Unix socket that only the same user can use. It replaces the socket of an earlier run.
+func ListenPrivate(path string) (net.Listener, error) {
+	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	before := syscall.Umask(0o177) // counts from the first moment, unlike a later chmod
+	defer syscall.Umask(before)
+	return net.Listen("unix", path)
 }

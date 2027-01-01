@@ -97,6 +97,24 @@ func TestNeverCleansOutsideOfAContainer(t *testing.T) {
 	if err := (&Container{}).Clean(); err == nil {
 		t.Error("this would have ended all programs of the user")
 	}
+	folder := t.TempDir()
+	if err := Restore(folder); err == nil {
+		t.Error("this would have emptied any folder")
+	}
+}
+
+func TestRestore(t *testing.T) {
+	folder := filepath.Join(t.TempDir(), "run")
+	if err := errors.Join(os.MkdirAll(filepath.Join(folder, "checkers.sock", "x"), 0o700),
+		os.Chmod(filepath.Join(folder, "checkers.sock"), 0), os.Chmod(folder, 0)); err != nil {
+		t.Fatal(err)
+	}
+	if err := restore(folder); err != nil {
+		t.Fatal(err)
+	}
+	if left, err := os.ReadDir(folder); err != nil || len(left) != 0 {
+		t.Error(left, err)
+	}
 }
 
 func TestEmpty(t *testing.T) {

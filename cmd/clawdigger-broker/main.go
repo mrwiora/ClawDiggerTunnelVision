@@ -3,13 +3,8 @@ package main
 
 import (
 	"context"
-	"errors"
 	"flag"
-	"io/fs"
-	"net"
 	"net/http"
-	"os"
-	"syscall"
 	"time"
 
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/broker"
@@ -29,7 +24,7 @@ func main() {
 		if err != nil {
 			return err
 		}
-		listener, err := listen(*socket)
+		listener, err := run.ListenPrivate(*socket)
 		if err != nil {
 			return err
 		}
@@ -60,14 +55,4 @@ func build(file string) (http.Handler, error) {
 	}
 	active := control.Repositories{Fixed: settings.Repositories, Folder: settings.Control, Now: time.Now}
 	return broker.Handler(app, active, claude), nil
-}
-
-// listen replaces the socket of an earlier run. Only the same user can use it.
-func listen(path string) (net.Listener, error) {
-	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return nil, err
-	}
-	before := syscall.Umask(0o177) // counts from the first moment, unlike a later chmod
-	defer syscall.Umask(before)
-	return net.Listen("unix", path)
 }

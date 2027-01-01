@@ -54,7 +54,20 @@ expect "a failed job" "$(job 'exit 3')" '{"error":"exit status 3"}'
 job 'rm /run/clawdigger/checkers.sock; touch /run/clawdigger/checkers.sock; echo 9' >/dev/null
 sleep 0.5
 expect "a replaced socket ends the container" "$(docker inspect "$name" --format '{{.State.Running}}')" false
-docker rm "$name" >/dev/null
+# Its folder is a volume, so the damage is still there at the next start.
+again() {
+    docker start "$name" >/dev/null
+    for _ in $(seq 30); do [ -S "$folder/checkers.sock" ] && break; sleep 0.1; done
+    expect "$1" "$(job 'echo 10')" 10
+}
+again "it works again after that"
+job 'cd /run/clawdigger && rm checkers.sock && mkdir -p checkers.sock/x && chmod 000 checkers.sock; echo 11' >/dev/null
+sleep 0.5
+again "and after a folder in the place of the socket"
+job 'chmod 000 /run/clawdigger; echo 12' >/dev/null
+sleep 0.5
+again "and after the rights to its folder were taken away"
+docker rm --force "$name" >/dev/null
 
 start python -I -m clawdigger.checkers
 expect "a real analyser" "$(job '{"number": 0, "files": {"a.py": "aW1wb3J0IG9zCg=="}}' | grep -c '"rows".*F401')" 1

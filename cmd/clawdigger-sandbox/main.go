@@ -5,10 +5,8 @@ import (
 	"context"
 	"errors"
 	"flag"
-	"io/fs"
-	"net"
 	"os"
-	"syscall"
+	"path/filepath"
 	"time"
 
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/run"
@@ -28,12 +26,11 @@ func main() {
 		if err := sandbox.Protect(); err != nil {
 			return err
 		}
-		if err := os.Remove(*socket); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		// The folder of the socket outlives the container, with whatever an earlier job has done to it.
+		if err := sandbox.Restore(filepath.Dir(*socket)); err != nil {
 			return err
 		}
-		before := syscall.Umask(0o177)
-		listener, err := net.Listen("unix", *socket)
-		syscall.Umask(before)
+		listener, err := run.ListenPrivate(*socket)
 		if err != nil {
 			return err
 		}
