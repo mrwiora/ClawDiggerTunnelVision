@@ -250,3 +250,16 @@ func TestTokensStayOutOfTexts(t *testing.T) {
 		t.Error("approves whatever comes next")
 	}
 }
+
+// As many comments as a page has, each as long as GitHub allows, with characters that need the most space.
+func TestStrangersCannotMakeAPageTooLong(t *testing.T) {
+	item := `{"id": 1, "body": "` + strings.Repeat(`\u003c`, 65_536) + `", "created_at": "c", "updated_at": "u", "path": "a"}`
+	page := json.RawMessage(fmt.Sprintf(`{"count": 100, "item": %s, "key": ""}`, item))
+	hub := &invented{t: t, answers: []json.RawMessage{page, json.RawMessage("[]")}}
+	c := NewClient("https://git.example.com", 42, hub)
+	c.http.Transport = hub
+	found, err := c.Comments(context.Background(), "Mole/dig.it", 3)
+	if err != nil || len(found) != 100 || len(found[99].Text) != 65_536 {
+		t.Error(len(found), err)
+	}
+}

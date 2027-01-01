@@ -18,15 +18,15 @@ import (
 
 // What a token is for. The broker knows which rights belong to it, see internal/broker/broker.go.
 const (
-	reading         = "read" // git and all requests that are not named below
-	commenting      = "comment"
-	closing         = "close" // conversations. Also to propose the settings file of a repository
-	writingIssues   = "issue"
-	reacting        = "react" // to a comment, if commenting is not enough
-	checking        = "check" // the entry among the checks of a commit
-	readingChecks   = "read-checks"
-	readingStatuses = "read-statuses"
-	advising        = "advise" // drafts of security advisories
+	Reading         = "read" // git and all requests that are not named below
+	Commenting      = "comment"
+	Closing         = "close" // conversations. Also to propose the settings file of a repository
+	WritingIssues   = "issue"
+	Reacting        = "react" // to a comment, if Commenting is not enough
+	Checking        = "check" // the entry among the checks of a commit
+	ReadingChecks   = "read-checks"
+	ReadingStatuses = "read-statuses"
+	Advising        = "advise" // drafts of security advisories
 )
 
 const (
@@ -97,7 +97,7 @@ func (c *Client) call(ctx context.Context, method, path, token string, body, ans
 }
 
 func (c *Client) get(ctx context.Context, name, path string, answer any) error {
-	token, err := c.tokens.Token(ctx, name, reading)
+	token, err := c.tokens.Token(ctx, name, Reading)
 	if err != nil {
 		return err
 	}
@@ -114,7 +114,7 @@ func (c *Client) tokenFor(ctx context.Context, name, purpose, permission string,
 }
 
 func (c *Client) write(ctx context.Context, name, method, path string, body any) error {
-	token, err := c.tokenFor(ctx, name, commenting, "Pull requests", 0)
+	token, err := c.tokenFor(ctx, name, Commenting, "Pull requests", 0)
 	if err != nil {
 		return err
 	}
@@ -155,7 +155,7 @@ func plain[T any](answer json.RawMessage) (items []T, err error) {
 
 // list reads with the usual token.
 func list[T any](ctx context.Context, c *Client, name, path string, complete bool) ([]T, error) {
-	token, err := c.tokens.Token(ctx, name, reading)
+	token, err := c.tokens.Token(ctx, name, Reading)
 	if err != nil {
 		return nil, err
 	}
@@ -180,7 +180,7 @@ func each[T, R any](items []T, err error, change func(T) (R, error)) ([]R, error
 
 // Access for git.
 func (c *Client) Access(ctx context.Context, name string) (platform.Access, error) {
-	token, err := c.tokens.Token(ctx, name, reading)
+	token, err := c.tokens.Token(ctx, name, Reading)
 	return platform.Access{Address: c.url + "/" + name + ".git", User: "x-access-token", Token: token}, err
 }
 
@@ -436,7 +436,7 @@ func (c *Client) Conversations(ctx context.Context, name string, number int) (ma
 	found := map[int64]platform.Conversation{}
 	var after *string
 	for range maxPages {
-		token, err := c.tokens.Token(ctx, name, reading)
+		token, err := c.tokens.Token(ctx, name, Reading)
 		if err != nil {
 			return nil, err
 		}
@@ -495,7 +495,7 @@ func (c *Client) Conversations(ctx context.Context, name string, number int) (ma
 //
 // @relation(REV-041, REV-118, scope=function)
 func (c *Client) CloseConversation(ctx context.Context, name, conversation string) error {
-	token, err := c.tokenFor(ctx, name, closing, "Contents", http.StatusForbidden)
+	token, err := c.tokenFor(ctx, name, Closing, "Contents", http.StatusForbidden)
 	if err != nil {
 		return err
 	}
@@ -664,7 +664,7 @@ func (r run) state() string {
 //
 // @relation(REV-011, scope=function)
 func (c *Client) CI(ctx context.Context, name, commit string) (map[string]string, error) {
-	token, err := c.tokenFor(ctx, name, readingChecks, "Checks", http.StatusForbidden)
+	token, err := c.tokenFor(ctx, name, ReadingChecks, "Checks", http.StatusForbidden)
 	if err != nil {
 		return nil, err
 	}
@@ -717,9 +717,9 @@ func (c *Client) CI(ctx context.Context, name, commit string) (map[string]string
 		}
 	}
 	// Without the right, the usual token has to do. If it does not, the error of GitHub tells so.
-	token, err = c.tokens.Token(ctx, name, readingStatuses)
+	token, err = c.tokens.Token(ctx, name, ReadingStatuses)
 	if StatusOf(err) == http.StatusUnprocessableEntity {
-		token, err = c.tokens.Token(ctx, name, reading)
+		token, err = c.tokens.Token(ctx, name, Reading)
 	}
 	if err != nil {
 		return nil, err
@@ -757,11 +757,19 @@ func (c *Client) MarkSeen(ctx context.Context, name string, comment int64) error
 	if StatusOf(err) != http.StatusForbidden {
 		return err
 	}
-	token, err := c.tokenFor(ctx, name, reacting, "Issues", http.StatusForbidden)
+	token, err := c.tokenFor(ctx, name, Reacting, "Issues", http.StatusForbidden)
 	if err != nil {
 		return err
 	}
 	return c.call(ctx, http.MethodPost, "/repos/"+name+path, token, body, nil)
+}
+
+// present is the address of something. GitHub always gives it.
+func present(address string) (string, error) {
+	if address == "" {
+		return "", unusable("an address")
+	}
+	return address, nil
 }
 
 // numbered is an answer with the ID or number of what was written.
@@ -775,7 +783,7 @@ type numbered struct {
 //
 // @relation(REV-044, scope=function)
 func (c *Client) ShowCheck(ctx context.Context, name, head string, job, run int64, address string, check platform.Check) (int64, error) {
-	token, err := c.tokenFor(ctx, name, checking, "Checks", http.StatusForbidden)
+	token, err := c.tokenFor(ctx, name, Checking, "Checks", http.StatusForbidden)
 	if err != nil {
 		return 0, err
 	}
@@ -805,7 +813,7 @@ func (c *Client) ShowCheck(ctx context.Context, name, head string, job, run int6
 //
 // @relation(REV-053, scope=function)
 func (c *Client) WriteIssue(ctx context.Context, name, title, text, mark string, number int) (int, error) {
-	token, err := c.tokenFor(ctx, name, writingIssues, "Issues", http.StatusForbidden)
+	token, err := c.tokenFor(ctx, name, WritingIssues, "Issues", http.StatusForbidden)
 	if err != nil {
 		return 0, err
 	}
@@ -848,7 +856,7 @@ func (c *Client) WriteIssue(ctx context.Context, name, title, text, mark string,
 //
 // @relation(REV-053, REV-121, scope=function)
 func (c *Client) WriteAdvisory(ctx context.Context, name, title, text, mark, severity string) (string, error) {
-	token, err := c.tokens.Token(ctx, name, advising)
+	token, err := c.tokens.Token(ctx, name, Advising)
 	if err != nil {
 		return "", err
 	}
@@ -862,14 +870,16 @@ func (c *Client) WriteAdvisory(ctx context.Context, name, title, text, mark, sev
 	}
 	for _, draft := range drafts {
 		if draft.Description != nil && strings.HasPrefix(*draft.Description, mark) {
-			return draft.HTMLURL, nil
+			return present(draft.HTMLURL)
 		}
 	}
 	_, short, _ := strings.Cut(name, "/")
 	var answer numbered
-	err = c.call(ctx, http.MethodPost, path, token, object{"summary": title, "description": text, "severity": severity,
-		"vulnerabilities": []object{{"package": object{"ecosystem": "other", "name": short}}}}, &answer)
-	return answer.HTMLURL, err
+	if err := c.call(ctx, http.MethodPost, path, token, object{"summary": title, "description": text, "severity": severity,
+		"vulnerabilities": []object{{"package": object{"ecosystem": "other", "name": short}}}}, &answer); err != nil {
+		return "", err
+	}
+	return present(answer.HTMLURL)
 }
 
 // ProposeFile opens a pull request that adds a file, and gives its address. If there ever was one from branch, also a
@@ -877,7 +887,7 @@ func (c *Client) WriteAdvisory(ctx context.Context, name, title, text, mark, sev
 //
 // @relation(REV-087, scope=function)
 func (c *Client) ProposeFile(ctx context.Context, name, path, text, branch, title, body string) (string, error) {
-	token, err := c.tokenFor(ctx, name, closing, `Contents" and "Pull requests`, http.StatusForbidden)
+	token, err := c.tokenFor(ctx, name, Closing, `Contents" and "Pull requests`, http.StatusForbidden)
 	if err != nil {
 		return "", err
 	}
@@ -888,7 +898,7 @@ func (c *Client) ProposeFile(ctx context.Context, name, path, text, branch, titl
 		return "", err
 	}
 	if len(before) > 0 {
-		return before[0].HTMLURL, nil
+		return present(before[0].HTMLURL)
 	}
 	var repository struct {
 		DefaultBranch string `json:"default_branch"`
@@ -924,6 +934,9 @@ func (c *Client) ProposeFile(ctx context.Context, name, path, text, branch, titl
 		return "", err
 	}
 	var answer numbered
-	err = c.call(ctx, http.MethodPost, where+"/pulls", token, object{"title": title, "head": branch, "base": target, "body": body}, &answer)
-	return answer.HTMLURL, err
+	if err := c.call(ctx, http.MethodPost, where+"/pulls", token,
+		object{"title": title, "head": branch, "base": target, "body": body}, &answer); err != nil {
+		return "", err
+	}
+	return present(answer.HTMLURL)
 }

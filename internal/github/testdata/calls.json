@@ -7611,6 +7611,111 @@
  },
  {
   "answers": [
+   [],
+   {}
+  ],
+  "arguments": [
+   "Mole/dig.it",
+   "T",
+   "x",
+   "m",
+   "high"
+  ],
+  "count": 2,
+  "denied": [],
+  "error": "unusable",
+  "name": "write_advisory",
+  "requests": [
+   {
+    "address": "https://git.example.com/api/v3/repos/Mole/dig.it/security-advisories?state=draft&sort=created&direction=desc&per_page=100",
+    "body": null,
+    "method": "GET",
+    "token": "for-advise"
+   },
+   {
+    "address": "https://git.example.com/api/v3/repos/Mole/dig.it/security-advisories",
+    "body": {
+     "description": "x",
+     "severity": "high",
+     "summary": "T",
+     "vulnerabilities": [
+      {
+       "package": {
+        "ecosystem": "other",
+        "name": "dig.it"
+       }
+      }
+     ]
+    },
+    "method": "POST",
+    "token": "for-advise"
+   }
+  ],
+  "status": 0
+ },
+ {
+  "answers": [
+   [],
+   {
+    "default_branch": "dev"
+   },
+   {},
+   {},
+   {}
+  ],
+  "arguments": [
+   "Mole/dig.it",
+   "x",
+   "t",
+   "b",
+   "title",
+   "body"
+  ],
+  "count": 5,
+  "denied": [],
+  "error": "unusable",
+  "name": "propose_file",
+  "requests": [
+   {
+    "address": "https://git.example.com/api/v3/repos/Mole/dig.it/pulls?head=Mole:b&state=all",
+    "body": null,
+    "method": "GET",
+    "token": "for-close"
+   },
+   {
+    "address": "https://git.example.com/api/v3/repos/Mole/dig.it",
+    "body": null,
+    "method": "GET",
+    "token": "for-close"
+   },
+   {
+    "address": "https://git.example.com/api/v3/repos/Mole/dig.it/git/ref/heads/b",
+    "body": null,
+    "method": "GET",
+    "token": "for-close"
+   },
+   {
+    "address": "https://git.example.com/api/v3/repos/Mole/dig.it/contents/x?ref=b",
+    "body": null,
+    "method": "GET",
+    "token": "for-close"
+   },
+   {
+    "address": "https://git.example.com/api/v3/repos/Mole/dig.it/pulls",
+    "body": {
+     "base": "dev",
+     "body": "body",
+     "head": "b",
+     "title": "title"
+    },
+    "method": "POST",
+    "token": "for-close"
+   }
+  ],
+  "status": 0
+ },
+ {
+  "answers": [
    [
     {
      "html_url": "closed"

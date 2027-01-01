@@ -136,6 +136,7 @@ CASES: list[tuple[str, tuple[Any, ...], list[Any], tuple[str, ...]]] = [
     ("propose_file", (R, ".clawdigger.yml", "täxt", "clawdigger/settings", "title", "body"),
      [[], {"default_branch": "dev/1"}, status(404), {"object": {"sha": "s"}}, {}, status(404), {}, {"html_url": "p"}], ()),
     ("propose_file", (R, ".clawdigger.yml", "t", "clawdigger/settings", "title", "body"), [[], {"default_branch": "dev"}, {}, {}, {"html_url": "p"}], ()),
+    ("write_advisory", (R, "T", "x", "m", "high"), [[], {}], ()), ("propose_file", (R, "x", "t", "b", "title", "body"), [[], {"default_branch": "dev"}, {}, {}, {}], ()),
     ("propose_file", (R, "x", "t", "b", "title", "body"), [[{"html_url": "closed"}]], ()), ("propose_file", (R, "x", "t", "b", "title", "body"), [], ("close",)),
     ("propose_file", (R, "x", "t", "b", "title", "body"), [[], {"default_branch": "dev"}, status(500)], ()),
 ]

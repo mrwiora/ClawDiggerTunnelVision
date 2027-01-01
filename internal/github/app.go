@@ -27,7 +27,9 @@ import (
 const (
 	publicURL = "https://github.com"
 	version   = "2022-11-28" // also known to older versions of GitHub Enterprise Server
-	maxAnswer = 16 << 20
+	// A page of 100 comments with 65,536 characters each, all of them written in the longest way (\u003c), has 39 MB. If that
+	// were too long, strangers could make a pull request unreadable.
+	maxAnswer = 64 << 20
 	maxPages  = 20
 	// A token ends after an hour. This long before, there is a new one.
 	reserve = 5 * time.Minute
