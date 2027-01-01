@@ -93,14 +93,41 @@ func TestStream(t *testing.T) {
 	if cleaned.Load() != 1 {
 		t.Error("cleaned during a job")
 	}
-	_, _ = io.WriteString(connection, "exit 3\n")
-	if rest, _ := io.ReadAll(answers); len(rest) != 0 || cleaned.Load() != 2 {
+	_, _ = io.WriteString(connection, "sleep 0.5; echo late; exit 3\n")
+	if err := connection.(*net.UnixConn).CloseWrite(); err != nil { // nothing more to send, but the answer is still wanted
+		t.Fatal(err)
+	}
+	if rest, _ := io.ReadAll(answers); string(rest) != "late\n" || cleaned.Load() != 2 {
 		t.Errorf("the end of the connection comes before everything is clean: %q %d", rest, cleaned.Load())
 	}
 	// Other processes of a job can hold the connection open until they are ended by Clean, see tests/sandbox.sh.
 	before := time.Now()
 	if got := ask(t, path, "exec sleep 60"); got != "" || time.Since(before) > 20*time.Second {
 		t.Error("no limit for the time of a job:", got)
+	}
+}
+
+func TestStreamEndsWithTheConnection(t *testing.T) {
+	cleaned := make(chan struct{}, 9)
+	r := Runner{Command: []string{"sh"}, Timeout: time.Minute, Stream: true, Clean: func() error { cleaned <- struct{}{}; return nil }}
+	path, _, _ := start(t, r)
+	<-cleaned // at the start
+	connection, err := net.Dial("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// It reads nothing, so it does not notice by itself. What waits for it makes no difference.
+	_, _ = io.WriteString(connection, "exec sleep 50\nmore\n")
+	select {
+	case <-cleaned:
+		t.Fatal("ended too early")
+	case <-time.After(500 * time.Millisecond):
+	}
+	_ = connection.Close()
+	select {
+	case <-cleaned:
+	case <-time.After(5 * time.Second):
+		t.Error("a job keeps its place although nobody waits for it")
 	}
 }
 

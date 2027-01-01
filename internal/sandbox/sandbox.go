@@ -95,9 +95,19 @@ func (r Runner) stream(ctx context.Context, connection net.Conn) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, r.Timeout)
 	defer cancel()
+	watched := make(chan struct{})
+	go func() { // a hostile job could ignore that the other side has gone, and keep the place for others
+		defer close(watched)
+		if err := hungUp(ctx, int(file.Fd())); err != nil {
+			slog.Error("cannot watch the connection of a job", "error", err)
+		}
+		cancel()
+	}()
 	command := exec.CommandContext(ctx, r.Command[0], r.Command[1:]...)
 	command.Stdin, command.Stdout, command.Stderr = file, file, os.Stderr
 	err = command.Run()
+	cancel()
+	<-watched
 	_ = file.Close()
 	if err != nil { // the other side notices that the last message is missing
 		slog.Warn("a job has not finished", "error", err)
