@@ -89,7 +89,7 @@ docker compose exec service clawdigger status                  # Limits und Auft
 docker compose exec service clawdigger show 12                 # Review zu Auftrag 12
 docker compose exec service clawdigger review owner/name#34    # von Hand hinzufügen
 docker compose exec service clawdigger review owner/name#34 --force
-docker compose exec checkers clawdigger analysers              # laufen alle Prüfer?
+docker compose run --rm --no-deps --entrypoint clawdigger checkers analysers              # laufen alle Prüfer?
 ```
 
 `--force` startet auch, wenn ein Limit erreicht ist.

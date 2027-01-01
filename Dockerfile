@@ -16,6 +16,15 @@ FROM python:3.15-slim-trixie@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fdd
 # The container is read-only and cannot compile the packages later, so uv does it here.
 ENV UV_NO_CACHE=1 UV_COMPILE_BYTECODE=1 UV_PYTHON_DOWNLOADS=never
 
+# The first process of the container with the analysers.
+FROM golang:1.27.5@sha256:3e9fdd830830e9c6005d172aefd8a14aa1fd193c9975c6cb244b7810173f6d1a AS go
+WORKDIR /source
+COPY go.mod go.sum ./
+RUN go mod download
+COPY cmd cmd
+COPY internal internal
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /clawdigger-sandbox ./cmd/clawdigger-sandbox
+
 FROM base AS package
 WORKDIR /source
 COPY pyproject.toml README.md LICENSE requirements-dev.txt ./
@@ -38,6 +47,7 @@ RUN --mount=from=uv,source=/uv,target=/bin/uv \
     && uv pip install --python /opt/analysers/python --require-hashes -r /opt/analysers/requirements.txt
 COPY --from=node /usr/local/bin/node /opt/analysers/bin/
 COPY --from=node /opt/analysers/node_modules /opt/analysers/node_modules
+COPY --from=go /clawdigger-sandbox /usr/local/bin/
 # The page for trying out the API.
 WORKDIR /opt/swagger-ui
 COPY --from=node /opt/swagger-ui/node_modules/swagger-ui-dist/swagger-ui.css \

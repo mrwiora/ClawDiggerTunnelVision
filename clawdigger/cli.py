@@ -20,7 +20,6 @@ from pathlib import Path
 
 from clawdigger import (
     analysers,
-    checkers,
     limits,
     output,
     service,
@@ -96,15 +95,11 @@ def _add_service_commands(commands: argparse._SubParsersAction) -> None:
     def add(name: str, run: Callable[[argparse.Namespace], int], text: str) -> argparse.ArgumentParser:
         command = commands.add_parser(name, help=text, description=text)
         command.set_defaults(run=run)
-        if run not in (_checkers, _analysers, _password):
+        if run not in (_analysers, _password):
             command.add_argument("--config", type=Path, default=CONFIG, help=f"settings file (default: {CONFIG})")
         return command
 
     add("serve", _serve, "run the service: ask GitHub for pull requests and review them")
-    behind = add("checkers", _checkers, "run the static analysers for the service")
-    behind.add_argument("--socket", type=Path, required=True, help="Unix socket to listen on")
-    behind.add_argument("--lists", type=Path, default=analysers.LISTS,
-                        help="folder with the lists that they compare with (default: %(default)s)")
     add("analysers", _analysers, "test every static analyser of this computer")
     add("password", _password, "ask for a password and print the hash for web.sign_in.password in the settings")
     page = add("web", _web, "show reviews, queue, repositories and consumption on a web page")
@@ -145,6 +140,8 @@ def _platform(settings: Settings) -> Platform:
 def _serve(args: argparse.Namespace) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", stream=sys.stdout)
     settings = _settings(args)
+    if settings.checkers is None:  # otherwise they would read files of strangers next to the data of the service
+        raise SettingsError("checkers is missing: the analysers only run in a container of their own, see clawdigger.example.yml")
     settings.data.mkdir(parents=True, exist_ok=True)
     stop = threading.Event()
     for name in (signal.SIGTERM, signal.SIGINT):
@@ -179,13 +176,6 @@ def _api(args: argparse.Namespace) -> int:
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", stream=sys.stdout)
     api.serve(_settings(args), args.address, args.port)
-    return 0
-
-
-def _checkers(args: argparse.Namespace) -> int:
-    # The first process of a container ignores signals that it does not handle.
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
-    checkers.serve(args.socket, args.lists)
     return 0
 
 

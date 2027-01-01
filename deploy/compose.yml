@@ -59,10 +59,12 @@ services:
     mem_limit: 512m
     pids_limit: 64
 
-  # Reads the files of strangers. Therefore it has no network, no keys and no data.
+  # Reads the files of strangers. Therefore it has no network, no keys and no data. Its first process starts one
+  # analyser after the other, and after each one it ends all other processes and empties all folders.
   checkers:
     <<: *common
-    command: checkers --socket /run/clawdigger/checkers.sock
+    init: false  # clawdigger-sandbox has to be the first process itself
+    entrypoint: [clawdigger-sandbox, python, -I, -m, clawdigger.checkers]
     network_mode: none
     volumes:
       - socket:/run/clawdigger

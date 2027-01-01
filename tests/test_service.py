@@ -6,6 +6,7 @@ import json
 import os
 import sqlite3
 import subprocess
+import sys
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -20,6 +21,7 @@ from typing import Any
 import pytest
 from anthropic.types import Message
 from app_tokens import AppTokens
+from checkers_server import serve_checkers
 from test_review import FakeProvider, commit, decision, finding, git
 
 from clawdigger import analysers, checkers, cli, limits, mirror, site
@@ -896,14 +898,8 @@ def test_checkers_behind_a_socket(tmp_path: Path) -> None:
     path = Path(os.path.relpath(tmp_path / "s"))
     with pytest.raises(OutputError, match="does not answer"):
         checkers.remote(path)(analysers.ANALYSERS[0], {})
-    threading.Thread(target=checkers.serve, args=(path,), daemon=True).start()
-    for _ in range(100):
-        if path.exists():
-            break
-        time.sleep(0.02)
-    time.sleep(0.05)
+    serve_checkers(path)
     syntax = next(analyser for analyser in analysers.ANALYSERS if analyser.name == "syntax")
-    assert path.stat().st_mode & 0o777 == 0o660  # the service is another user in the same group
     check = checkers.remote(path)
     assert check(syntax, {"ü\udcff.json": b"{\n", "b.json": b"{}"}) == analysers.check_here(syntax, {"ü\udcff.json": b"{\n"})
     with pytest.raises(OutputError, match="unsafe path"):
@@ -918,6 +914,21 @@ def test_missing_analyser_behind_the_socket(monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.setattr(analysers, "check_here", missing)
     assert checkers._answer(b'{"number": 0, "files": {}}') == {"missing": True}
     assert "error" in checkers._answer(b"nonsense")
+
+
+def test_one_job_as_a_program() -> None:
+    """As clawdigger-sandbox starts it. @relation(PROP-001, scope=function)"""
+    number = next(n for n, analyser in enumerate(analysers.ANALYSERS) if analyser.name == "syntax")
+    for request, expected in ((json.dumps({"number": number, "files": {"a.json": "ew=="}}), "rows"), ("nonsense", "error")):
+        out = subprocess.run([sys.executable, "-I", "-m", "clawdigger.checkers"], input=request, capture_output=True,
+                             text=True, check=True)
+        assert list(json.loads(out.stdout)) == [expected]
+
+
+def test_service_never_runs_the_analysers_itself(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    (tmp_path / "x.yml").write_text(CONFIG.format(data=tmp_path))
+    assert cli.main(["serve", "--config", str(tmp_path / "x.yml")]) == 2
+    assert "container of their own" in capsys.readouterr().err
 
 
 def test_database_of_another_version_is_refused(tmp_path: Path) -> None:

@@ -6,13 +6,12 @@ import http.client
 import io
 import json
 import tarfile
-import threading
-import time
 from functools import partial
 from pathlib import Path
 from typing import Any
 
 import pytest
+from checkers_server import serve_checkers
 from test_commands import Talk
 from test_publish import GUIDE
 from test_review import change, repo  # noqa: F401
@@ -300,9 +299,7 @@ def test_every_text_has_a_translation() -> None:
 def test_container_of_the_analysers_reads_the_list(tmp_path: Path, repo: Path) -> None:  # noqa: F811
     """@relation(REV-079, scope=function)"""
     folder, socket = tmp_path / "lists", tmp_path / "s"
-    threading.Thread(target=checkers.serve, args=(socket, folder), daemon=True).start()
-    while not socket.is_socket():
-        time.sleep(0.01)
+    serve_checkers(socket, folder)
     found = Vulnerabilities(lists.Lists(folder, Server(archive(entry()))), checkers.remote(socket))
     (result,) = found.find(change(repo, {"Cargo.lock": lock(("time", "0.1.43"))}))
     assert [(hit.path, hit.id, hit.fixed) for hit in result.hits] == [("Cargo.lock", "RUSTSEC-2020-0001", (">= 0.2.23",))]

@@ -179,6 +179,8 @@ jobs:
           run=(docker run --rm --read-only --tmpfs /tmp --network none clawdigger:test)
           test "$("${run[@]}" --version)" = "clawdigger ${CLAWDIGGER_VERSION}"
           "${run[@]}" analysers
+      - name: Check that the analysers leave nothing behind
+        run: tests/sandbox.sh clawdigger:test
       - name: Check API in its container
         run: |
           docker run --detach --name api --read-only --tmpfs /tmp --publish 127.0.0.1:8082:8082 \

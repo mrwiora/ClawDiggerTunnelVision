@@ -1,9 +1,9 @@
 """Runs the analysers in a container of their own, without keys and without network.
 
 The analysers read files of strangers. If one of them has a security hole, the
-attacker is in a container that knows nothing and reaches nothing. The service
-talks to it over a Unix socket: one request and one answer per connection, both
-JSON, the content of the files in Base64.
+attacker is in a container that knows nothing and reaches nothing, and only for
+this one job. The service talks to it over a Unix socket: one request and one
+answer per connection, both JSON, the content of the files in Base64.
 
 @relation(PROP-001, scope=file)
 """
@@ -12,9 +12,8 @@ from __future__ import annotations
 
 import base64
 import json
-import os
 import socket
-import socketserver
+import sys
 from pathlib import Path
 
 from clawdigger import analysers
@@ -48,33 +47,10 @@ def _answer(request: bytes, lists: Path | None = None) -> dict[str, object]:
         return {"error": f"{error}" if isinstance(error, OutputError) else f"{type(error).__name__}: {error}"}
 
 
-class _Handler(socketserver.BaseRequestHandler):
-    def handle(self) -> None:
-        self.request.settimeout(60)
-        try:
-            answer = _answer(_receive(self.request), self.server.lists)
-            self.request.sendall(json.dumps(answer).encode())
-        except (OSError, OutputError) as error:
-            print(f"checkers: {error}", flush=True)
-
-
-class _Server(socketserver.ThreadingUnixStreamServer):
-    daemon_threads = True
-    lists: Path | None = None
-
-
-def serve(path: Path, lists: Path | None = None) -> None:
-    """Answers requests until the process ends."""
-    path.unlink(missing_ok=True)
-    # The service is another user in the same group. The mask counts from the first moment, unlike a later "chmod".
-    before = os.umask(0o117)
-    try:
-        server = _Server(str(path), _Handler)
-    finally:
-        os.umask(before)  # the analysers need folders of their own
-    server.lists = lists
-    with server:
-        server.serve_forever()
+def main(lists: Path = analysers.LISTS) -> None:
+    """Does one job. Started as ``python -I -m clawdigger.checkers`` for each by clawdigger-sandbox, which ends whatever
+    an analyser leaves behind, see ``internal/sandbox``."""
+    sys.stdout.write(json.dumps(_answer(sys.stdin.buffer.read(), lists)))
 
 
 def remote(path: Path) -> Check:
@@ -99,3 +75,7 @@ def remote(path: Path) -> Check:
             raise OutputError(str(answer["error"])[:500])
         return [(str(file), int(line), str(rule), str(text)) for file, line, rule, text in answer["rows"]]
     return check
+
+
+if __name__ == "__main__":
+    main()
