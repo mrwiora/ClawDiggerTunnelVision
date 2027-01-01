@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"net/http"
 	"time"
@@ -36,6 +37,9 @@ func build(file string) (http.Handler, error) {
 	settings, err := config.Load(file)
 	if err != nil {
 		return nil, err
+	}
+	if settings.ModelKeyFile == "" {
+		return nil, errors.New("anthropic.api_key_file is missing in the settings")
 	}
 	appKey, err := secret.Read(settings.AppKeyFile)
 	if err != nil {

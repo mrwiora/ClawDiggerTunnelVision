@@ -64,6 +64,9 @@ standard library: every further module needs a good reason and an entry in `tool
 gofmt -l cmd internal && go vet ./cmd/... ./internal/... && go test -race ./cmd/... ./internal/...
 ```
 
+As long as there are settings in Python and in Go, both have to read every file in the same way. After a change, let
+Python write down the cases for Go: `CLAWDIGGER_WRITE_CASES=1 pytest tests/test_go_settings.py`.
+
 For working on the requirements:
 
 ```sh

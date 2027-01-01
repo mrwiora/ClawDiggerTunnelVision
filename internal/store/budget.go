@@ -6,15 +6,15 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/money"
 )
 
-// Money in millionths of a dollar. Sums of it are exact.
-type Money int64
+// Money in millionths of a dollar.
+type Money = money.Money
 
 // Dollar is one dollar.
-const Dollar Money = 1_000_000
-
-func (m Money) String() string { return fmt.Sprintf("%.2f $", float64(m)/float64(Dollar)) }
+const Dollar = money.Dollar
 
 // Limit for one window. Nothing may exceed a hard one. A soft one only holds up new reviews.
 type Limit struct {
