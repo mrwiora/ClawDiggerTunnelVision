@@ -52,7 +52,7 @@ func (s *Store) FirstLook(ctx context.Context, repository int64, open []Order, n
 				return err
 			}
 		}
-		_, err := tx.ExecContext(ctx, "UPDATE repositories SET looked = 1 WHERE id = ?", repository)
+		_, err := tx.ExecContext(ctx, "UPDATE repositories SET looked = 1, anew = 0 WHERE id = ?", repository)
 		return err
 	})
 }

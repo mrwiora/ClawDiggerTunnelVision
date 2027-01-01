@@ -304,7 +304,7 @@ func TestReasonsAgainstAReview(t *testing.T) {
 		"moved":            {func(w *world) { w.pull.Head = strings.Repeat("1", 40) }, "skipped", store.Moved, ""},
 		"other repository": {func(w *world) { w.pull.RepositoryNumber = 1 }, "waiting", "another repository", ""},
 		"unknown number":   {func(w *world) { w.pull.RepositoryNumber = 0 }, "waiting", "another repository", ""},
-		"not active":       {func(w *world) { w.Settings.Repositories = nil }, "skipped", inactive, ""},
+		"not active":       {func(w *world) { w.Settings.Repositories = nil }, "skipped", store.Inactive, ""},
 		"no access":        {func(w *world) { w.problem = errors.New("403") }, "waiting", "403", ""},
 		"switched off":     {func(w *world) { w.commit("main", map[string]string{".clawdigger.yml": "enabled: false\n"}) }, "skipped", "switched off in .clawdigger.yml", ""},
 		"settings": {func(w *world) { w.commit("main", map[string]string{".clawdigger/config.yml": "effort: [\n"}) }, "refused", "config.yml",
@@ -466,7 +466,8 @@ func TestWithoutAnAnswerNothingHasBegun(t *testing.T) {
 	w.next() // the first request already fails
 	w.state("waiting", "busy", "")
 	w.now = w.now.Add(retries[0])
-	if err := os.WriteFile(filepath.Join(w.Settings.Control, "pause-a%2Fb"), nil, 0o600); err != nil {
+	known, err := w.Store.Known(t.Context(), "https://github.com", "a/b")
+	if err = errors.Join(err, w.Store.Pause(t.Context(), known.ID, w.now)); err != nil {
 		t.Fatal(err)
 	}
 	asked := len(w.asked)
@@ -509,4 +510,67 @@ func TestABugEndsOnlyOneReview(t *testing.T) {
 	w.add(nil)
 	w.next()
 	w.state("waiting", "a bug in the worker", "")
+}
+
+// token gives a token that may order reviews, and an order of it.
+func (w *world) token(rights store.Rights) store.Token {
+	w.Helper()
+	token := store.Token{ID: "t1", Name: "x", Creator: "mole", Created: w.now, Until: w.now.Add(time.Hour), Rights: rights}
+	if err := w.Store.AddToken(w.Context(), token, [32]byte{1}); err != nil {
+		w.Fatal(err)
+	}
+	job := w.add(func(order *store.Order) { order.Requested, order.Payer = true, token.ID })
+	action := store.Action{ID: "a1", Token: token.ID, Way: "api", Name: "review", State: "done", Job: job}
+	if err := errors.Join(w.Store.BeginAction(w.Context(), action, w.now), w.Store.FinishAction(w.Context(), action)); err != nil {
+		w.Fatal(err)
+	}
+	return token
+}
+
+const signIn = "web: {sign_in: {password: {name: mole, hash: 'v1:aaaaaaaaaaaaaaaaaaaaaa==:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb='}}}\n"
+
+func TestTokensPay(t *testing.T) {
+	good := store.Rights{API: "write", MCP: "none", Everywhere: true, Budget: 2 * store.Dollar}
+	for name, one := range map[string]struct {
+		change        func(*world, *store.Rights)
+		state, reason string
+	}{
+		"possible":      {func(*world, *store.Rights) {}, "done", ""},
+		"ended":         {func(w *world, _ *store.Rights) { w.now = w.now.Add(time.Hour) }, "refused", "does not hold any more"},
+		"revoked":       {func(w *world, _ *store.Rights) { _ = w.Store.RevokeToken(w.Context(), "t1") }, "refused", "does not hold any more"},
+		"creator gone":  {func(w *world, _ *store.Rights) { w.Settings.Password.Name = "other" }, "refused", "does not hold any more"},
+		"only reads":    {func(_ *world, r *store.Rights) { r.API, r.MCP = "read", "write" }, "refused", "may not do that any more"},
+		"other place":   {func(_ *world, r *store.Rights) { r.Everywhere = false }, "refused", "may not do that any more"},
+		"small budget":  {func(_ *world, r *store.Rights) { r.Budget = store.Dollar / 2 }, "refused", "budget of the access token"},
+		"without money": {func(_ *world, r *store.Rights) { r.Budget = 0 }, "refused", "budget of the access token"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := begin(t, signIn)
+			w.T, w.script, w.answers = t, w.reviewed, []string{`1`, `2`}
+			token, rights := w.token(good), good
+			one.change(w, &rights)
+			_ = w.Store.ChangeToken(t.Context(), token.ID, token.Name, rights)
+			w.next()
+			note := ""
+			if one.state == "refused" {
+				note = "No review: "
+			}
+			w.state(one.state, one.reason, note)
+			if (len(w.asked) > 0) != (one.state == "done") {
+				t.Error(len(w.asked), "requests")
+			}
+		})
+	}
+}
+
+func TestWhatHasBegunIsFinished(t *testing.T) {
+	w := begin(t, signIn)
+	w.script, w.answers = w.reviewed, []string{`1`}
+	w.token(store.Rights{API: "write", MCP: "none", Everywhere: true, Budget: 2 * store.Dollar})
+	w.next()
+	w.state("waiting", "busy", "")
+	_ = w.Store.RevokeToken(t.Context(), "t1")
+	w.now, w.answers = w.now.Add(retries[0]), []string{`2`}
+	w.next()
+	w.state("done", "", "")
 }

@@ -155,7 +155,7 @@ func (i *Intake) approveOne(ctx context.Context, name string, id int64, pull pla
 		return approval.Decision{State: approval.No, Detail: "The settings of the repository cannot be read."}, nil
 	}
 	if len(standing) == 0 {
-		if _, isPaused, err := i.people.PausedSince(name); err != nil {
+		if _, isPaused, err := i.repositories.PausedSince(ctx, name); err != nil {
 			return none, err
 		} else if isPaused {
 			return approval.Decision{State: approval.No, Reason: paused}, nil

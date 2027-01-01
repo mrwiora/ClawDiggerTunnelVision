@@ -32,6 +32,13 @@ CREATE TABLE repositories (
     first_seen INTEGER NOT NULL,
     looked INTEGER NOT NULL DEFAULT 0, -- whether the pull requests that were open at the start are left out already
     comments_until TEXT NOT NULL DEFAULT '', -- time of the last comment that was read, as the platform writes it
+    installed INTEGER NOT NULL DEFAULT 0, -- whether this service has access to it
+    branch TEXT NOT NULL DEFAULT '', -- the default one
+    -- What a person has chosen. Those of the settings file are always active, and can only be paused here.
+    choice TEXT NOT NULL DEFAULT '' CHECK (choice IN ('', 'publish', 'quiet')),
+    ended INTEGER NOT NULL DEFAULT 0, -- when somebody has deactivated it, 0: it is active if there is a choice
+    paused INTEGER NOT NULL DEFAULT 0, -- since when, 0: it is not
+    anew INTEGER NOT NULL DEFAULT 0, -- was activated, and nobody has looked at it since
     UNIQUE (platform, number),
     UNIQUE (platform, key)
 ) STRICT;
@@ -127,6 +134,45 @@ CREATE TABLE told (
     text TEXT NOT NULL,
     PRIMARY KEY (repository, number, text)
 ) STRICT, WITHOUT ROWID;
+-- On the platform, somebody else can take a name after its owner has changed it. The number never changes. So for every name
+-- of the settings, this has the number of the account that first used it here.
+CREATE TABLE accounts (name TEXT PRIMARY KEY, number INTEGER NOT NULL CHECK (number > 0)) STRICT, WITHOUT ROWID;
+-- Several accounts can use a blocked name one after the other. All of them stay blocked.
+CREATE TABLE blocked (name TEXT NOT NULL, number INTEGER NOT NULL, PRIMARY KEY (name, number)) STRICT, WITHOUT ROWID;
+-- Access tokens of programs. Nobody can see one again, because this only has its SHA-256. Its secret has 256 random bits, so
+-- it needs no salt and no slow function.
+CREATE TABLE tokens (
+    id TEXT PRIMARY KEY,
+    hash BLOB NOT NULL CHECK (length(hash) = 32),
+    name TEXT NOT NULL,
+    creator TEXT NOT NULL,
+    creator_number INTEGER NOT NULL, -- of the account on the platform, 0: signed in with the password
+    created INTEGER NOT NULL,
+    until INTEGER NOT NULL,
+    api TEXT NOT NULL CHECK (api IN ('none', 'read', 'write')),
+    mcp TEXT NOT NULL CHECK (mcp IN ('none', 'read', 'write')),
+    security INTEGER NOT NULL, -- also findings that could be security holes
+    everywhere INTEGER NOT NULL, -- all repositories, also those that come later
+    budget INTEGER NOT NULL CHECK (budget >= 0) -- per month, for what it asks for
+) STRICT, WITHOUT ROWID;
+-- By number, so that a token does not get what takes over the name of a repository.
+CREATE TABLE token_repositories (
+    token TEXT NOT NULL REFERENCES tokens (id) ON DELETE CASCADE,
+    repository INTEGER NOT NULL REFERENCES repositories (id),
+    PRIMARY KEY (token, repository)
+) STRICT, WITHOUT ROWID;
+-- What programs have asked for. The token can be gone, so this does not refer to it.
+CREATE TABLE actions (
+    id TEXT PRIMARY KEY,
+    token TEXT NOT NULL,
+    way TEXT NOT NULL CHECK (way IN ('api', 'mcp')),
+    name TEXT NOT NULL,
+    at INTEGER NOT NULL,
+    state TEXT NOT NULL DEFAULT 'running' CHECK (state IN ('running', 'done', 'refused', 'failed')),
+    answer TEXT NOT NULL DEFAULT '',
+    job INTEGER REFERENCES jobs (id)
+) STRICT, WITHOUT ROWID;
+CREATE INDEX actions_of_a_job ON actions (job) WHERE job IS NOT NULL;
 -- Fixed texts in languages that are not part of the program. "text" is the English one.
 CREATE TABLE texts (
     language TEXT NOT NULL,

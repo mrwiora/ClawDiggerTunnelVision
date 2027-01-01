@@ -55,7 +55,8 @@ type Verdict struct {
 	Start  bool
 	Ready  time.Time
 	Reason string
-	Hard   bool // no command helps
+	Hard   bool   // no command helps
+	Window string // name of the one that has no room
 }
 
 // The windows that begin with a request, by their names in the database.
@@ -246,15 +247,15 @@ func decide(state []Window, needed Money, others []Money, beyond bool, now time.
 		left := window.Amount - window.Used
 		switch {
 		case needed > window.Amount:
-			return Verdict{Hard: window.Hard, Reason: fmt.Sprintf("%s are needed, and the whole limit is %s (%s)", needed, window.Amount, window.Name)}
+			return Verdict{Hard: window.Hard, Window: window.Name, Reason: fmt.Sprintf("%s are needed, and the whole limit is %s (%s)", needed, window.Amount, window.Name)}
 		case needed > left:
 			if verdict.Start || window.Resets.After(verdict.Ready) {
-				verdict.Ready = window.Resets
+				verdict.Ready, verdict.Window = window.Resets, window.Name
 				verdict.Reason = fmt.Sprintf("%s are needed, and %s are left (%s)", needed, max(0, left), window.Name)
 			}
 		case needed > left-others[i]:
 			if ready := now.Add(Poll); verdict.Start || ready.After(verdict.Ready) {
-				verdict.Ready = ready
+				verdict.Ready, verdict.Window = ready, window.Name
 				verdict.Reason = fmt.Sprintf("other reviews may need the rest of a limit (%s)", window.Name)
 			}
 		default:

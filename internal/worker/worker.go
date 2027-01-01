@@ -16,11 +16,11 @@ import (
 
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/command"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/config"
-	"github.com/the78mole/ClawDiggerTunnelVision/internal/control"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/engine"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/lists"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/mirror"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/platform"
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/rights"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/store"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/texts"
 )
@@ -58,8 +58,8 @@ type Worker struct {
 	unknown  sync.Map // jobs for which the platform has not told yet whether there is a conflict, and since when
 }
 
-func (w *Worker) repositories() control.Repositories {
-	return control.Repositories{Fixed: w.Settings.Repositories, Publish: w.Settings.Publish, Folder: w.Settings.Control, Now: w.Now}
+func (w *Worker) repositories() rights.Repositories {
+	return rights.NewRepositories(w.Settings, w.Store)
 }
 
 // Run works until the context ends, with as many reviews side by side as there are engines. Each has a container of its
@@ -243,7 +243,7 @@ func (r *review) pause(ctx context.Context, pause *engine.Pause) error {
 // @relation(REV-051, scope=function)
 func (r *review) tell(ctx context.Context, limit, hard bool, text string, values ...any) error {
 	w, job := r.worker, r.job
-	if r.repository == "" || job.Number == 0 || !w.repositories().Publishes(r.repository) {
+	if r.repository == "" || job.Number == 0 || !w.repositories().Publishes(ctx, r.repository) {
 		return nil
 	}
 	language := r.language

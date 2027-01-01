@@ -14,18 +14,17 @@ import (
 	"time"
 
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/config"
-	"github.com/the78mole/ClawDiggerTunnelVision/internal/control"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/engine"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/mirror"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/model"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/money"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/platform"
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/rights"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/store"
 )
 
 // Reasons of jobs that wait or end without a review.
 const (
-	inactive = "the repository is not active any more"
 	conflict = "merge conflict with the target branch"
 )
 
@@ -55,15 +54,13 @@ type review struct {
 	earlier  *store.Earlier
 	plan     engine.Plan
 	payer    *engine.Payer
+	budget   *store.Budget // of the access token that has ordered it
 }
 
 func (r *review) run(ctx context.Context) error {
 	w, job := r.worker, r.job
 	if job.Number == 0 {
 		return refused("reviews of whole repositories are not possible yet")
-	}
-	if job.Payer != "" { // fail closed: nobody checks the rights of an access token here so far
-		return refused("reviews for access tokens are not possible yet")
 	}
 	r.begun = job.Begun && job.Model != ""
 	_, number, name, err := w.Store.Place(ctx, job.Repository)
@@ -75,6 +72,9 @@ func (r *review) run(ctx context.Context) error {
 	r.repository, r.label = name, fmt.Sprintf("%s#%d", name, job.Number)
 	if !r.begun {
 		if err := r.look(ctx, number); err != nil {
+			return err
+		}
+		if err := r.ask(ctx); err != nil {
 			return err
 		}
 	}
@@ -102,10 +102,12 @@ func (r *review) run(ctx context.Context) error {
 // look asks the platform again, because the job can have waited for a long time. What has begun is finished in any case.
 func (r *review) look(ctx context.Context, number int64) error {
 	w, job := r.worker, r.job
-	if w.repositories().Access(r.repository) != control.Full {
-		return skipped(inactive)
+	if active, err := w.repositories().IsActive(ctx, r.repository); err != nil {
+		return err
+	} else if !active {
+		return skipped(store.Inactive)
 	}
-	if _, isPaused, err := control.Folder(w.Settings.Control).PausedSince(r.repository); err != nil {
+	if _, isPaused, err := w.repositories().PausedSince(ctx, r.repository); err != nil {
 		return err
 	} else if isPaused {
 		return skipped(store.Paused)
@@ -135,6 +137,33 @@ func (r *review) look(ctx context.Context, number int64) error {
 	}
 	job.Target, job.Title, job.Body = target, pull.Title, pull.Body
 	return w.Store.Renew(ctx, job.Lease, target, pull.Title, pull.Body)
+}
+
+// ask once more whether the access token that has ordered this may still do that. Its budget only counts until the review
+// begins. What has begun is finished, as for the limits.
+//
+// @relation(REV-099, REV-100, scope=function)
+func (r *review) ask(ctx context.Context) error {
+	w, job := r.worker, r.job
+	if job.Payer == "" {
+		return nil
+	}
+	token, err := rights.NewTokens(w.Settings, w.Store, w.Now).ByID(ctx, job.Payer)
+	if errors.Is(err, rights.ErrNoToken) {
+		return refused("the access token that asked for it does not hold any more")
+	} else if err != nil {
+		return err
+	}
+	action, err := w.Store.ActionOf(ctx, job.Job, token.ID)
+	if err != nil && !errors.Is(err, store.ErrUnknown) {
+		return err
+	}
+	if !rights.MaySee(token, job.Repository) || rights.Level(token, action.Way) != rights.Write {
+		return refused("the access token that asked for it may not do that any more")
+	}
+	budget := rights.Budget(token, w.Settings.Limits.MonthStartsOn)
+	r.budget = &budget
+	return nil
 }
 
 // read gets the settings and rules from the target branch, so that a change cannot decide about its own review.
@@ -327,7 +356,7 @@ func (r *review) lead(ctx context.Context, repository *mirror.Repository, task e
 		return skipped(result.Skip)
 	}
 	if err := w.Store.KeepReview(ctx, job.Lease, store.Review{Base: r.base, Unread: r.plan.Unread, Findings: result.Findings, Model: r.kept.Model,
-		Lines: result.Lines, Data: result.Review, Text: result.Text}, w.repositories().Publishes(r.repository), w.Now()); err != nil {
+		Lines: result.Lines, Data: result.Review, Text: result.Text}, w.repositories().Publishes(ctx, r.repository), w.Now()); err != nil {
 		return err
 	}
 	slog.Info("reviewed", "job", job.Job, "name", r.label, "findings", result.Findings)
@@ -359,9 +388,16 @@ func (r *review) Plan(ctx context.Context, plan engine.Plan) error {
 	if err != nil {
 		return err
 	}
-	verdict, err := w.Store.Begin(ctx, job.Lease, dollars, r.payer.Limits, w.Now())
+	limits := r.payer.Limits
+	if r.budget != nil {
+		limits.Also = append(slices.Clone(limits.Also), *r.budget)
+	}
+	verdict, err := w.Store.Begin(ctx, job.Lease, dollars, limits, w.Now())
 	if err != nil {
 		return err
+	}
+	if verdict.Window == rights.BudgetName { // nobody waits for the next month
+		return refused(verdict.Reason)
 	}
 	if !verdict.Start && verdict.Ready.IsZero() {
 		return &notReviewed{state: "refused", reason: verdict.Reason, limit: true, hard: verdict.Hard}

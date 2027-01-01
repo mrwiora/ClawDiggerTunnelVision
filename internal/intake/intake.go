@@ -14,9 +14,10 @@ import (
 
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/approval"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/config"
-	"github.com/the78mole/ClawDiggerTunnelVision/internal/control"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/github"
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/order"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/platform"
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/rights"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/store"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/texts"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/wake"
@@ -86,8 +87,9 @@ type Intake struct {
 	settings     config.Settings
 	platform     Platform
 	store        *store.Store
-	repositories control.Repositories
-	people       control.Folder
+	repositories rights.Repositories
+	people       rights.People
+	desk         order.Desk
 	notes        wake.Folder
 	now          func() time.Time
 
@@ -101,9 +103,9 @@ type Intake struct {
 // New intake. now is the clock.
 func New(settings config.Settings, p Platform, s *store.Store, now func() time.Time) *Intake {
 	return &Intake{
-		settings: settings, platform: p, store: s, now: now, people: control.Folder(settings.Control), notes: wake.Folder(settings.Wake),
-		repositories: control.Repositories{Fixed: settings.Repositories, Publish: settings.Publish, Folder: settings.Control, Now: now},
-		known:        map[string]*known{}, decided: map[place]string{}, seen: map[place]string{}, unmarked: map[int64]string{},
+		settings: settings, platform: p, store: s, now: now, people: rights.People{Store: s}, notes: wake.Folder(settings.Wake),
+		repositories: rights.NewRepositories(settings, s), desk: order.Desk{Platform: p, Store: s, Now: now},
+		known: map[string]*known{}, decided: map[place]string{}, seen: map[place]string{}, unmarked: map[int64]string{},
 	}
 }
 
@@ -131,8 +133,8 @@ func (i *Intake) Run(ctx context.Context) {
 //
 // @relation(REV-123, scope=function)
 func (i *Intake) Poll(ctx context.Context) {
-	for _, name := range i.active() {
-		_, isPaused, err := i.people.PausedSince(name) // no webhook tells the end of a pause
+	for _, name := range i.active(ctx) {
+		_, isPaused, err := i.repositories.PausedSince(ctx, name) // no webhook tells the end of a pause
 		if isPaused || err != nil || !i.now().Before(i.of(name).look) {
 			i.look(ctx, name, false)
 		}
@@ -143,7 +145,7 @@ func (i *Intake) Poll(ctx context.Context) {
 //
 // @relation(REV-022, REV-123, scope=function)
 func (i *Intake) Wake(ctx context.Context) {
-	active := i.active()
+	active := i.active(ctx)
 	_ = i.notes.DropOthers(active) // reported below, as soon as a note matters
 	for _, name := range active {
 		named, err := i.notes.Take(name)
@@ -162,8 +164,8 @@ func (i *Intake) Wake(ctx context.Context) {
 	}
 }
 
-func (i *Intake) active() []string {
-	active, err := i.repositories.Active()
+func (i *Intake) active(ctx context.Context) []string {
+	active, err := i.repositories.Active(ctx)
 	if err != nil {
 		slog.Error("the repositories of the web page are not readable", "error", err)
 	}
@@ -209,7 +211,7 @@ func (i *Intake) lookAt(ctx context.Context, name string) (settled bool, err err
 	if err != nil {
 		return false, err
 	}
-	publishes := i.repositories.Publishes(name)
+	publishes := i.repositories.Publishes(ctx, name)
 	if publishes { // first, because the rest takes long or can fail
 		if err := i.takeBackOld(ctx, name, id, pulls); err != nil {
 			return false, err
@@ -292,7 +294,7 @@ func (i *Intake) find(ctx context.Context, name string, id int64, pulls []platfo
 	for _, number := range dropped {
 		slog.Info("no review", "repository", name, "number", number, "reason", closed)
 	}
-	_, isPaused, err := i.people.PausedSince(name)
+	_, isPaused, err := i.repositories.PausedSince(ctx, name)
 	if err != nil {
 		return false, err
 	}
@@ -311,11 +313,11 @@ func (i *Intake) find(ctx context.Context, name string, id int64, pulls []platfo
 //
 // @relation(REV-128, scope=function)
 func (i *Intake) firstLook(ctx context.Context, name string, id int64, pulls []platform.Pull) (first bool, err error) {
-	anew, err := i.people.BeginsAnew(name)
+	about, err := i.store.Known(ctx, i.settings.URL, name)
 	if err != nil {
 		return false, err
 	}
-	if anew {
+	if about.Anew {
 		if err := i.store.Forget(ctx, id); err != nil {
 			return false, err
 		}
@@ -331,7 +333,7 @@ func (i *Intake) firstLook(ctx context.Context, name string, id int64, pulls []p
 		return false, err
 	}
 	slog.Info("open pull requests are left out", "repository", name, "count", len(pulls))
-	return true, i.people.FinishFirstLook(name)
+	return true, nil
 }
 
 // consider one pull request. false: another look has to find a push during its review.
@@ -367,12 +369,12 @@ func (i *Intake) consider(ctx context.Context, name string, id int64, pull platf
 	} else if isPaused {
 		order.Skip = paused
 	}
-	_, isNew, err := i.add(ctx, name, id, pull, order)
+	_, isNew, err := i.desk.Add(ctx, name, id, pull, order)
 	if err != nil {
 		return false, err
 	}
 	// Once per pull request, and not again for every push.
-	if isNew && order.Skip == paused && (latest == nil || latest.Reason != paused) && i.repositories.Publishes(name) {
+	if isNew && order.Skip == paused && (latest == nil || latest.Reason != paused) && i.repositories.Publishes(ctx, name) {
 		t, err := i.texts(ctx, name)
 		if err != nil {
 			return false, err
@@ -396,31 +398,14 @@ func goesOn(latest store.Seen, pull platform.Pull, isPaused bool) bool {
 	return false
 }
 
-// add a job. The target branch goes on, and its state of now belongs to the review, also if the pull request is merged
-// before a review starts that somebody asked for.
-func (i *Intake) add(ctx context.Context, name string, id int64, pull platform.Pull, order store.Order) (job int64, isNew bool, err error) {
-	order.Repository, order.Number, order.Head, order.Target = id, pull.Number, pull.Head, pull.Base
-	order.Title, order.Body = pull.Title, pull.Body
-	if pull.Open {
-		if order.Target, err = i.platform.NewestCommit(ctx, name, pull.BaseBranch); err != nil {
-			return 0, false, err
-		}
-	}
-	job, isNew, err = i.store.Add(ctx, order, i.now())
-	if isNew && err == nil {
-		slog.Info("a job was added", "repository", name, "number", pull.Number, "job", job, "skipped", order.Skip)
-	}
-	return job, isNew, err
-}
-
 // mayBeReviewed also gives the group of the author.
 //
 // @relation(REV-020, REV-031, scope=function)
 func (i *Intake) mayBeReviewed(ctx context.Context, name string, pull platform.Pull) (allowed bool, group string, err error) {
-	if i.people.IsBlocked(i.settings.Block, pull.AuthorID, pull.Author) {
+	if i.people.IsBlocked(ctx, i.settings.Block, pull.AuthorID, pull.Author) {
 		return false, "", nil
 	}
-	named := i.people.IsListed(i.settings.Allow, pull.AuthorID, pull.Author)
+	named := i.people.IsListed(ctx, i.settings.Allow, pull.AuthorID, pull.Author)
 	if !named && len(i.settings.Authors) == 0 {
 		return false, "", nil
 	}
@@ -560,7 +545,7 @@ func (i *Intake) WriteNotes(ctx context.Context) {
 }
 
 func (i *Intake) writeNote(ctx context.Context, note store.Note) error {
-	if !i.repositories.Publishes(note.Repository) { // switched off since then
+	if !i.repositories.Publishes(ctx, note.Repository) { // switched off since then
 		return i.store.RemoveNote(ctx, note.ID)
 	}
 	err := i.writeOnce(ctx, note)

@@ -182,16 +182,26 @@ func (w *world) wrote(want ...string) {
 	}
 }
 
-func (w *world) set(name, text string) {
+// known is what the database has about the repository.
+func (w *world) known() store.Known {
 	w.t.Helper()
-	if err := os.WriteFile(filepath.Join(w.folder, "control", name), []byte(text), 0o600); err != nil {
+	found, err := w.intake.store.Known(ctx, "https://github.com", "a/b")
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return found
+}
+
+func (w *world) pause() {
+	w.t.Helper()
+	if err := w.intake.store.Pause(ctx, w.known().ID, w.now); err != nil {
 		w.t.Fatal(err)
 	}
 }
 
-func (w *world) remove(name string) {
+func (w *world) endPause() {
 	w.t.Helper()
-	if err := os.Remove(filepath.Join(w.folder, "control", name)); err != nil {
+	if err := w.intake.store.EndPause(ctx, w.known().ID); err != nil {
 		w.t.Fatal(err)
 	}
 }
@@ -420,7 +430,7 @@ func TestWhoIsReviewed(t *testing.T) {
 // @relation(REV-049, REV-119, scope=function)
 func TestPause(t *testing.T) {
 	w := started(t, "")
-	w.set("pause-a%2Fb", "")
+	w.pause()
 	w.push(1, "x")
 	w.poll()
 	w.expect(1, "x", "skipped", paused)
@@ -430,7 +440,7 @@ func TestPause(t *testing.T) {
 	w.poll()
 	w.expect(1, "y", "skipped", paused)
 	w.wrote("seen 1000", "has not carried out the command") // not once more about the pause itself
-	w.remove("pause-a%2Fb")
+	w.endPause()
 	w.poll()
 	w.expect(1, "y", "waiting", "")
 	w.wrote()
@@ -441,13 +451,13 @@ func TestCommitThatComesBackDuringAPause(t *testing.T) {
 	w.push(1, "x")
 	w.say("@digger review deep force", "mole")
 	w.poll()
-	w.set("pause-a%2Fb", "")
+	w.pause()
 	w.push(1, "y")
 	w.poll()
 	w.push(1, "x")
 	w.poll()
 	w.expect(1, "x", "skipped", paused)
-	w.remove("pause-a%2Fb")
+	w.endPause()
 	w.poll()
 	w.expect(1, "x", "waiting", "")
 	if got := w.latest(1); got.Requested || got.Deep || got.Force {
@@ -481,7 +491,9 @@ func TestActivatedAgainBeginsAnew(t *testing.T) {
 	w.now = w.now.Add(time.Hour)
 	w.review(0)
 	w.push(2, "y")
-	w.set("first-a%2Fb", "")
+	if err := w.intake.store.Activate(ctx, w.known().ID, store.Publish); err != nil {
+		t.Fatal(err)
+	}
 	w.push(1, "x2")
 	w.poll()
 	w.expect(1, "x2", "before", "was open before the service started")
@@ -641,8 +653,8 @@ func TestLooksLessOftenOnlyWhileWebhooksArrive(t *testing.T) {
 		{"without webhooks", func() {}, 20, 20},
 		{"once more soon", func() { w.webhook("a/b") }, 1, 1},
 		{"then seldom", func() {}, 20, 2},
-		{"the end of a pause", func() { w.set("pause-a%2Fb", "") }, 10, 10},
-		{"after it", func() { w.remove("pause-a%2Fb"); w.minutes(1) }, 9, 0},
+		{"the end of a pause", func() { w.pause() }, 10, 10},
+		{"after it", func() { w.endPause(); w.minutes(1) }, 9, 0},
 		{"after a failure", func() {
 			w.fail["OpenPulls"] = &github.Error{Status: 502}
 			w.webhook("a/b")
@@ -987,7 +999,7 @@ func TestApprovalIsSwitchedOff(t *testing.T) {
 		w.is()
 	}
 	w := desk(t, 0)
-	w.set("pause-a%2Fb", "")
+	w.pause()
 	w.is()
 }
 
