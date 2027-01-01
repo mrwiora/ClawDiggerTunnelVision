@@ -2,8 +2,6 @@
 
 This writes down what the library of Anthropic makes of invented streams, and ``internal/claude`` and ``internal/model``
 have to come to the same. After a change: ``CLAWDIGGER_WRITE_CASES=1 pytest tests/test_go_claude.py``.
-
-@relation(REV-903, scope=file)
 """
 
 from __future__ import annotations
@@ -97,7 +95,7 @@ def test_costs_are_up_to_date() -> None:
 
 
 class Listener:
-    """Takes what the engine asks for, and answers like the model."""
+    """Takes what the engine asks for, and answers like the model. @relation(REV-903, scope=class)"""
 
     def __init__(self) -> None:
         self.requests: list[Any] = []
@@ -114,7 +112,7 @@ class Listener:
 
 
 def test_requests_are_up_to_date() -> None:
-    """Go has to let through what the engine really sends."""
+    """Go has to let through what the engine really sends. @relation(REV-903, scope=function)"""
     found = []
     schema = {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"], "additionalProperties": False}
     for hour in (False, True):

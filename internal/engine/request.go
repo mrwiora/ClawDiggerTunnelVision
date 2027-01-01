@@ -200,6 +200,9 @@ func said(raw json.RawMessage) (json.RawMessage, error) {
 	}
 	switch kind {
 	case "text", "thinking", "redacted_thinking", "tool_use":
+		if _, ok := found["cache_control"]; ok { // the model writes none, and it would change the price
+			return nil, errors.New("another cache than agreed")
+		}
 		return json.Marshal(found) // every name once
 	}
 	return nil, errors.New("the model does not say that here")

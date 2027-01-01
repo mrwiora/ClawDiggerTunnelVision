@@ -204,14 +204,6 @@ func (s *Store) held(ctx context.Context, lease Lease, change string, values ...
 	return changed(result, err, ErrLeaseLost)
 }
 
-// KeepAnswer of the model, so that an interrupted review does not pay for it again.
-func (s *Store) KeepAnswer(ctx context.Context, lease Lease, part, step int, data []byte) error {
-	result, err := s.db.ExecContext(ctx, "INSERT INTO answers (job, part, step, data) SELECT id, ?, ?, ? FROM jobs "+
-		"WHERE id = ? AND lease = ? AND state = 'running' ON CONFLICT DO UPDATE SET data = excluded.data",
-		part, step, data, lease.Job, lease.number)
-	return changed(result, err, ErrLeaseLost)
-}
-
 // Answer that was kept, or ErrUnknown.
 func (s *Store) Answer(ctx context.Context, job int64, part, step int) (data []byte, err error) {
 	err = s.db.QueryRowContext(ctx, "SELECT data FROM answers WHERE job = ? AND part = ? AND step = ?", job, part, step).Scan(&data)

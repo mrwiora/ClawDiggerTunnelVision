@@ -255,7 +255,7 @@ func TestTwoWorkersNeverHaveTheSamePullRequest(t *testing.T) {
 func TestWorkerThatDisappears(t *testing.T) {
 	s, _ := filled(t, 1)
 	old := claim(t, s, start)
-	if err := s.KeepAnswer(ctx, old.Lease, 0, 1, []byte("paid")); err != nil {
+	if err := s.Paid(ctx, old.Lease, "", "x", 0, Place{0, 1}, []byte("paid"), start); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Alive(ctx, old.Lease, start.Add(50*time.Second), time.Minute); err != nil {
@@ -275,7 +275,7 @@ func TestWorkerThatDisappears(t *testing.T) {
 	// The old worker was only slow, and must not disturb the new one.
 	for name, err := range map[string]error{
 		"alive": s.Alive(ctx, old.Lease, now, time.Hour), "finish": s.Finish(ctx, old.Lease, "done", ""),
-		"postpone": s.Postpone(ctx, old.Lease, now, ""), "answer": s.KeepAnswer(ctx, old.Lease, 0, 1, []byte("x")),
+		"postpone": s.Postpone(ctx, old.Lease, now, ""), "answer": s.Paid(ctx, old.Lease, "", "x", 0, Place{0, 1}, []byte("x"), start),
 	} {
 		if !errors.Is(err, ErrLeaseLost) {
 			t.Error(name, err)
@@ -820,7 +820,7 @@ func TestSkippedOrderReplacesNothingThatHasBegun(t *testing.T) {
 		s, _ := filled(t, 1)
 		job := claim(t, s, start)
 		if paid {
-			if err := s.KeepAnswer(ctx, job.Lease, 0, 0, []byte("x")); err != nil {
+			if err := s.Paid(ctx, job.Lease, "", "x", 0, Place{0, 0}, []byte("x"), start); err != nil {
 				t.Fatal(err)
 			}
 		}

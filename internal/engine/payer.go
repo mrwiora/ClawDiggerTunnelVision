@@ -68,40 +68,39 @@ type kept struct {
 
 // Message gives the answer to the next request of the engine.
 func (p *Payer) Message(ctx context.Context, request *Request) (*Answer, error) {
-	step := p.step
+	at := store.Place{Part: p.Part, Step: p.step}
 	p.step++
 	sum := sha256.Sum256(request.Body)
 	question := hex.EncodeToString(sum[:])
-	known, err := p.load(ctx, step)
+	known, err := p.load(ctx, at)
 	if err != nil {
 		return nil, err
 	}
 	if known.Question != question { // such as after a change of the lists
 		if known.Batch != "" {
-			if err := p.takeBack(ctx, known.Batch); err != nil {
+			if err := p.Store.TakeBack(ctx, p.Lease, known.Batch, at); err != nil {
 				return nil, err
 			}
 		}
-		known = kept{Question: question}
+		known = kept{}
 	}
 	if known.Answer != nil {
 		return known.Answer, nil
 	}
 	if known.Batch != "" {
-		answer, err := p.fetch(ctx, step, known)
+		answer, err := p.fetch(ctx, at, known)
 		if answer != nil || err != nil {
 			return answer, err
 		}
-		return p.send(ctx, step, question, request) // the model has not begun with it
 	}
-	if p.Batch && !p.Hurry {
-		return nil, p.order(ctx, step, question, request)
+	if p.Batch && !p.Hurry && known.Batch == "" {
+		return nil, p.order(ctx, at, question, request)
 	}
-	return p.send(ctx, step, question, request)
+	return p.send(ctx, at, question, request)
 }
 
-func (p *Payer) load(ctx context.Context, step int) (found kept, err error) {
-	data, err := p.Store.Answer(ctx, p.Lease.Job, p.Part, step)
+func (p *Payer) load(ctx context.Context, at store.Place) (found kept, err error) {
+	data, err := p.Store.Answer(ctx, p.Lease.Job, at.Part, at.Step)
 	if errors.Is(err, store.ErrUnknown) {
 		return kept{}, nil
 	}
@@ -109,14 +108,6 @@ func (p *Payer) load(ctx context.Context, step int) (found kept, err error) {
 		err = json.Unmarshal(data, &found)
 	}
 	return found, err
-}
-
-func (p *Payer) keep(ctx context.Context, step int, found kept) error {
-	data, err := json.Marshal(found)
-	if err != nil {
-		return err
-	}
-	return p.Store.KeepAnswer(ctx, p.Lease, p.Part, step, data)
 }
 
 // reserve makes sure that the limits have room.
@@ -131,51 +122,71 @@ func (p *Payer) reserve(ctx context.Context, most money.Money) error {
 	return nil
 }
 
-// spend writes down a cost that the API has told, also if the review ends in this moment.
-func (p *Payer) spend(ctx context.Context, used model.Usage, batched bool) error {
-	cost, err := model.Cost(p.Model, used, batched)
+// paid writes down an answer and its cost, also if the review ends in this moment.
+func (p *Payer) paid(ctx context.Context, at store.Place, question, batch string, message *claude.Message) (*Answer, error) {
+	cost, err := model.Cost(p.Model, message.Usage, batch != "")
 	if err != nil {
-		return err
+		return nil, err
 	}
-	return p.Store.Spend(context.WithoutCancel(ctx), p.Lease, p.Model, cost, p.Now())
+	answer := &Answer{Message: message.Data, Batched: batch != ""}
+	data, err := json.Marshal(kept{Question: question, Answer: answer})
+	if err != nil {
+		return nil, err
+	}
+	return answer, p.Store.Paid(context.WithoutCancel(ctx), p.Lease, batch, p.Model, cost, at, data, p.Now())
 }
 
-func (p *Payer) send(ctx context.Context, step int, question string, request *Request) (*Answer, error) {
+func (p *Payer) send(ctx context.Context, at store.Place, question string, request *Request) (*Answer, error) {
 	if err := p.reserve(ctx, request.Most); err != nil {
 		return nil, err
 	}
 	within, cancel := context.WithTimeout(ctx, patience)
 	defer cancel()
 	message, failed := p.Claude.Send(within, request.Body)
-	used := model.Usage{}
-	if message != nil {
-		used = message.Usage
+	if failed == nil {
+		return p.paid(ctx, at, question, "", message)
 	}
-	if err := p.spend(ctx, used, false); err != nil {
+	cost := money.Money(0)
+	if message != nil {
+		var err error
+		if cost, err = model.Cost(p.Model, message.Usage, false); err != nil {
+			return nil, err
+		}
+	}
+	if err := p.Store.Spend(context.WithoutCancel(ctx), p.Lease, p.Model, cost, p.Now()); err != nil {
 		return nil, err
 	}
-	if failed != nil {
-		return nil, p.problem(ctx, failed)
-	}
-	answer := &Answer{Message: message.Data}
-	return answer, p.keep(ctx, step, kept{Question: question, Answer: answer})
+	return nil, p.problem(ctx, failed)
 }
 
 // order puts the request into a batch. Its answer comes later.
-func (p *Payer) order(ctx context.Context, step int, question string, request *Request) error {
-	if err := p.reserve(ctx, (request.Most+1)/2); err != nil {
+func (p *Payer) order(ctx context.Context, at store.Place, question string, request *Request) error {
+	most := (request.Most + 1) / 2
+	if err := p.reserve(ctx, most); err != nil {
 		return err
 	}
-	id, err := p.Claude.CreateBatch(ctx, request.Body)
-	if err != nil {
-		if err := p.spend(ctx, model.Usage{}, true); err != nil {
+	within, cancel := context.WithTimeout(ctx, patience)
+	defer cancel()
+	id, failed := p.Claude.CreateBatch(within, request.Body)
+	always := context.WithoutCancel(ctx)
+	if failed != nil {
+		cost := money.Money(0)
+		var api *claude.Error
+		if !errors.As(failed, &api) || api.Status == 0 || api.Status >= 500 && api.Status != 529 {
+			// The batch can exist, and nobody knows its ID. So it counts with the most that it can cost.
+			cost = most
+		}
+		if err := p.Store.Spend(always, p.Lease, p.Model, cost, p.Now()); err != nil {
 			return err
 		}
-		return p.problem(ctx, err)
+		return p.problem(ctx, failed)
 	}
-	if err := p.keep(ctx, step, kept{Question: question, Batch: id}); err != nil {
-		// Somebody else has the job now, and does not know this batch.
-		return errors.Join(err, p.takeBack(context.WithoutCancel(ctx), id))
+	data, err := json.Marshal(kept{Question: question, Batch: id})
+	if err != nil {
+		return err
+	}
+	if err := p.Store.Ordered(always, p.Lease, store.Batch{ID: id, Job: p.Lease.Job, Model: p.Model}, most, at, data); err != nil {
+		return err
 	}
 	return p.waiting()
 }
@@ -185,11 +196,11 @@ func (p *Payer) waiting() error {
 }
 
 // fetch gives the answer of a batch, or nil if the request has to go out again.
-func (p *Payer) fetch(ctx context.Context, step int, known kept) (*Answer, error) {
+func (p *Payer) fetch(ctx context.Context, at store.Place, known kept) (*Answer, error) {
 	ended, err := p.Claude.Ended(ctx, known.Batch)
 	if err == nil && !ended {
 		if p.Hurry {
-			return nil, p.takeBack(ctx, known.Batch)
+			return nil, p.Store.TakeBack(ctx, p.Lease, known.Batch, at)
 		}
 		return nil, p.waiting()
 	}
@@ -197,31 +208,32 @@ func (p *Payer) fetch(ctx context.Context, step int, known kept) (*Answer, error
 	if err == nil {
 		result, err = p.Claude.Result(ctx, known.Batch)
 	}
-	var api *claude.Error
-	if errors.As(err, &api) && !api.Temporary() { // such as one that no longer exists
-		result = claude.Result{Failed: api.Error()}
-	} else if err != nil {
-		return nil, p.problem(ctx, err)
+	if isGone(err) {
+		result, err = claude.Result{Failed: "it no longer exists"}, nil
 	}
-	if result.Failed != "" {
-		if err := p.keep(ctx, step, kept{}); err != nil {
-			return nil, err
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
 		}
-		return nil, Refused("the batch failed: " + result.Failed)
+		// Also after an error that stays, such as a wrong key: the batch is there, and will cost something.
+		return nil, &Pause{Until: p.Now().Add(apiPause), Reason: err.Error(), API: true}
 	}
-	if result.Message == nil {
-		return nil, nil //nolint:nilnil // described above
+	if result.Message != nil {
+		return p.paid(ctx, at, known.Question, known.Batch, result.Message)
 	}
-	if err := p.spend(ctx, result.Message.Usage, true); err != nil {
+	// The API takes no money for an error, and for what the model has not begun with.
+	if err := p.Store.Paid(ctx, p.Lease, known.Batch, p.Model, 0, at, []byte("{}"), p.Now()); err != nil {
 		return nil, err
 	}
-	answer := &Answer{Message: result.Message.Data, Batched: true}
-	return answer, p.keep(ctx, step, kept{Question: known.Question, Answer: answer})
+	if result.Failed != "" {
+		return nil, Refused("the batch failed: " + result.Failed)
+	}
+	return nil, nil //nolint:nilnil // described above
 }
 
-// takeBack leaves the rest to Settle, because the API needs some time to cancel a batch.
-func (p *Payer) takeBack(ctx context.Context, batch string) error {
-	return p.Store.TakeBack(ctx, store.Batch{ID: batch, Job: p.Lease.Job, Model: p.Model})
+func isGone(err error) bool {
+	var api *claude.Error
+	return errors.As(err, &api) && api.Status == 404
 }
 
 // problem decides whether the review can go on later, or the engine has to know.
@@ -236,9 +248,9 @@ func (p *Payer) problem(ctx context.Context, err error) error {
 	return &Pause{Until: p.Now().Add(apiPause), Reason: err.Error(), API: true}
 }
 
-// Settle cancels the batches that were taken back, and writes down what they have cost all the same.
+// Settle cancels the batches for whose answer nobody waits, and writes down what they have cost all the same.
 func Settle(ctx context.Context, from *store.Store, api Claude, now time.Time) error {
-	batches, err := from.TakenBack(ctx)
+	batches, err := from.Abandoned(ctx)
 	var problems []error
 	for _, batch := range batches {
 		if err := settle(ctx, from, api, batch, now); err != nil {
@@ -260,11 +272,7 @@ func settle(ctx context.Context, from *store.Store, api Claude, batch store.Batc
 		}
 		result, err = api.Result(ctx, batch.ID)
 	}
-	var problem *claude.Error
-	if errors.As(err, &problem) && problem.Status == 404 { // nothing is known about it any more
-		return from.Settle(ctx, batch, 0, now)
-	}
-	if err != nil {
+	if err != nil && !isGone(err) {
 		return err
 	}
 	var cost money.Money

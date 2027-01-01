@@ -82,7 +82,7 @@ func TestHostileRequests(t *testing.T) {
 		{`{"text":"T","type":"text"}`, `{"type":"text","type":"image","text":"T"}`}, {`{"text":"T","type":"text"}`, `7`},
 		{`"is_error":false`, `"is_error":false,"cache_control":{"type":"ephemeral"}`}, {`"is_error":false`, `"is_error":"no"`},
 		{`"type":"thinking"`, `"type":"server_tool_use"`}, {`"type":"thinking"`, `"type":"mcp_tool_use"`}, {`"type":"thinking"`, `"type":"image"`},
-		{`"type":"thinking"`, `"type":5`}, {`"cache_control":{"type":"ephemeral"}`, `"cache_control":{"type":"ephemeral","ttl":"1h"}`},
+		{`"type":"thinking"`, `"type":5`}, {`"type":"thinking"`, `"type":"thinking","cache_control":{"type":"ephemeral","ttl":"1h"}`}, {`"cache_control":{"type":"ephemeral"}`, `"cache_control":{"type":"ephemeral","ttl":"1h"}`},
 	} {
 		changed := strings.Replace(good, change[0], change[1], 1)
 		if changed == good {
