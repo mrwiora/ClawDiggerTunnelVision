@@ -63,8 +63,6 @@ func (w *Worker) repositories() control.Repositories {
 
 // Run works until the context ends, with as many reviews side by side as there are engines. Each has a container of its
 // own, and these are their sockets.
-//
-// @relation(REV-904, scope=function)
 func (w *Worker) Run(ctx context.Context, engines []string) {
 	var all sync.WaitGroup
 	for _, socket := range engines {

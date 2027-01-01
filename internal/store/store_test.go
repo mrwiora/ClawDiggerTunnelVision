@@ -255,7 +255,7 @@ func TestTwoWorkersNeverHaveTheSamePullRequest(t *testing.T) {
 func TestWorkerThatDisappears(t *testing.T) {
 	s, _ := filled(t, 1)
 	old := claim(t, s, start)
-	if err := s.KeepAnswer(ctx, old.Lease, 0, 1, []byte("paid")); err != nil {
+	if err := s.Paid(ctx, old.Lease, "", "x", 0, Place{0, 1}, []byte("paid"), start); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Alive(ctx, old.Lease, start.Add(50*time.Second), time.Minute); err != nil {
@@ -275,7 +275,7 @@ func TestWorkerThatDisappears(t *testing.T) {
 	// The old worker was only slow, and must not disturb the new one.
 	for name, err := range map[string]error{
 		"alive": s.Alive(ctx, old.Lease, now, time.Hour), "finish": s.Finish(ctx, old.Lease, "done", ""),
-		"postpone": s.Postpone(ctx, old.Lease, now, ""), "answer": s.KeepAnswer(ctx, old.Lease, 0, 1, []byte("x")),
+		"postpone": s.Postpone(ctx, old.Lease, now, ""), "answer": s.Paid(ctx, old.Lease, "", "x", 0, Place{0, 1}, []byte("x"), start),
 	} {
 		if !errors.Is(err, ErrLeaseLost) {
 			t.Error(name, err)
@@ -820,7 +820,7 @@ func TestSkippedOrderReplacesNothingThatHasBegun(t *testing.T) {
 		s, _ := filled(t, 1)
 		job := claim(t, s, start)
 		if paid {
-			if err := s.KeepAnswer(ctx, job.Lease, 0, 0, []byte("x")); err != nil {
+			if err := s.Paid(ctx, job.Lease, "", "x", 0, Place{0, 0}, []byte("x"), start); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -872,5 +872,79 @@ func TestCommandsBelongToTheirRepository(t *testing.T) {
 		if done := must[bool](t)(s.CommandDone(ctx, repository, 77)); done != want {
 			t.Error(repository, done)
 		}
+	}
+}
+
+func TestWhatAReviewKeeps(t *testing.T) {
+	s, _ := filled(t, 1)
+	ctx, job := t.Context(), claim(t, s, start)
+	if job.Begun || job.Kept != (Kept{}) || job.Attempts != 0 {
+		t.Errorf("%+v", job)
+	}
+	kept := Kept{Model: "m", Marker: "x", Batched: time.UnixMilli(5)}
+	earlier, later := `{"steps":["a","b"],"done":1}`, `{"steps":["a","b"],"done":2}`
+	for _, err := range []error{s.Keep(ctx, job.Lease, kept), s.KeepProgress(ctx, job.Lease, []byte(later)), s.KeepProgress(ctx, job.Lease, []byte(earlier)),
+		s.Renew(ctx, job.Lease, "t", "T", "B"), s.Retry(ctx, job.Lease, start, "down")} {
+		if err != nil {
+			t.Error(err)
+		}
+	}
+	var progress string
+	if err := s.db.QueryRowContext(ctx, "SELECT progress FROM jobs WHERE id = ?", job.Job).Scan(&progress); err != nil || progress != later {
+		t.Error(progress, err)
+	}
+	old := job.Lease
+	job = claim(t, s, start)
+	if job.Kept != kept || job.Attempts != 1 || job.Reason != "down" || job.Target != "t" || job.Title != "T" || job.Body != "B" || job.Crashes != 0 {
+		t.Errorf("%+v", job)
+	}
+	for name, err := range map[string]error{"keep": s.Keep(ctx, old, Kept{}), "progress": s.KeepProgress(ctx, old, []byte("{}")),
+		"renew": s.Renew(ctx, old, "", "", ""), "retry": s.Retry(ctx, old, start, "")} {
+		if !errors.Is(err, ErrLeaseLost) {
+			t.Error(name, err)
+		}
+	}
+	if job := claim(t, s, start.Add(2*time.Hour)); job.Attempts != 1 {
+		t.Error("the attempt of another worker counts", job.Attempts)
+	}
+}
+
+func TestSizesAndTold(t *testing.T) {
+	s, _ := filled(t, 1)
+	ctx, job := t.Context(), claim(t, s, start)
+	tell := func(want bool) {
+		t.Helper()
+		if news, err := s.TellOnce(ctx, job.Repository, job.Number, "limit"); news != want || err != nil {
+			t.Error(news, err)
+		}
+	}
+	tell(true)
+	tell(false)
+	if before, err := s.Before(ctx, job); before != nil || err != nil {
+		t.Error(before, err)
+	}
+	if err := s.Spend(ctx, job.Lease, "m", 7, start); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.KeepReview(ctx, job.Lease, Review{Base: "b", Unread: []string{"x"}, Model: "m", Lines: 9, Data: []byte("{}"), Text: "T"}, false, start); err != nil {
+		t.Fatal(err)
+	}
+	tell(true) // after a review, the next wait is news
+	if sizes, err := s.Sizes(ctx, "m"); err != nil || len(sizes) != 1 || sizes[0] != (Size{9, 7}) {
+		t.Error(sizes, err)
+	}
+	if sizes, err := s.Sizes(ctx, "other"); err != nil || len(sizes) != 0 {
+		t.Error(sizes, err)
+	}
+	next := *job
+	next.Job++
+	if before, err := s.Before(ctx, &next); err != nil || before == nil || before.Job != job.Job || len(before.Unread) != 1 {
+		t.Error(before, err)
+	}
+	if _, number, name, err := s.Place(ctx, job.Repository); number == 0 || name == "" || err != nil {
+		t.Error(number, name, err)
+	}
+	if _, _, _, err := s.Place(ctx, 999); !errors.Is(err, ErrUnknown) {
+		t.Error(err)
 	}
 }

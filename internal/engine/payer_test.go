@@ -1,11 +1,11 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -26,7 +26,8 @@ type fake struct {
 	ended   bool
 	result  claude.Result
 	problem error
-	partial bool // what was paid before the problem
+	partial bool   // what was paid before the problem
+	id      string // of the next batch
 }
 
 var dollar = model.Usage{Output: 50_000}
@@ -44,7 +45,7 @@ func (f *fake) Send(_ context.Context, request []byte) (*claude.Message, error) 
 }
 
 func (f *fake) CreateBatch(_ context.Context, request []byte) (string, error) {
-	return "b1", f.note("batch " + string(request))
+	return cmp.Or(f.id, "b1"), f.note("batch " + string(request))
 }
 
 func (f *fake) Ended(_ context.Context, id string) (bool, error) {
@@ -95,6 +96,15 @@ func (w *world) claim() {
 	w.job = job
 }
 
+// claimAgain gives the job to a new worker.
+func (w *world) claimAgain() {
+	w.Helper()
+	if err := w.store.Postpone(w.Context(), w.job.Lease, w.now, ""); err != nil {
+		w.Fatal(err)
+	}
+	w.claim()
+}
+
 // payer of a new attempt.
 func (w *world) payer() *Payer {
 	hard := store.Limit{Amount: 5 * store.Dollar, Hard: true}
@@ -115,6 +125,18 @@ func (w *world) called(want ...string) {
 		w.Errorf("called %s", got)
 	}
 	w.api.calls = nil
+}
+
+// order puts a request for something else into a batch.
+func (w *world) order(id string) {
+	w.Helper()
+	w.api.id, w.api.problem = id, nil
+	payer := w.payer()
+	payer.Batch, payer.Part = true, 9
+	var pause *Pause
+	if _, err := payer.Message(w.Context(), ask(`"`+id+`"`)); !errors.As(err, &pause) || pause.API {
+		w.Fatal(err)
+	}
 }
 
 func ask(body string) *Request { return &Request{Body: []byte(body), Most: store.Dollar} }
@@ -270,18 +292,90 @@ func TestHurryTakesABatchBack(t *testing.T) {
 	settle()
 	w.called("look b1", "result b1")
 	w.spent(store.Dollar * 3 / 2)
-	left, err := w.store.TakenBack(t.Context())
-	if err != nil || !reflect.DeepEqual(left, []store.Batch(nil)) {
-		t.Error(left, err)
+	w.order("b2")
+	if err := w.store.Finish(t.Context(), w.job.Lease, "done", ""); err != nil {
+		t.Fatal(err)
 	}
-	_ = w.store.TakeBack(t.Context(), store.Batch{ID: "b2", Job: w.job.Job, Model: opus})
-	w.api.problem = &claude.Error{Status: 500}
+	w.api.calls, w.api.problem = nil, &claude.Error{Status: 500}
 	if err := Settle(t.Context(), w.store, w.api, noon); err == nil {
 		t.Error("a problem is silent")
 	}
 	w.api.problem = &claude.Error{Status: 404}
 	settle()
-	if left, _ := w.store.TakenBack(t.Context()); len(left) != 0 {
+	if left, err := w.store.Abandoned(t.Context()); len(left) != 0 || err != nil {
 		t.Error("a batch that is gone is asked for again and again")
 	}
+}
+
+func TestBatchesCountUntilTheirCostIsKnown(t *testing.T) {
+	w := begin(t)
+	for _, id := range []string{"b1", "b2", "b3", "b4", "b5", "b6", "b7", "b8", "b9"} { // half a dollar each
+		w.order(id)
+	}
+	w.now = noon.Add(4 * time.Hour) // much longer than a request takes
+	w.claimAgain()
+	var pause *Pause
+	if _, err := w.payer().Message(t.Context(), ask("1")); !errors.As(err, &pause) {
+		t.Error("the batches and the request together are above the hard limit", err)
+	}
+	// Somebody pushes, so nobody asks for the answers any more. They cost money all the same.
+	if err := w.store.Finish(t.Context(), w.job.Lease, "skipped", "x"); err != nil {
+		t.Fatal(err)
+	}
+	w.api.ended, w.api.result = true, claude.Result{Message: &claude.Message{Usage: dollar}}
+	for range 2 {
+		if err := Settle(t.Context(), w.store, w.api, w.now); err != nil {
+			t.Error(err)
+		}
+	}
+	w.spent(store.Dollar * 9 / 2)
+}
+
+func TestBatchThatMayExist(t *testing.T) {
+	for status, cost := range map[int]money.Money{0: store.Dollar / 2, 500: store.Dollar / 2, 502: store.Dollar / 2, 529: 0, 429: 0, 400: 0} {
+		w := begin(t)
+		w.api.problem = &claude.Error{Status: status}
+		payer := w.payer()
+		payer.Batch = true
+		if _, err := payer.Message(t.Context(), ask("1")); err == nil {
+			t.Error(status, "is an answer")
+		}
+		w.spent(cost)
+	}
+}
+
+func TestWrongKeyDoesNotForgetABatch(t *testing.T) {
+	w := begin(t)
+	w.order("b1")
+	payer := func() *Payer { p := w.payer(); p.Batch, p.Part = true, 9; return p }
+	w.api.problem = &claude.Error{Status: 401}
+	var pause *Pause
+	if _, err := payer().Message(t.Context(), ask(`"b1"`)); !errors.As(err, &pause) || !pause.API {
+		t.Error(err)
+	}
+	w.api.problem, w.api.ended, w.api.result = nil, true, claude.Result{Message: &claude.Message{Data: json.RawMessage("1"), Usage: dollar}}
+	if got, err := payer().Message(t.Context(), ask(`"b1"`)); err != nil || !got.Batched {
+		t.Error(got, err)
+	}
+	w.spent(store.Dollar / 2)
+}
+
+func TestBatchOfAnEarlierQuestion(t *testing.T) {
+	w := begin(t)
+	w.order("b1")
+	payer := w.payer()
+	payer.Part, payer.Model = 9, "claude-sonnet-5-6"
+	w.api.problem = &claude.Error{Status: 529} // and the new question does not get through
+	_, _ = payer.Message(t.Context(), ask("2"))
+	w.api.problem, w.api.ended, w.api.result = nil, true, claude.Result{Message: &claude.Message{Data: json.RawMessage("1"), Usage: dollar}}
+	again := w.payer()
+	again.Part, w.api.calls = 9, nil
+	if got, err := again.Message(t.Context(), ask("2")); err != nil || got.Batched {
+		t.Error(got, err)
+	}
+	w.called("send 2")
+	if err := Settle(t.Context(), w.store, w.api, noon); err != nil {
+		t.Error(err)
+	}
+	w.spent(store.Dollar * 3 / 2) // the batch with the price of its own model
 }
