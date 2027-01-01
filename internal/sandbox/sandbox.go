@@ -1,6 +1,6 @@
-// Package sandbox runs the analysers, one job at a time, and leaves nothing of a job behind.
+// Package sandbox runs the analysers and the reviews, one job at a time, and leaves nothing of a job behind.
 //
-// An analyser reads files of strangers, so one of them could take it over. The container has no network and no keys,
+// Both read files of strangers, so one of them could take the program over. The container has no network and no keys,
 // but without this package such a process could stay, and read or change what later jobs bring from other repositories.
 // So this program is the first process of the container: after every job it ends all others and empties all
 // folders that can be written. If that does not work, it ends itself, and with it the container.
@@ -30,6 +30,9 @@ type Runner struct {
 	MaxRequest int64         // bytes
 	MaxAnswer  int64         // bytes
 	Clean      func() error  // leaves nothing of the job
+	// Stream gives the connection to the command as its input and output. So it can ask for more, and the other side sets
+	// the limits for sizes. The end of the connection says that everything is clean.
+	Stream bool
 }
 
 // Serve takes one connection after the other. It only returns with an error, after which the container must end.
@@ -48,7 +51,11 @@ func (r Runner) Serve(ctx context.Context, listener net.Listener) error {
 			}
 			return err
 		}
-		if err := r.one(ctx, connection); err != nil {
+		job := r.one
+		if r.Stream {
+			job = r.stream
+		}
+		if err := job(ctx, connection); err != nil {
 			return err
 		}
 	}
@@ -70,6 +77,34 @@ func (r Runner) one(ctx context.Context, connection net.Conn) error {
 		return fmt.Errorf("something of a job is left: %w", err)
 	}
 	r.answer(connection, answer)
+	return nil
+}
+
+// stream ends the connection only once everything of the job is gone.
+//
+// @relation(REV-903, scope=function)
+func (r Runner) stream(ctx context.Context, connection net.Conn) error {
+	defer connection.Close()
+	unix, ok := connection.(*net.UnixConn)
+	if !ok {
+		return errors.New("a job needs a Unix socket")
+	}
+	file, err := unix.File()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, r.Timeout)
+	defer cancel()
+	command := exec.CommandContext(ctx, r.Command[0], r.Command[1:]...)
+	command.Stdin, command.Stdout, command.Stderr = file, file, os.Stderr
+	err = command.Run()
+	_ = file.Close()
+	if err != nil { // the other side notices that the last message is missing
+		slog.Warn("a job has not finished", "error", err)
+	}
+	if err := r.Clean(); err != nil {
+		return fmt.Errorf("something of a job is left: %w", err)
+	}
 	return nil
 }
 

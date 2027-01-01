@@ -3020,3 +3020,26 @@ Kommentar: [Claude] Von mrwiora am 01.01.2027 gewünscht. In der Vorgabe sind al
 RELATIONS:
 - TYPE: Parent
   VALUE: REV-013
+
+[REQUIREMENT]
+MID: 47f5e8323c96641081c701999406f933
+UID: REV-903
+STATUS: Agreed
+STAGE: Base
+TITLE: Reviews in a container of their own
+STATEMENT: >>>
+Every review must run in a container without network, keys, database and other repositories. It must only get the commits that it needs, and must ask the coordinator for every request to the model. Nothing of a review must be left for the next one.
+<<<
+COMMENT: >>>
+[Claude] Requested by mrwiora on 01.01.2027 as part of the move to Go. The program for the review and its container exist and are tested. The service does not use them yet, so the requirement is not fulfilled.
+<<<
+COMMENT: >>>
+[DE] Reviews in einem eigenen Container
+
+Aussage: Jedes Review muss in einem Container ohne Netzwerk, Schlüssel, Datenbank und andere Repositorys laufen. Es darf nur die Commits bekommen, die es braucht, und muss den Koordinator um jede Anfrage an das Modell bitten. Von einem Review darf für das nächste nichts übrig bleiben.
+
+Kommentar: [Claude] Von mrwiora am 01.01.2027 als Teil des Umstiegs auf Go gewünscht. Das Programm für das Review und sein Container sind da und getestet. Der Dienst nutzt sie noch nicht, die Anforderung ist also nicht erfüllt.
+<<<
+RELATIONS:
+- TYPE: Parent
+  VALUE: REV-019

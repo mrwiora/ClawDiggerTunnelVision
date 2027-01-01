@@ -1,4 +1,4 @@
-// Command clawdigger-sandbox is the first process of the container with the analysers.
+// Command clawdigger-sandbox is the first process of the containers for the analysers and the reviews.
 package main
 
 import (
@@ -15,6 +15,8 @@ import (
 
 func main() {
 	socket := flag.String("socket", "/run/clawdigger/checkers.sock", "Unix socket for the service")
+	stream := flag.Bool("stream", false, "give the whole connection to the command")
+	timeout := flag.Duration("timeout", 12*time.Minute, "for a whole job")
 	flag.Parse()
 	run.Main(func(ctx context.Context) error {
 		if flag.NArg() == 0 {
@@ -40,7 +42,7 @@ func main() {
 			return err
 		}
 		return sandbox.Runner{
-			Command: flag.Args(), Timeout: 12 * time.Minute, Patience: time.Minute,
+			Command: flag.Args(), Stream: *stream, Timeout: *timeout, Patience: time.Minute,
 			MaxRequest: 200_000_000, MaxAnswer: 64 << 20, Clean: container.Clean,
 		}.Serve(ctx, listener)
 	})

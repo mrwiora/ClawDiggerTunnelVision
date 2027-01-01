@@ -7,6 +7,8 @@ the model, the engine has to ask for, and the coordinator decides every time. If
 First comes a line with the job and the size of the pack with the commits, then the pack. After that, both sides write
 one JSON object per line: ``{"ask": ...}`` here, and ``{"answer": ...}`` or ``{"error": ...}`` there. The last line here
 has ``result`` or ``failed``.
+
+@relation(REV-903, scope=file)
 """
 
 from __future__ import annotations

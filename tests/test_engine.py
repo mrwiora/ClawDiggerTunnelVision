@@ -5,8 +5,12 @@ the same in the container.
 from __future__ import annotations
 
 import json
+import os
+import socket
 import subprocess
 import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
@@ -72,11 +76,10 @@ class Coordinator:
 
     def run(self, job: dict[str, Any], data: bytes) -> dict[str, Any]:
         """Gives the last line of the engine."""
-        with subprocess.Popen([sys.executable, "-I", "-m", "clawdigger.engine"], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as process:
-            assert process.stdin and process.stdout
-            process.stdin.write(json.dumps(job | {"pack": len(data)}).encode() + b"\n" + data)
-            process.stdin.flush()
-            for text in process.stdout:
+        with _connect() as (source, target, ended):
+            target.write(json.dumps(job | {"pack": len(data)}).encode() + b"\n" + data)
+            target.flush()
+            for text in source:
                 line = json.loads(text)
                 if "tell" in line:
                     self.steps.append(line["progress"]["done"])
@@ -84,13 +87,30 @@ class Coordinator:
                     self.asked.append(line)
                     if (answer := self.answer(line)) is None:
                         break
-                    process.stdin.write(json.dumps(answer).encode() + b"\n")
-                    process.stdin.flush()
+                    target.write(json.dumps(answer).encode() + b"\n")
+                    target.flush()
                 else:
+                    assert source.read() == b""  # nothing comes after the last line
                     return line
-            process.stdin.close()
-            assert process.wait(10) == 1
+            ended()
             return {"ended": True}
+
+
+@contextmanager
+def _connect() -> Iterator[tuple[Any, Any, Any]]:
+    """To the program, or with ``CLAWDIGGER_ENGINE`` to the socket of its container."""
+    if path := os.environ.get("CLAWDIGGER_ENGINE"):
+        with socket.socket(socket.AF_UNIX) as connection:
+            connection.settimeout(60)
+            connection.connect(path)
+            yield connection.makefile("rb"), connection.makefile("wb"), lambda: connection.shutdown(socket.SHUT_RDWR)
+        return
+    with subprocess.Popen([sys.executable, "-I", "-m", "clawdigger.engine"], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as process:
+        def ended() -> None:
+            assert process.stdin
+            process.stdin.close()
+            assert process.wait(20) == 1
+        yield process.stdout, process.stdin, ended
 
 
 def job(base: str, head: str, settings: ReviewSettings | None = None, **more: Any) -> dict[str, Any]:
@@ -99,7 +119,7 @@ def job(base: str, head: str, settings: ReviewSettings | None = None, **more: An
 
 
 def test_review_through_the_connection(repo: Path) -> None:  # noqa: F811
-    """@relation(REV-004, REV-901, scope=function)"""
+    """@relation(REV-903, scope=function)"""
     shown = change(repo, {"b.py": "a = 1\nimport os\n"})
     call = {"type": "tool_use", "id": "t1", "name": next(one.name for one in tools(shown) if "path" in one.schema["required"]), "input": {"path": "a.py", "first_line": 1, "last_line": 9}}
     world = Coordinator([said([call], "tool_use"), said({**NONE, "findings": [finding(title="ä <b>")]}), said(NONE),
