@@ -134,7 +134,12 @@ _GERMAN = {
     "Whole repository": "Ganzes Repository", "{}, whole repository": "{}, ganzes Repository", "web page": "Webseite",
     "whole repository": "ganzes Repository", "whole repository, deep": "ganzes Repository, deep",
     "Standard": "Standard", "Deep": "Deep", "Start": "Starten", "Do not start": "Nicht starten", "Stop": "Beenden",
-    "Start now": "Jetzt starten",
+    "Start now": "Jetzt starten", "Continue": "Fortsetzen",
+    "{} parts are finished already and cost nothing again.": "{} Teile sind schon fertig und kosten nicht noch einmal.",
+    "The last review ended after {} of {} parts. Continue only reviews the other {}, in the same commit {}, and adds them "
+    "to the result. Here, too, you first see what it will probably cost.":
+        "Das letzte Review endete nach {} von {} Teilen. Fortsetzen prüft nur die übrigen {}, im selben Commit {}, und "
+        "ergänzt das Ergebnis. Auch hier siehst du zuerst, was es voraussichtlich kostet.",
     "offered": "nicht bestätigt", "Parts": "Teile", "Not reviewed, too large": "Nicht geprüft, zu groß",
     "Reviews all files as they are now. First you see what it will probably cost, and it only starts when you confirm "
     "that.":
@@ -580,7 +585,7 @@ class Page(Frame):
             return f'<p class="quiet">{self._t("None.")}</p>'
         if order := self._control.order(name):
             return "<p>" + self._t("The service counts the files. The estimate appears here in a moment."
-                                   if order in ("standard", "deep") else "The service has not taken the order yet.") + "</p>"
+                                   if order in ("standard", "deep", "continue") else "The service has not taken the order yet.") + "</p>"
         form = f'<form class="switch" method="post" action="{address_of(name)}">{{}}</form>'
         job = self._store.open_whole(name)
         if job is None:
@@ -591,11 +596,14 @@ class Page(Frame):
                 if self._repositories.publishes(name) else
                 "The result only stands here, because the service writes nothing on GitHub for this repository.")
             return (f'<p class="quiet">{text}</p>'
-                    + form.format(self._button("standard", "Standard") + self._button("deep", "Deep")) + self._last(name))
+                    + form.format(self._button("standard", "Standard") + self._button("deep", "Deep"))
+                    + self._rest(name, form) + self._last(name))
         count = self._store.parts(job)
         if job.state == "offered":
             facts = self._t("{} lines in {} parts, commit {}, {}", self._number(count["lines"] or 0), count["total"],
                             job.head[:12], "Deep" if job.deep else "Standard")
+            if finished := self._store.parts_of_all(job)[0]:
+                facts += ". " + self._t("{} parts are finished already and cost nothing again.", finished)
             text = self._t("It uses the same limits as the reviews of pull requests. If they are used up, it waits "
                            "between two parts and goes on by itself. Reviews of pull requests come first, but then also "
                            "have to wait for the limits.")
@@ -652,6 +660,17 @@ class Page(Frame):
                 f'{self._button(f"later-{job.id}", "Start at this time")}</div>'
                 f'<p class="quiet">{self._t("The review starts when this time comes next, and reviews the commit named above.")}'
                 '</p></details>')
+
+    def _rest(self, name: str, form: str) -> str:
+        """@relation(REV-103, scope=function)"""
+        job = self._store.unfinished_whole(name)
+        if job is None:
+            return ""
+        done, total = self._store.parts_of_all(job)
+        text = self._t("The last review ended after {} of {} parts. Continue only reviews the other {}, in the same commit {}, "
+                       "and adds them to the result. Here, too, you first see what it will probably cost.",
+                       done, total, total - done, job.head[:12])
+        return f'<p class="quiet">{text}</p>{form.format(self._button("continue", "Continue"))}'
 
     def _last(self, name: str) -> str:
         job: Job | None = self._store.latest_job(name, 0)
@@ -764,8 +783,9 @@ class Page(Frame):
         links = []
         if stands["issue"]:
             links.append(f'<a href="{_e(where)}/issues/{stands["issue"]}">{self._t("Issue {}", stands["issue"])}</a>')
-        if stands["advisory"].startswith("https://"):
-            links.append(f'<a href="{_e(stands["advisory"])}">{self._t("Draft of a security advisory")}</a>')
+        for one in (*self._store.continued(job), job):
+            if (draft := self._store.whole_result(one)["advisory"]).startswith("https://"):
+                links.append(f'<a href="{_e(draft)}">{self._t("Draft of a security advisory")}</a>')
         if post["state"] == "waiting":
             links.append(self._t("is being written") + (f": {_e(post['reason'])}" if post["reason"] else ""))
         elif post["state"] != "done":
@@ -1025,7 +1045,7 @@ def order_of(body: bytes, now: float) -> str:
     pairs = parse_qsl(body.decode("ascii", "replace"), keep_blank_values=True)
     fields = dict(pairs)
     action = fields.pop("action", "")
-    if action in ("pause", "end", "standard", "deep", "activate", "quiet", "deactivate") and len(pairs) == 1:
+    if action in ("pause", "end", "standard", "deep", "continue", "activate", "quiet", "deactivate") and len(pairs) == 1:
         return action
     match = re.fullmatch(r"(start|later|stop|abort)-([0-9]{1,15})", action)
     if match is None or len(fields) + 1 != len(pairs) or not fields.keys() <= {"batch", "at", "by"}:
