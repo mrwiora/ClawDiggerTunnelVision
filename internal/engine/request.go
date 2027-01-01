@@ -32,8 +32,8 @@ type Policy struct {
 // pages, other servers and addresses of files are not possible, because nothing here knows them.
 type Request struct {
 	Body []byte
-	// Most that it costs: nothing of it is in the cache, and the answer is as long as possible.
-	Most money.Money
+	// What it costs at most, if nothing of it is in the cache and the answer is as long as possible. In a batch less.
+	Most, MostInBatch money.Money
 }
 
 type cache struct {
@@ -145,7 +145,11 @@ func (p Policy) Read(raw json.RawMessage) (*Request, error) {
 		worst.WriteHour = size
 	}
 	most, err := model.Cost(p.Model, worst, false)
-	return &Request{clean, most}, err
+	if err != nil {
+		return nil, err
+	}
+	batched, err := model.Cost(p.Model, worst, true)
+	return &Request{clean, most, batched}, err
 }
 
 func (p Policy) cache(found *cache) error {

@@ -56,6 +56,9 @@ func TestRealRequestsGoOnUnchanged(t *testing.T) {
 		if most, _ := model.Cost("claude-opus-5-6", used, false); got.Most != most || most < 640_000 {
 			t.Error(i, got.Most, most)
 		}
+		if half := (got.Most + 1) / 2; got.MostInBatch != half {
+			t.Error(i, got.MostInBatch, half)
+		}
 		policy.Hour = !policy.Hour
 		if _, err := policy.Read(one.Request); err == nil {
 			t.Error(i, "another cache")

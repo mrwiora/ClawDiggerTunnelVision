@@ -80,6 +80,8 @@ const customID = "review"
 
 var batchID = regexp.MustCompile(`^[A-Za-z0-9_]{1,100}$`)
 
+var errNoBatch = errors.New("this is no ID of a batch")
+
 // CreateBatch orders an answer that comes within 24 hours and costs half. Gives the ID of the batch.
 func (c *Client) CreateBatch(ctx context.Context, request []byte) (string, error) {
 	type one struct {
@@ -98,23 +100,25 @@ func (c *Client) CreateBatch(ctx context.Context, request []byte) (string, error
 
 // Ended says whether the answer of a batch is there.
 func (c *Client) Ended(ctx context.Context, batch string) (bool, error) {
-	_, ended, err := c.batch(ctx, http.MethodGet, batch, nil, (*Error).Temporary)
+	_, ended, err := c.about(ctx, http.MethodGet, batch, "")
 	return ended, err
 }
 
 // Cancel takes a batch back. Its answer can come, and cost, all the same. Gives whether that is decided already.
 func (c *Client) Cancel(ctx context.Context, batch string) (bool, error) {
-	_, ended, err := c.batch(ctx, http.MethodPost, batch+"/cancel", nil, (*Error).Temporary)
+	_, ended, err := c.about(ctx, http.MethodPost, batch, "/cancel")
 	return ended, err
 }
 
-func (c *Client) batch(ctx context.Context, method, path string, body []byte, again func(*Error) bool) (string, bool, error) {
-	if path != "" {
-		if id, _ := cutCancel(path); !batchID.MatchString(id) {
-			return "", false, errors.New("this is no ID of a batch")
-		}
-		path = "/" + path
+// about asks for one batch, or for an action with it.
+func (c *Client) about(ctx context.Context, method, id, action string) (string, bool, error) {
+	if !batchID.MatchString(id) {
+		return "", false, errNoBatch
 	}
+	return c.batch(ctx, method, "/"+id+action, nil, (*Error).Temporary)
+}
+
+func (c *Client) batch(ctx context.Context, method, path string, body []byte, again func(*Error) bool) (string, bool, error) {
 	answer, err := c.ask(ctx, method, "/v1/messages/batches"+path, body, again)
 	if err != nil {
 		return "", false, err
@@ -130,14 +134,6 @@ func (c *Client) batch(ctx context.Context, method, path string, body []byte, ag
 	return found.ID, found.State == "ended", nil
 }
 
-func cutCancel(path string) (string, bool) {
-	const end = "/cancel"
-	if len(path) > len(end) && path[len(path)-len(end):] == end {
-		return path[:len(path)-len(end)], true
-	}
-	return path, false
-}
-
 // Result of a batch that has ended. Without a message and a reason, the model has not begun with it.
 type Result struct {
 	Message *Message
@@ -147,7 +143,7 @@ type Result struct {
 // Result gives the answer of a batch that has ended.
 func (c *Client) Result(ctx context.Context, batch string) (Result, error) {
 	if !batchID.MatchString(batch) {
-		return Result{}, errors.New("this is no ID of a batch")
+		return Result{}, errNoBatch
 	}
 	answer, err := c.ask(ctx, http.MethodGet, "/v1/messages/batches/"+batch+"/results", nil, (*Error).Temporary)
 	if err != nil {
