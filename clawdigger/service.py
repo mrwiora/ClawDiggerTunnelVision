@@ -1456,7 +1456,7 @@ class Service:
 
         An answer that was interrupted begins anew. If it alone needs more than a whole limit, that would never end.
 
-        @relation(REV-109, scope=function)
+        @relation(REV-902, scope=function)
         """
         now = self._clock()
         too_low = any(window.hard and error.lost + error.dollars > window.limit
@@ -1721,7 +1721,7 @@ class Service:
         return provider
 
     def _check_hard_limits(self, job: Job, dollars: float) -> None:
-        """@relation(REV-109, scope=function)"""
+        """@relation(REV-902, scope=function)"""
         if not self._settings.limits.hard or not dollars:
             return
         now = self._clock()

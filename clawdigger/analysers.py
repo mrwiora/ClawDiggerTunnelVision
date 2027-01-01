@@ -270,7 +270,7 @@ ANALYSERS = [
     Analyser("RustSec", lambda path: PurePosixPath(path).name == "Cargo.lock",
              [sys.executable, "-I", rustsec.__file__, "{list}"], _packages, (0,), list_name="rustsec"),
     # go vet, staticcheck and gosec need the types of all packages. To load them, go can run other programs (cgo).
-    # @relation(REV-108, scope=line)
+    # @relation(REV-901, scope=line)
     Analyser("ast-grep", _suffix(".go"), [*_AST_GREP_CALL, f"--rule={GO_RULES}"], _ast_grep, (0,), every_line=True),
 ]
 
