@@ -37,6 +37,7 @@ from clawdigger import (
 )
 from clawdigger.access import Token, Tokens, is_valid, spent_this_month
 from clawdigger.actions import Action, Actions
+from clawdigger.broker import Broker
 from clawdigger.control import PUBLISH, QUIET, Control, Found, Repositories, Setup
 from clawdigger.lists import Lists
 from clawdigger.platform import (
@@ -227,11 +228,10 @@ class KeepingProvider:
         return answer
 
 
-def new_provider(key: str | None) -> NewProvider:
+def new_provider(broker: Broker) -> NewProvider:
     def create(model: str, effort: str, on_usage: Callable[[Usage], None],
                conversation: KeptConversation | None = None, hurry: bool = False) -> Provider:
-        import anthropic
-        client = anthropic.Anthropic(api_key=key, max_retries=5)
+        client = broker.claude()
         if conversation:
             return BatchProvider(model, effort, conversation, hurry, client=client, on_usage=on_usage)
         return AnthropicProvider(model, effort, client=client, on_usage=on_usage)

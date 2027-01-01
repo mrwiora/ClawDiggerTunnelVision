@@ -469,14 +469,14 @@ STATEMENT: >>>
 The service must verify the signature of webhooks and use the smallest possible rights of the GitHub App. The model must not get any keys.
 <<<
 COMMENT: >>>
-[Claude] Derived from the specification by the78mole of 29.12.2026.
+[Claude] Derived from the specification by the78mole of 29.12.2026. Since 01.01.2027 only the broker has the keys, a program of its own that does not read content of strangers.
 <<<
 COMMENT: >>>
 [DE] Kleinste Rechte
 
 Aussage: Der Dienst muss die Signatur von Webhooks prüfen und mit den kleinstmöglichen Rechten der GitHub App auskommen. Das Modell darf keine Schlüssel erhalten.
 
-Kommentar: [Claude] Aus der Vorgabe von the78mole vom 29.12.2026 abgeleitet.
+Kommentar: [Claude] Aus der Vorgabe von the78mole vom 29.12.2026 abgeleitet. Seit dem 01.01.2027 hat nur der Broker die Schlüssel, ein eigenes Programm, das keine Inhalte von Fremden liest.
 <<<
 RELATIONS:
 - TYPE: Parent

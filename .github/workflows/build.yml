@@ -106,6 +106,31 @@ jobs:
           # A rerun replaces the reports of the previous attempt.
           overwrite: true
 
+  go:
+    name: Go
+    runs-on: ubuntu-latest
+    container: golang:1.27.5@sha256:3e9fdd830830e9c6005d172aefd8a14aa1fd193c9975c6cb244b7810173f6d1a
+    env:
+      GOFLAGS: -buildvcs=false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Lint
+        run: |
+          test -z "$(gofmt -l cmd internal | tee /dev/stderr)"
+          go vet ./...
+          go mod verify
+          go mod tidy -diff
+      - name: Tests
+        run: go test -race ./...
+      - name: Random input
+        run: |
+          go test -fuzz=FuzzRepositoryOf -fuzztime=30s ./internal/webhook
+          go test -fuzz=FuzzParse -fuzztime=30s ./internal/config
+      - name: Known vulnerabilities
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+
   package:
     name: Package
     needs: version
@@ -164,6 +189,13 @@ jobs:
           curl --fail --silent --show-error --retry 15 --retry-delay 1 --retry-all-errors --output /dev/null \
             "${address}/docs/swagger-ui-bundle.js" "${address}/openapi.json"
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' "${address}/status")" = 401
+      - name: Build the images of the programs in Go, and check that none runs without its keys
+        run: |
+          for program in broker webhook; do
+            docker buildx build --file deploy/go.Dockerfile --build-arg "PROGRAM=clawdigger-${program}" \
+              --tag "clawdigger-${program}:test" --load .
+            if docker run --rm --read-only --network none "clawdigger-${program}:test"; then exit 1; fi
+          done
       - name: Check Compose file
         run: docker compose --file deploy/compose.yml config --quiet
 

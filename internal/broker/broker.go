@@ -1,0 +1,164 @@
+// Package broker keeps the key of the GitHub App and the key for Claude, so that no process that reads content of
+// strangers has them. The service asks it over a Unix socket.
+//
+// It gives tokens for single repositories with one of a few fixed sets of rights, and passes requests on to Claude.
+// It does not replace the checks of the service: who controls the service can use what is offered here, but cannot
+// take a key away, reach other repositories or get other rights.
+//
+// @relation(REV-019, scope=file)
+package broker
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/control"
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/github"
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/repository"
+)
+
+const maxQuestion = 4 << 10
+
+// Advise is for drafts of security advisories. GitHub does not document the name of this right for tokens, but tells
+// it once somebody has given it to the app.
+const Advise = "advise"
+
+// What tokens may do, by their purpose. A token never gets more, even if the app has more rights.
+var purposes = map[string]github.Permissions{
+	"read": {"contents": "read", "metadata": "read", "pull_requests": "read"},
+	// Only for the few requests that write comments.
+	"comment": {"metadata": "read", "pull_requests": "write"},
+	// GitHub closes conversations only for those who may write code. Also to propose the settings file of a repository.
+	"close": {"contents": "write", "metadata": "read", "pull_requests": "write"},
+	"issue": {"issues": "write", "metadata": "read"},
+	// For a reaction in a pull request, if "comment" is not enough. GitHub only documents "issues" for it, but refuses
+	// that alone there.
+	"react":         {"issues": "write", "metadata": "read", "pull_requests": "write"},
+	"check":         {"checks": "write", "metadata": "read"},
+	"read-checks":   {"checks": "read", "metadata": "read"},
+	"read-statuses": {"metadata": "read", "statuses": "read"},
+}
+
+// What is still possible while the service finishes its work in a repository that was deactivated.
+var whileEnding = map[string]bool{"read": true, "check": true}
+
+// Repositories knows where the service is active.
+type Repositories interface {
+	Access(name string) control.Access
+}
+
+type broker struct {
+	app    *github.App
+	active Repositories
+}
+
+// Handler answers the service.
+func Handler(app *github.App, active Repositories, claude http.Handler) http.Handler {
+	b := &broker{app, active}
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /v1/token", b.token)
+	mux.HandleFunc("GET /v1/app", b.name)
+	mux.HandleFunc("GET /v1/repositories", b.repositories)
+	mux.Handle(ClaudePath+"/", http.StripPrefix(ClaudePath, claude))
+	return mux
+}
+
+func (b *broker) token(w http.ResponseWriter, r *http.Request) {
+	var question struct{ Repository, Purpose string }
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxQuestion))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&question); err != nil {
+		refuse(w, http.StatusBadRequest, "the question is not readable")
+		return
+	}
+	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
+		refuse(w, http.StatusBadRequest, "the question is not readable")
+		return
+	}
+	if !repository.Valid(question.Repository) {
+		refuse(w, http.StatusBadRequest, "no name of a repository")
+		return
+	}
+	rights, known := purposes[question.Purpose]
+	if !known && question.Purpose != Advise {
+		refuse(w, http.StatusBadRequest, "unknown purpose")
+		return
+	}
+	access := b.active.Access(question.Repository)
+	if access != control.Full && !(access == control.Ending && whileEnding[question.Purpose]) {
+		slog.Warn("token refused, the repository is not active", "repository", question.Repository, "purpose", question.Purpose)
+		refuse(w, http.StatusForbidden, "the repository is not active")
+		return
+	}
+	if question.Purpose == Advise {
+		var err error
+		if rights, err = b.advising(r.Context(), question.Repository); err != nil {
+			answer(w, nil, err)
+			return
+		}
+	}
+	token, isNew, err := b.app.Token(r.Context(), question.Repository, rights)
+	if err != nil {
+		answer(w, nil, err)
+		return
+	}
+	if isNew {
+		slog.Info("new token", "repository", question.Repository, "purpose", question.Purpose)
+	}
+	answer(w, map[string]string{"token": token.Secret, "expires_at": token.Until.UTC().Format(time.RFC3339)}, nil)
+}
+
+func (b *broker) advising(ctx context.Context, name string) (github.Permissions, error) {
+	granted, err := b.app.Granted(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	for right, level := range granted {
+		if strings.HasSuffix(right, "advisories") && level == "write" {
+			return github.Permissions{"metadata": "read", right: "write"}, nil
+		}
+	}
+	return nil, &github.Error{Status: http.StatusForbidden,
+		Text: `the GitHub App has no permission "Repository security advisories: Read and write" in ` + name}
+}
+
+func (b *broker) name(w http.ResponseWriter, r *http.Request) {
+	name, err := b.app.Name(r.Context())
+	answer(w, map[string]string{"name": name}, err)
+}
+
+func (b *broker) repositories(w http.ResponseWriter, r *http.Request) {
+	found, err := b.app.Repositories(r.Context())
+	answer(w, map[string]any{"repositories": found}, err)
+}
+
+// answer gives an error of GitHub with its status, so that the service can tell what helps.
+func answer(w http.ResponseWriter, found any, err error) {
+	if err == nil {
+		write(w, http.StatusOK, found)
+		return
+	}
+	status, text := 0, "the broker failed, see its log"
+	if of := (*github.Error)(nil); errors.As(err, &of) {
+		status, text = of.Status, of.Text
+	}
+	slog.Error("no answer for the service", "error", err)
+	write(w, http.StatusBadGateway, map[string]any{"error": text, "status": status})
+}
+
+func refuse(w http.ResponseWriter, status int, text string) {
+	write(w, status, map[string]any{"error": text, "status": status})
+}
+
+func write(w http.ResponseWriter, status int, body any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(body)
+}

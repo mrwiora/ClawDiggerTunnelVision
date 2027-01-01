@@ -36,7 +36,7 @@ attrs==26.2.0 ; sys_platform != 'win32' \
     #   -c requirements.txt
     #   jsonschema
     #   referencing
-cffi==2.1.1 ; platform_python_implementation != 'PyPy' \
+cffi==2.1.1 ; platform_python_implementation != 'PyPy' and sys_platform != 'win32' \
     --hash=sha256:046bfc24911b37851ee1b51aab8bffe713d89c68c6a057b09484ce9fd5f69b4e \
     --hash=sha256:06c72bb76605a4b0cd0aad6930b69d4baf7dd5d806cfc409b824191099700e66 \
     --hash=sha256:0beceaabe56af686895136a2de78db54ecd8e4046b236b8fd6d6cb61389e9bf2 \
@@ -271,7 +271,7 @@ coverage==7.18.1 \
     --hash=sha256:fc848d9bd3885a767a2d58deba75b33cc3aea4eb9dc4fa037b438a4187c49164 \
     --hash=sha256:fd51656d224e9bb0ce0c86b173d13698b8d9dae492a4885fe9196b795a2c67c3
     # via -r requirements-dev.in
-cryptography==51.0.1 \
+cryptography==51.0.1 ; sys_platform != 'win32' \
     --hash=sha256:0555f595f0c11827b2560d7f426cb8e7f149647fea4c51c459145864aca46d4c \
     --hash=sha256:0cef2293d42372bff229bf460f4f54901f57bc5cfdd3ad22db5eae905e28fd1b \
     --hash=sha256:113c0b44fd338759c34f3abeb13e702f1eafba3208ab17657a837871ce6be955 \
@@ -379,6 +379,7 @@ httpx2==2.18.4 \
     --hash=sha256:7004a5b106745b48a99065df79d62b7718a5ae8808e50ed2dfc11b0609972e19
     # via
     #   -c requirements.txt
+    #   clawdigger (pyproject.toml)
     #   anthropic
     #   mcp
 httpx2-jsfetch==1.0 ; sys_platform == 'emscripten' \
@@ -555,7 +556,7 @@ pluggy==1.7.0 \
     # via
     #   hatchling
     #   pytest
-pycparser==3.12 ; implementation_name != 'PyPy' and platform_python_implementation != 'PyPy' \
+pycparser==3.12 ; implementation_name != 'PyPy' and platform_python_implementation != 'PyPy' and sys_platform != 'win32' \
     --hash=sha256:a076f3f489b39b43ed13563a1dafe42447445bec2e294154ec5c57fcdda4c85e \
     --hash=sha256:f03387877eab82ce01bbdfd0ba7252ee55a90b1c708d5129e2ce915475cf1db6
     # via
@@ -718,12 +719,11 @@ pygments==2.21.1 \
     --hash=sha256:25abec17e464ad42ce80606a0f2f9d9097c59868e168ec41f28620c1d74f15e6 \
     --hash=sha256:53c6f74de0141a082ac434e208b3f467b4698804b75b40e5e1570f331b04243d
     # via pytest
-pyjwt==2.15.1 \
+pyjwt==2.15.1 ; sys_platform != 'win32' \
     --hash=sha256:42d59d631f7768a1028a64c7ff581a9bf7519804daf91fc5b6c56e30eec5e193 \
     --hash=sha256:4f259e80cdfb6b3fc18a7de51fd1ef9ec79652f25019bae68975ca2468a34df8
     # via
     #   -c requirements.txt
-    #   clawdigger (pyproject.toml)
     #   mcp
 pytest==9.2.0 \
     --hash=sha256:07acdcf88ec174f907dc01af70bf52d49b014bbab03faeeade31c96b18c2e588 \

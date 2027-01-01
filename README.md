@@ -188,6 +188,7 @@ clawdigger dry-run --repo ../project --base "$(git -C ../project merge-base main
 
 | Path | Content |
 | --- | --- |
+| [`cmd`](cmd), [`internal`](internal) | The programs in Go: `clawdigger-broker` has the keys, `clawdigger-webhook` receives webhooks. More parts of the service will follow |
 | [`clawdigger`](clawdigger) | The service in Python. It writes only into the repositories that you name |
 | [`deploy`](deploy) | Docker Compose file, example of the settings, list of the analysers in the image |
 | [`docs`](docs) | [Installation guide](docs/installation.md), [clean code principles](docs/clean-code.md), [database](docs/database.md) and logo |

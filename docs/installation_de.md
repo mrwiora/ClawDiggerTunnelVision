@@ -54,11 +54,15 @@ die Datei `secrets/anthropic-api-key`. Lege in der
 [Claude Console](https://platform.claude.com/) am besten einen eigenen Schlüssel mit
 Ausgabenlimit an, dann gibt es eine zweite Grenze.
 
-Der Dienst läuft als Benutzer 10001. Nur dieser soll die Schlüssel lesen können:
+Die Container laufen als Benutzer 10001. Nur dieser soll die Schlüssel lesen können:
 
 ```sh
 sudo chown -R 10001 secrets && sudo chmod 500 secrets && sudo chmod 400 secrets/*
 ```
+
+Nur der Container `broker` bekommt diese beiden Schlüssel. Er liest nie Inhalte von Fremden. Der Dienst,
+der das tut, fragt ihn nach Token, die eine Stunde, für ein aktives Repository und für einen Zweck gelten,
+und schickt seine Anfragen an Claude durch ihn.
 
 In `clawdigger.yml` trägst du App-ID und Repositorys ein. Alles andere hat Vorgaben,
 die in der Datei erklärt sind. Reviews sind auf Englisch, solange ein Repository in
@@ -318,8 +322,8 @@ weiterhin `quiet_minutes` nach dem letzten Push, oder kürzer, sobald
 
 Du brauchst einen Namen im Internet und einen Reverse Proxy mit HTTPS. Ein eigener Container
 empfängt die Webhooks. Er prüft die Signatur von GitHub und sagt dem Dienst nur, in welchem
-Repository er nachsehen soll. Er hat keine Datenbank, keinen API-Schlüssel und keinen Schlüssel
-der App.
+Repository er nachsehen soll. Er hat keine Datenbank, keinen API-Schlüssel, keinen Schlüssel
+der App und nicht einmal deine Einstellungen.
 
 Für den Nginx Proxy Manager gibt es auch eine Anleitung mit einer Prüfung nach jedem Schritt:
 [Webhooks hinter dem Nginx Proxy Manager](webhooks-nginx-proxy-manager_de.md).
@@ -338,9 +342,7 @@ CLAWDIGGER_WEBHOOK_ADDRESS=192.168.1.20    # ohne diese Zeile nur auf dem Rechne
 CLAWDIGGER_WEBHOOK_PORT=8081
 ```
 
-Hast du ClawDigger installiert, bevor es Webhooks gab, übernimm `compose.yml` noch einmal:
-Empfänger und Dienst schreiben beide in das Volume `wake`. Danach
-`docker compose pull && docker compose up -d`.
+Danach `docker compose up -d`.
 
 **2. Reverse Proxy.** Er soll nur `POST /webhook` an diesen Port durchlassen. **Gib nie den Port
 der Webseite nach außen frei.** Für Nginx Proxy Manager:

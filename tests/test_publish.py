@@ -12,8 +12,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import rsa
+from app_tokens import AppTokens
 from test_review import commit, decision, finding, git
 from test_service import NONE, World
 
@@ -712,16 +711,10 @@ class Server:
         return {"id": 5, "slug": "digger"}
 
 
-@pytest.fixture(scope="module")
-def key() -> str:
-    return rsa.generate_private_key(65537, 2048).private_bytes(
-        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()).decode()
-
-
-def test_github_writes_only_with_a_token_for_that(key: str) -> None:
+def test_github_writes_only_with_a_token_for_that() -> None:
     """@relation(REV-012, REV-019, scope=function)"""
     server = Server()
-    github = GitHub("https://github.com", 7, key, server)
+    github = GitHub("https://github.com", 7, AppTokens(server), server)
     assert github.own_name() == BOT
     assert github.visible_lines("a/b", "1", "2") == {"b.py": {1, 2, 3, 10}, "x.png": set()}
     assert github.comments("a/b", 3) == [Post(1, "", "")]
@@ -745,10 +738,10 @@ def test_github_writes_only_with_a_token_for_that(key: str) -> None:
     ]
 
 
-def test_conversations(key: str) -> None:
+def test_conversations() -> None:
     """@relation(REV-019, REV-041, scope=function)"""
     server = Server()
-    github = GitHub("https://github.com", 7, key, server)
+    github = GitHub("https://github.com", 7, AppTokens(server), server)
     assert github.conversations("a/b", 3) == {
         5097545801: Conversation("T1", True, "x"), 6: Conversation("T2", False, "", True)}
     github.close_conversation("a/b", "T1")
@@ -759,41 +752,43 @@ def test_conversations(key: str) -> None:
     with pytest.raises(PlatformError, match="stays open"):
         github.close_conversation("a/b", "T9")
     with pytest.raises(PlatformError, match="Contents: Read and write"):
-        GitHub("https://github.com", 7, key, Server(may_close=False)).close_conversation("a/b", "T1")
+        GitHub("https://github.com", 7, AppTokens(Server(may_close=False)), Server(may_close=False)).close_conversation("a/b", "T1")
     with pytest.raises(PlatformError, match="no usable answer"):
-        GitHub("https://github.com", 7, key, lambda *_: {
-            "id": 1, "token": "x", "expires_at": "2099-01-01T00:00:00Z"}).conversations("a/b", 3)
+        def empty(*_given: Any) -> Any:
+            return {"token": "x"}
+
+        GitHub("https://github.com", 7, AppTokens(empty), empty).conversations("a/b", 3)
 
 
-def test_reaction_needs_the_right_for_pull_requests(key: str) -> None:
+def test_reaction_needs_the_right_for_pull_requests() -> None:
     """@relation(REV-019, REV-043, scope=function)"""
     server = Server()
-    GitHub("https://github.com", 7, key, server).mark_seen("a/b", 9)
+    GitHub("https://github.com", 7, AppTokens(server), server).mark_seen("a/b", 9)
     sent = "/repos/a/b/issues/comments/9/reactions"
     assert [call[1:] for call in server.calls if call[1] == sent] == [(sent, "Bearer writes", {"content": "eyes"})]
     assert not any("issues" in (body or {}).get("permissions", {}) for *_, body in server.calls)
 
 
-def test_reaction_also_tries_the_right_for_issues(key: str) -> None:
+def test_reaction_also_tries_the_right_for_issues() -> None:
     """@relation(REV-019, REV-043, scope=function)"""
     server = Server(needs_issues=True)
-    github = GitHub("https://github.com", 7, key, server)
+    github = GitHub("https://github.com", 7, AppTokens(server), server)
     github.mark_seen("a/b", 9)
     github.write_comment("a/b", 3, "x", None)
     assert [call[1] for call in server.calls if call[2] == "Bearer reacts"] == ["/repos/a/b/issues/comments/9/reactions"]
     assert {"issues": "write", "metadata": "read", "pull_requests": "write"} in [
         body["permissions"] for _, path, _, body in server.calls if path.endswith("/access_tokens")]
     with pytest.raises(PlatformError, match="Issues: Read and write"):
-        GitHub("https://github.com", 7, key, Server(may_react=False, needs_issues=True)).mark_seen("a/b", 9)
+        GitHub("https://github.com", 7, AppTokens(Server(may_react=False, needs_issues=True)), Server(may_react=False, needs_issues=True)).mark_seen("a/b", 9)
 
 
-def test_missing_right_is_named(key: str) -> None:
+def test_missing_right_is_named() -> None:
     with pytest.raises(PlatformError, match="Pull requests: Read and write") as error:
-        GitHub("https://github.com", 7, key, Server(may_write=False)).write_comment("a/b", 3, "x", None)
+        GitHub("https://github.com", 7, AppTokens(Server(may_write=False)), Server(may_write=False)).write_comment("a/b", 3, "x", None)
     assert error.value.status == 0
 
 
-def test_issue_and_advisory_stand_once(key: str) -> None:
+def test_issue_and_advisory_stand_once() -> None:
     """@relation(REV-053, PROP-018, scope=function)"""
     calls: list[tuple[str, str, Any]] = []
     rights = {"issues": "write"}
@@ -811,7 +806,7 @@ def test_issue_and_advisory_stand_once(key: str) -> None:
             return drafts
         return {"id": 5, "slug": "digger", "permissions": rights, "number": 8, "html_url": "new"}
 
-    github = GitHub("https://github.com", 7, key, server)
+    github = GitHub("https://github.com", 7, AppTokens(server), server)
     assert github.write_issue("a/b", "T", "<!-- m --> x", "<!-- m -->", 0) == 8  # the other one is of a stranger
     issues.append({"number": 7, "id": 901, "user": {"login": BOT}, "body": "<!-- m --> x"})
     assert github.write_issue("a/b", "T", "<!-- m --> x", "<!-- m -->", 0) == 7

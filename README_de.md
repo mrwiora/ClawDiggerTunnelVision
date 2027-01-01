@@ -191,6 +191,7 @@ clawdigger dry-run --language German --repo ../projekt --base "$(git -C ../proje
 
 | Pfad | Inhalt |
 | --- | --- |
+| [`cmd`](cmd), [`internal`](internal) | Die Programme in Go: `clawdigger-broker` hat die Schlüssel, `clawdigger-webhook` empfängt Webhooks. Weitere Teile des Dienstes folgen |
 | [`clawdigger`](clawdigger) | Der Dienst in Python. Er schreibt nur in die Repositories, die du nennst |
 | [`deploy`](deploy) | Docker-Compose-Datei, Beispiel der Einstellungen, Liste der Prüfer im Image |
 | [`docs`](docs) | [Installationsanleitung](docs/installation_de.md), [Clean-Code-Prinzipien](docs/clean-code_de.md), [Datenbank](docs/database_de.md) und Logo |

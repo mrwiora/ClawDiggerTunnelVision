@@ -9,15 +9,11 @@ from __future__ import annotations
 import base64
 import json
 import re
-import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable
-from datetime import datetime
-from typing import Any
+from typing import Any, Protocol
 from urllib.parse import quote, urlsplit
-
-import jwt
 
 from clawdigger.platform import (
     Access,
@@ -31,25 +27,17 @@ from clawdigger.platform import (
     Remark,
     Spoken,
 )
-from clawdigger.settings import GITHUB, REPOSITORY
+from clawdigger.settings import GITHUB
 
-#: The token gets no more than this, even if the app has more rights.
-PERMISSIONS = {"contents": "read", "metadata": "read", "pull_requests": "read"}
-#: Only for the few requests that write comments. git and all other requests get the token above.
-WRITING = {"metadata": "read", "pull_requests": "write"}
-#: GitHub closes conversations only for those who may write code. The service also needs these rights to propose
-#: the settings file of a repository. This token is used for nothing else.
-CLOSING = {"contents": "write", "metadata": "read", "pull_requests": "write"}
-#: For GitHub, a reaction to a comment belongs to the issues, also in a pull request. Also for issues themselves.
-REACTING = {"issues": "write", "metadata": "read"}
-#: For a reaction in a pull request, if ``WRITING`` is not enough. GitHub only documents "issues" for it, but refuses
-#: that alone there.
-SEEING = REACTING | {"pull_requests": "write"}
-#: Only for the entry among the checks of a commit.
-CHECKING = {"checks": "write", "metadata": "read"}
-#: For the results of others, before an approval.
-READING_CHECKS = {"checks": "read", "metadata": "read"}
-READING_STATUSES = {"metadata": "read", "statuses": "read"}
+#: What a token is for. The broker knows which rights belong to it, and never gives more, see internal/broker/broker.go.
+READING = "read"  # git and all requests that are not named below
+COMMENTING = "comment"
+CLOSING = "close"  # conversations. Also to propose the settings file of a repository
+WRITING_ISSUES = "issue"
+REACTING = "react"  # to a comment, if ``COMMENTING`` is not enough
+CHECKING = "check"  # the entry among the checks of a commit
+READING_CHECKS, READING_STATUSES = "read-checks", "read-statuses"  # the results of others, before an approval
+ADVISING = "advise"  # drafts of security advisories
 #: What the end of a check or of a workflow means. Everything else has failed, was cancelled or needs a person.
 _ENDS = {"success": "passed", "neutral": "skipped", "skipped": "skipped"}
 _HUNK = re.compile(r"@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
@@ -99,56 +87,39 @@ def api_of(url: str) -> str:
     return "https://api.github.com" if url == GITHUB else f"{url}/api/v3"
 
 
+class Tokens(Protocol):
+    """Who knows the GitHub App. Outside of tests, that is the broker."""
+
+    def token(self, repository: str, purpose: str) -> str: ...
+
+    def own_name(self) -> str: ...
+
+    def installed(self) -> dict[str, str]:
+        """The repositories in which the app is installed, with their default branches."""
+
+
 class GitHub:
     """``url`` is the address of the web page, of github.com or of an own GitHub Enterprise Server."""
 
-    def __init__(self, url: str, app_id: int, private_key: str, send: Send = send) -> None:
+    def __init__(self, url: str, app_id: int, tokens: Tokens, send: Send = send) -> None:
         self._url = url
         self._api = api_of(url)
         self._graphql = "https://api.github.com/graphql" if url == GITHUB else f"{url}/api/graphql"
         self._app_id = app_id
-        self._key = private_key
+        self._tokens = tokens
         self._send = send
-        self._tokens: dict[tuple[str, str], tuple[str, float]] = {}
         self._name = ""
 
     def access(self, repository: str) -> Access:
         return Access(f"{self._url}/{repository}.git", "x-access-token", self.token(repository))
 
-    def token(self, repository: str, permissions: dict[str, str] = PERMISSIONS) -> str:
-        """A token for this one repository with no more than these rights. It is valid for an hour."""
-        kind = json.dumps(permissions)
-        token, until = self._tokens.get((repository, kind), ("", 0.0))
-        if time.time() < until - 300:
-            return token
-        proof = self._proof()
-        installation = self._call("GET", f"/repos/{repository}/installation", proof)
-        body = {"repositories": [repository.split("/")[1]], "permissions": permissions}
-        answer = self._call("POST", f"/app/installations/{installation['id']}/access_tokens", proof, body)
-        until = datetime.fromisoformat(answer["expires_at"]).timestamp()
-        self._tokens[repository, kind] = answer["token"], until
-        return answer["token"]
-
-    def _proof(self) -> str:
-        """Shows for some minutes that the request comes from the app."""
-        now = int(time.time())
-        try:
-            return jwt.encode({"iat": now - 60, "exp": now + 540, "iss": str(self._app_id)}, self._key, "RS256")
-        except (ValueError, TypeError, jwt.PyJWTError) as error:
-            raise PlatformError(f"the private key of the GitHub App is not usable: {error}") from error
+    def token(self, repository: str, purpose: str = READING) -> str:
+        """A token for this one repository with the rights for one purpose. It is valid for some minutes at least."""
+        return self._tokens.token(repository, purpose)
 
     def installed(self) -> dict[str, str]:
         """@relation(REV-085, scope=function)"""
-        found = {}
-        for installation in self._all("/app/installations?", self._proof()):
-            if installation.get("suspended_at"):
-                continue
-            token = self._call("POST", f"/app/installations/{installation['id']}/access_tokens", self._proof(),
-                               {"permissions": {"metadata": "read"}})["token"]
-            for item in self._all("/installation/repositories?", token, "repositories"):
-                if REPOSITORY.fullmatch(item["full_name"]):
-                    found[item["full_name"]] = item["default_branch"]
-        return found
+        return self._tokens.installed()
 
     def _all(self, path: str, token: str, key: str = "", complete: bool = False) -> list[dict[str, Any]]:
         """All pages of a list. With ``key``, it is inside of an object. ``complete``: too many pages are an error."""
@@ -214,7 +185,7 @@ class GitHub:
 
     def own_name(self) -> str:
         if not self._name:
-            self._name = f"{self._call('GET', '/app', self._proof())['slug']}[bot]"
+            self._name = self._tokens.own_name()
         return self._name
 
     def comments(self, repository: str, number: int) -> list[Post]:
@@ -363,7 +334,7 @@ class GitHub:
         except PlatformError as error:
             if error.status != 403:
                 raise
-            token = self._token_for(repository, SEEING, "Issues", 403)
+            token = self._token_for(repository, REACTING, "Issues", 403)
             self._call("POST", f"/repos/{repository}{path}", token, {"content": "eyes"})
 
     def show_check(self, repository: str, head: str, job: int, run: int | None, address: str, check: Check) -> int:
@@ -381,7 +352,7 @@ class GitHub:
 
     def write_issue(self, repository: str, title: str, text: str, mark: str, number: int) -> int:
         """@relation(REV-053, scope=function)"""
-        token = self._token_for(repository, REACTING, "Issues", 403)
+        token = self._token_for(repository, WRITING_ISSUES, "Issues", 403)
         path = f"/repos/{repository}/issues"
         if not number:
             recent = self._call("GET", f"{path}?state=all&sort=created&direction=desc&per_page=100", token)
@@ -396,13 +367,7 @@ class GitHub:
 
     def write_advisory(self, repository: str, title: str, text: str, mark: str, severity: str) -> str:
         """@relation(REV-053, PROP-018, scope=function)"""
-        granted = self._call("GET", f"/repos/{repository}/installation", self._proof()).get("permissions") or {}
-        # GitHub does not document the name of this right for tokens, but tells it once somebody has given it.
-        right = next((name for name, access in granted.items() if name.endswith("advisories") and access == "write"), "")
-        if not right:
-            raise PlatformError("the GitHub App has no permission \"Repository security advisories: Read and write\" in "
-                                f"{repository}", 403)
-        token = self.token(repository, {"metadata": "read", right: "write"})
+        token = self.token(repository, ADVISING)
         path = f"/repos/{repository}/security-advisories"
         for item in self._call("GET", f"{path}?state=draft&sort=created&direction=desc&per_page=100", token):
             if (item.get("description") or "").startswith(mark):
@@ -437,13 +402,13 @@ class GitHub:
                           {"title": title, "head": branch, "base": target, "body": body})["html_url"]
 
     def _write(self, repository: str, method: str, path: str, body: dict[str, Any]) -> None:
-        token = self._token_for(repository, WRITING, "Pull requests")
+        token = self._token_for(repository, COMMENTING, "Pull requests")
         self._call(method, f"/repos/{repository}{path}", token, body)
 
-    def _token_for(self, repository: str, permissions: dict[str, str], name: str, status: int = 0) -> str:
+    def _token_for(self, repository: str, purpose: str, name: str, status: int = 0) -> str:
         """Like ``token``, but the error for a missing permission names it and has this status."""
         try:
-            return self.token(repository, permissions)
+            return self.token(repository, purpose)
         except PlatformError as error:
             if error.status != 422:
                 raise

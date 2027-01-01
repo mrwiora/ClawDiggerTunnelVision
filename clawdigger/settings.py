@@ -145,19 +145,18 @@ class Settings:
     """What only the installation decides."""
 
     app_id: int
-    private_key_file: Path
     repositories: tuple[str, ...]
     publish: tuple[str, ...] = ()  # repositories in which the service writes comments
     guide_model: str = "claude-haiku-5-5"
     deep_model: str = "claude-opus-5-6"
     url: str = GITHUB
-    model_key_file: Path | None = None
     data: Path = Path("/data")
     control: Path = Path("/control")  # what a person has set on the web page
     lists: Path = LISTS  # what analysers compare with, a folder for every tool
     wake: Path = Path("/wake")  # which repositories a webhook has named
     actions: Path = Path("/actions")  # what programs ask for over the API
     tokens: Path = Path("/tokens")  # access tokens for the API, which people create on the web page
+    broker: Path = Path("/run/broker/broker.sock")  # socket of the program that has the keys
     checkers: Path | None = None
     poll_seconds: int = 60
     quiet_minutes: int = 5
@@ -303,7 +302,7 @@ _REVIEW: dict[str, Check] = {
 }
 _INSTALLATION = _mapping({
     "github": _mapping({
-        "app_id": _integer(1, 10**12), "private_key_file": _text,
+        "app_id": _integer(1, 10**12), "private_key_file": _text,  # only the broker reads the keys
         "url": _pattern(re.compile(r"https://[A-Za-z0-9.-]+(:\d+)?"),
                         "an address such as https://github.example.com, without a path"),
     }, required=("app_id", "private_key_file")),
@@ -318,6 +317,7 @@ _INSTALLATION = _mapping({
     "wake": _text,
     "tokens": _text,
     "actions": _text,
+    "broker": _text,
     "checkers": _text,
     "poll_seconds": _integer(20, 3600),
     "quiet_minutes": _integer(0, 1440),
@@ -424,12 +424,10 @@ def installation(text: str) -> Settings:
         raise SettingsError(f"publish: {unknown[0]} is missing in the list of repositories")
     values: dict[str, Any] = {
         "publish": publish,
-        "app_id": github["app_id"], "private_key_file": Path(github["private_key_file"]),
+        "app_id": github["app_id"],
         "repositories": found["repositories"], "models": models, "review": review,
         "limits": Limits(**found.get("limits", {})), **people,
     }
-    if "anthropic" in found:
-        values["model_key_file"] = Path(found["anthropic"]["api_key_file"])
     if "model" in found.get("guide", {}):
         values["guide_model"] = found["guide"]["model"]
     if "model" in found.get("deep", {}):
@@ -440,7 +438,7 @@ def installation(text: str) -> Settings:
         values["url"] = github["url"]
     if "start_at" in found.get("whole_repository", {}):
         values["whole_start"] = found["whole_repository"]["start_at"]
-    values |= {key: Path(found[key]) for key in ("data", "control", "lists", "wake", "tokens", "actions", "checkers") if key in found}
+    values |= {key: Path(found[key]) for key in ("data", "control", "lists", "wake", "tokens", "actions", "broker", "checkers") if key in found}
     values |= {key: found[key] for key in ("poll_seconds", "quiet_minutes", "quiet_minutes_answered") if key in found}
     return Settings(**values)
 

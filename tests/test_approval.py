@@ -11,8 +11,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import rsa
+from app_tokens import AppTokens
 from test_publish import BOT, GUIDE, Board, found, later
 from test_review import commit, finding, git, repo  # noqa: F401
 from test_service import NONE, World
@@ -426,12 +425,6 @@ class Server:
         return {"id": 5}
 
 
-@pytest.fixture(scope="module")
-def key() -> str:
-    return rsa.generate_private_key(65537, 2048).private_bytes(
-        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()).decode()
-
-
 ACTIONS, OWN, OTHER = ({"id": 15368, "slug": "github-actions"}, {"id": 7, "slug": "digger"}, {"id": 9, "slug": "codecov"})
 
 
@@ -454,14 +447,14 @@ def run(number: int, name: str, conclusion: str | None, app: dict[str, Any] = AC
     ([], [], [{"context": "a", "state": "success"}, {"context": "b", "state": "error"},
               {"context": "c", "state": "pending"}], ["failed", "passed", "running"]),
 ])
-def test_checks_of_github(key: str, suites: Any, runs: Any, statuses: Any, states: list[str]) -> None:
-    github = GitHub("https://github.com", 7, key, Server(suites, runs, statuses))
+def test_checks_of_github(suites: Any, runs: Any, statuses: Any, states: list[str]) -> None:
+    github = GitHub("https://github.com", 7, AppTokens(Server(suites, runs, statuses)), Server(suites, runs, statuses))
     assert sorted(github.ci("a/b", "c").values()) == states
 
 
-def test_requests_to_github(key: str) -> None:
+def test_requests_to_github() -> None:
     server = Server([], [], [], rights=("checks",))
-    github = GitHub("https://github.com", 7, key, server)
+    github = GitHub("https://github.com", 7, AppTokens(server), server)
     assert github.ci("a/b", "c") == {}  # without the right for statuses
     assert github.approvals("a/b", 3) == [Approval(1, BOT, "x", "c", True), Approval(2, BOT, "x", "c", False)]
     assert len(github.changed_files("a/b", 3)) == 402
@@ -471,25 +464,25 @@ def test_requests_to_github(key: str) -> None:
         ("POST", "/pulls/3/reviews", {"event": "APPROVE", "body": "text", "commit_id": "c"}),
         ("PUT", "/pulls/3/reviews/4/dismissals", {"message": "why"})]
     with pytest.raises(PlatformError, match="Checks: Read and write") as error:
-        GitHub("https://github.com", 7, key, Server([], [], [], rights=())).ci("a/b", "c")
+        GitHub("https://github.com", 7, AppTokens(Server([], [], [], rights=())), Server([], [], [], rights=())).ci("a/b", "c")
     assert error.value.status == 403
 
 
-def test_too_many_files_are_an_error(key: str) -> None:
+def test_too_many_files_are_an_error() -> None:
     def server(_method: str, address: str, *_more: Any) -> Any:
         return [{"filename": "x"}] * 100 if "/files?" in address else {
             "id": 5, "token": "x", "expires_at": "2099-01-01T00:00:00Z"}
 
     with pytest.raises(PlatformError, match="too many entries"):
-        GitHub("https://github.com", 7, key, server).changed_files("a/b", 3)
+        GitHub("https://github.com", 7, AppTokens(server), server).changed_files("a/b", 3)
 
 
 @pytest.mark.parametrize(("source", "fork"), [({"id": 1}, False), ({"id": 2}, True), (None, True)])
-def test_fork_is_recognised(key: str, source: Any, fork: bool) -> None:
+def test_fork_is_recognised(source: Any, fork: bool) -> None:
     pull = {"number": 1, "head": {"sha": "h", "repo": source}, "base": {"sha": "b", "ref": "main", "repo": {"id": 1}},
             "title": "T", "state": "open"}
 
     def server(_method: str, address: str, *_more: Any) -> Any:
         return pull if "/pulls/" in address else {"id": 5, "token": "x", "expires_at": "2099-01-01T00:00:00Z"}
 
-    assert GitHub("https://github.com", 7, key, server).pull("a/b", 1).fork is fork
+    assert GitHub("https://github.com", 7, AppTokens(server), server).pull("a/b", 1).fork is fork

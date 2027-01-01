@@ -51,11 +51,15 @@ Move the key file of the app to `secrets/github-app.pem`, and write the API key 
 `secrets/anthropic-api-key`. Create a key of its own with a spending limit in the
 [Claude Console](https://platform.claude.com/), so that there is a second limit.
 
-The service runs as user 10001. Only this user should read the keys:
+The containers run as user 10001. Only this user should read the keys:
 
 ```sh
 sudo chown -R 10001 secrets && sudo chmod 500 secrets && sudo chmod 400 secrets/*
 ```
+
+Only the container `broker` gets these two keys. It never reads content of strangers. The service, which
+does, asks it for tokens that hold for an hour, for one active repository and one purpose, and sends its
+requests to Claude through it.
 
 In `clawdigger.yml`, enter the app ID and the repositories. All other settings have
 defaults that the file explains. Reviews are in English unless a repository names another
@@ -304,7 +308,7 @@ a command such as `@clawdigger review` then works within seconds. Automatic revi
 
 You need a name on the internet and a reverse proxy with HTTPS. A container of its own receives
 the webhooks. It checks the signature of GitHub and only tells the service which repository to
-look at. It has no database, no API key and no key of the app.
+look at. It has no database, no API key, no key of the app and not even your settings.
 
 For Nginx Proxy Manager, there is also a guide with a check after every step:
 [Webhooks behind Nginx Proxy Manager](webhooks-nginx-proxy-manager.md).
@@ -323,9 +327,7 @@ CLAWDIGGER_WEBHOOK_ADDRESS=192.168.1.20    # without this line only on the compu
 CLAWDIGGER_WEBHOOK_PORT=8081
 ```
 
-If you installed ClawDigger before it had webhooks, take over `compose.yml` once more: the
-receiver and the service both write to the volume `wake`.
-Then `docker compose pull && docker compose up -d`.
+Then `docker compose up -d`.
 
 **2. Reverse proxy.** It should only let `POST /webhook` through to this port. **Never publish
 the port of the web page.** For Nginx Proxy Manager:

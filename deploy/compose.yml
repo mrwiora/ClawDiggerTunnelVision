@@ -15,7 +15,7 @@ services:
   service:
     <<: *common
     command: serve
-    depends_on: [checkers]
+    depends_on: [broker, checkers]
     environment:
       TZ: ${TZ:-Europe/Berlin}
     volumes:
@@ -26,14 +26,38 @@ services:
       - actions:/actions  # takes away what programs ask for over the API
       - tokens:/tokens:ro  # checks the rights and the budget of access tokens
       - socket:/run/clawdigger
+      - broker:/run/broker:ro  # gets tokens for GitHub there and reaches Claude, has no key itself
       - ./clawdigger.yml:/etc/clawdigger/clawdigger.yml:ro
-      - ./secrets:/run/secrets:ro
     tmpfs: [/tmp]
     healthcheck:
       test: [CMD, clawdigger, status, --healthy]
       interval: 5m
       timeout: 30s
       start_period: 2m
+
+  # Has the key of the GitHub App and the key for Claude, and never sees content of strangers as anything but data.
+  # The service asks it for tokens that fit to one repository and one purpose, and sends its requests to
+  # Claude through it. It has no port, only a socket in the volume broker.
+  broker:
+    <<: *common
+    image: ghcr.io/the78mole/clawdiggertunnelvision-broker:${CLAWDIGGER_VERSION:-latest}
+    networks: [broker]
+    volumes:
+      - broker:/run/broker
+      - control:/control:ro  # which repositories are activated on the web page
+      - ./clawdigger.yml:/etc/clawdigger/clawdigger.yml:ro
+      - type: bind
+        source: ./secrets/github-app.pem
+        target: /run/secrets/github-app.pem
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ./secrets/anthropic-api-key
+        target: /run/secrets/anthropic-api-key
+        read_only: true
+        bind: {create_host_path: false}
+    mem_limit: 512m
+    pids_limit: 64
 
   # Reads the files of strangers. Therefore it has no network, no keys and no data.
   checkers:
@@ -109,6 +133,7 @@ services:
 
 networks:
   api:
+  broker:
   webhook:
 
 volumes:
@@ -118,4 +143,5 @@ volumes:
   wake:
   actions:
   tokens:
+  broker:
   socket:

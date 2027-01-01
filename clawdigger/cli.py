@@ -27,6 +27,7 @@ from clawdigger import (
     web,
 )
 from clawdigger.analysers import NotInstalledError, OutputError
+from clawdigger.broker import Broker
 from clawdigger.github import GitHub
 from clawdigger.lists import Lists
 from clawdigger.platform import Platform, PlatformError
@@ -138,23 +139,17 @@ def _store(settings: Settings) -> Store:
 
 
 def _platform(settings: Settings) -> Platform:
-    return GitHub(settings.url, settings.app_id, settings.private_key_file.read_text(encoding="utf-8"))
+    return GitHub(settings.url, settings.app_id, Broker(settings.broker))
 
 
 def _serve(args: argparse.Namespace) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", stream=sys.stdout)
     settings = _settings(args)
-    if settings.model_key_file:
-        key = settings.model_key_file.read_text(encoding="utf-8").strip()
-    else:
-        key = os.environ.pop("ANTHROPIC_API_KEY", "")
-    if not key:
-        raise SettingsError("no API key: set anthropic.api_key_file or ANTHROPIC_API_KEY")
     settings.data.mkdir(parents=True, exist_ok=True)
     stop = threading.Event()
     for name in (signal.SIGTERM, signal.SIGINT):
         signal.signal(name, lambda *_: stop.set())
-    service.serve(settings, _platform(settings), service.new_provider(key), stop)
+    service.serve(settings, _platform(settings), service.new_provider(Broker(settings.broker)), stop)
     return 0
 
 
@@ -249,7 +244,7 @@ def _request(args: argparse.Namespace) -> int:
         raise ValueError("give the pull request as owner/name#number")
     settings = _settings(args)
     store = _store(settings)
-    asker = service.Service(settings, _platform(settings), store, service.new_provider(None))
+    asker = service.Service(settings, _platform(settings), store, service.new_provider(Broker(settings.broker)))
     print(f"job {asker.request(match[1], int(match[2]), args.force, args.deep)}")
     return 0
 
@@ -257,7 +252,7 @@ def _request(args: argparse.Namespace) -> int:
 def _publish(args: argparse.Namespace) -> int:
     settings = _settings(args)
     store = _store(settings)
-    service.Service(settings, _platform(settings), store, service.new_provider(None)).publish(args.job)
+    service.Service(settings, _platform(settings), store, service.new_provider(Broker(settings.broker))).publish(args.job)
     print(f"job {args.job} is written next, see the log of the service")
     return 0
 

@@ -35,6 +35,8 @@ def create_config() -> ProjectConfig:
         include_source_paths=[
             "/.github/workflows/**.yml",
             "/clawdigger/**.py",
+            "/cmd/**.go",
+            "/internal/**.go",
             "/tests/**.py",
             "/tools/**.py",
         ],
