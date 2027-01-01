@@ -95,12 +95,12 @@ repositories:
 #   #   status: {enabled: false}
 #   #   # Check whether @relation markers cover a sensible amount of code.
 #   #   scope: {enabled: false}
-#   # Additional rules, all switched off by default. Better switch them on in the
-#   # .clawdigger.yml of the repositories that need them.
+#   # Additional rules. By default, only those for the criteria of the OpenSSF are switched on. Better switch
+#   # on others in the .clawdigger.yml of the repositories that need them. A list there replaces this one.
 #   # Possible: kicad, vhdl, embedded, freertos, arduino, automotive,
 #   # for written requirements: ears, sophist, incose, iso29148,
 #   # and for the criteria of the OpenSSF: openssf
-#   rules: []
+#   rules: [openssf]
 #   # Whose automatic reviews use the Batch API: half the price, but the result
 #   # comes after hours. "batch: []" switches it off. Requested reviews never wait.
 #   batch: [outside]
@@ -112,7 +112,7 @@ repositories:
 #   # .clawdigger.yml of single repositories. Changes to "not_files" are left to a person.
 #   approve:
 #     enabled: false
-#     not_files: [.github/**, .clawdigger.yml, .clawdigger/**, "**/migrations/**", "**/*.sql", "**/*.tf"]
+#     not_files: [.github/**, CODEOWNERS, docs/CODEOWNERS, .clawdigger.yml, .clawdigger/**, "**/migrations/**", "**/*.sql", "**/*.tf"]
 
 # Seconds between two questions to GitHub, and minutes without a push before a review.
 # poll_seconds: 60
