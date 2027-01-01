@@ -121,8 +121,8 @@ pull request and the page of the repository on the web page then say so.
 [`clawdigger_default.yml`](../clawdigger/clawdigger_default.yml) contains all settings with their
 defaults. Copy it to `.clawdigger.yml` in your repository, and change or extend what you need. What
 stands in the file wins over `review` in `clawdigger.yml`, so delete lines that the installation
-should decide. An older version of the service refuses settings that it does not know, so take the
-file from the release that you run. An example with other values:
+should decide. The file may be newer than your service, see
+[Unknown entries](#unknown-entries). An example with other values:
 
 ```yaml
 language: German            # default: English, every language by its English name
@@ -132,9 +132,10 @@ ignore: [docs/generated/**] # added to lock files and other generated files
 effort: medium
 requirements:
   need_parent: [SYS-*]      # StrictDoc: requirements with these UIDs need a parent
+  status: {enabled: true}   # default: false, see "Status of requirements"
 batch: [outside]            # whose automatic reviews use the Batch API
 rules: []                   # additional rules: kicad, vhdl, embedded, freertos, arduino, automotive,
-                            # ears, sophist, incose, iso29148, or your own
+                            # ears, sophist, incose, iso29148, openssf, or your own
 after_push: true            # review the new part after every push
 approve:
   enabled: true             # default: false, see "Approve pull requests"
@@ -148,7 +149,24 @@ For languages other than English and German, the model of the guide translates t
 once at the first review, such as headings and checks. Until then they are English, and the
 pictures of the severities stay so. `review.language` in `clawdigger.yml` has no effect any more.
 
-If the file has an error, no review starts, and `clawdigger status` shows the line.
+If the file has an error, such as `after_push: maybe`, no review starts, and `clawdigger status` shows the line.
+
+### Unknown entries
+
+If the file contains a setting or value that your version of the service does not know, for example a new
+name under `rules`, the service leaves out only this entry. All others hold. The guide in the pull request,
+the list of repositories and the page of the repository on the web page show a warning, the web page within
+ten minutes. Guide and page name the entries with their lines.
+
+- **A typing error looks the same.** So look at the warning: with `enabeld: false`, reviews still run.
+- **Defaults instead of empty lists:** if a list contains only unknown values, the default holds.
+- **Approvals:** as long as there is an unknown entry under `approve`, the service approves nothing and takes
+  back its approvals, because the entry could be a restriction.
+- **Many unknown entries:** with more than 50, no review starts.
+- **Also in `clawdigger.yml`:** the overview of the web page, the log and `clawdigger status` show the warning. A
+  misspelt restriction does not hold: with `limit:` instead of `limits:`, the default limits apply, and with
+  `sign_inn:`, the web page is open. So look at the overview after every change. Only `sign_in` without a method
+  that the service knows still stops the start.
 
 ### Your own rules
 
@@ -381,6 +399,8 @@ limits:
 - **What is lost:** a search that was interrupted begins anew and is paid again. If a whole limit is too low for a single
   one, the service gives up and says so.
 - **Batches** that Claude already has are paid in any case, so they can exceed a hard limit a little.
+- **Typing errors** here are errors, and the service does not start. Otherwise a limit could be soft without your
+  noticing it. Elsewhere, unknown entries are only left out and reported.
 - **Other programs** with the same key do not count here. So also set a limit for the key in the Claude Console.
 
 Restart the service after a change: `docker compose restart service web`. For an installation from the source,
@@ -810,6 +830,47 @@ rules: [ears, incose]
 - The rules are a selection in our own words. They are no proof of conformity with the standard or
   the guide.
 
+### Criteria of the OpenSSF
+
+The name `openssf` in `rules` watches over a part of the criteria of the
+[OpenSSF Scorecard](https://github.com/ossf/scorecard/blob/main/docs/checks.md) and the
+[Security Baseline](https://github.com/ossf/security-baseline). It is switched off by default:
+
+```yaml
+rules: [openssf]
+```
+
+**In a pull request**, only what gets worse counts. What was missing before is no finding. These
+checks work without the model:
+
+| Rule | Meaning | Severity |
+| --- | --- | --- |
+| `binaries` | new compiled program, such as `.exe`, `.so`, `.jar` or `.pyc` | medium |
+| `sast` | the last security analysis of the code is gone from the workflows or switched off | medium |
+| `signing` | the workflows still publish releases, but no longer sign them | medium |
+| `security-policy` | `SECURITY.md` is gone | low |
+| `license` | the license file is gone | low |
+| `contributing` | `CONTRIBUTING.md` is gone | low |
+| `updates` | the settings of Dependabot or Renovate are gone | low |
+| `fuzzing` | the fuzzing is gone | low |
+
+The model also gets rules for what needs judgement, for example an analysis that covers fewer
+languages than before, or an action that is no longer fixed by its hash. This makes reviews of changes to
+YAML, JSON, TOML, Markdown and text files and files without an ending a little more expensive.
+
+**In the review of a whole repository**, a table shows for every criterion whether it is met, missing or
+cannot be seen in the files. It stands in the issue and on the web page, is no finding and blocks nothing.
+
+- The service only reads the files. The protection of branches, CodeQL in its default setup and
+  OSS-Fuzz stand elsewhere, and so does a security policy for the whole account.
+- It recognises common tools by their names in the workflows. It can miss an uncommon one.
+- Dangerous workflows, rights of tokens, dependencies without a fixed version and known
+  vulnerabilities are not in the table. Every review checks the first three without this setting,
+  and known vulnerabilities only [for Rust](#static-analysers).
+- Files that `ignore` names do not count as compiled programs, for example `ignore: ["tests/data/**"]`.
+  `gradle-wrapper.jar` is fine if a workflow checks it with an action of Gradle.
+- The table is not the score of the Scorecard and no proof for the Baseline or the Best Practices Badge.
+
 ### Requirements in StrictDoc
 
 If a pull request changes files with the ending `.sdoc` or code with
@@ -832,6 +893,40 @@ needs one as well. `need_parent: []` switches off the check for parents. The mod
 gets the parents, children and places in the code of every changed requirement and checks
 whether they fit together. `strictdoc_config.py` is never run. The service only reads from
 it which documents belong to the project, in the state before the change.
+
+#### Status of requirements
+
+If you switch it on, the review also checks whether the status of a requirement fits the change:
+
+```yaml
+requirements:
+  status:
+    enabled: true
+    proposed: [Proposed, Draft]           # not approved yet
+    agreed: [Agreed, Approved, Accepted]  # approved, but not finished
+    implemented: [Implemented]
+    verified: [Verified]
+```
+
+The lists are the defaults. They say what your project calls the four stages. Upper and lower case
+are the same, and a list that you leave out keeps its default. `verified: []` means that you have no
+such status. A requirement with a status that is not listed is not judged.
+
+| What | Found by | Severity |
+| --- | --- | --- |
+| The change adds code with `@relation` for a requirement that is still proposed (`unapproved`) | fixed check | medium |
+| The change implements a proposed requirement without naming it | model | low |
+| A requirement is now implemented or verified, but its status does not say so | model | low |
+| The change raises a status too far, or a requirement no longer holds | model | low |
+
+- `medium` keeps the verdict open until somebody approves the requirement or answers the finding. If the
+  pull request itself raises the status to agreed or higher, there is no message, because whoever merges it decides.
+- Only what the pull request causes counts. Code that already named a proposed requirement before is not reported.
+  After a new UID, the service recognises a requirement by its `MID`, otherwise by its title. A review of the whole
+  repository reports all code for proposed requirements.
+- The service never changes a status itself.
+- The model gets the status of the touched requirements and a list of up to 100 that are proposed or agreed. This
+  makes every review a little more expensive, also those that touch no requirement.
 
 ## Good to know
 

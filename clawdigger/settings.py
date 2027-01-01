@@ -6,19 +6,18 @@ change how a review works, but it cannot extend limits, people or the list of
 allowed models.
 
 Every error names the line, because a typing error must not silently switch off
-a restriction.
-
-@relation(REV-030, scope=file)
+a restriction. Names that this version does not know are left out and reported, so
+that both files can be newer than the service.
 """
 
 from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, fields, replace
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 from urllib.parse import urlsplit
 
 import yaml
@@ -38,6 +37,7 @@ REPO_FILES = (REPO_FILE, f"{REPO_FOLDER}/config.yml")
 #: Characters of all rules of a repository together. Every review that they fit pays for them.
 MAX_OWN_RULES = 20_000
 _MAX_FILE = 100_000
+_MAX_UNKNOWN = 50
 _DOCS = "https://github.com/the78mole/ClawDiggerTunnelVision/blob/main/docs"
 #: Also bots such as "renovate[bot]", and names that a company manages, which contain "_".
 _LOGIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,99}(\[bot\])?")
@@ -87,6 +87,7 @@ PACKS: dict[str, tuple[str, ...]] = {
     "arduino": (),
     "automotive": (),
     **dict.fromkeys(FOR_REQUIREMENTS, _DOCUMENTS),
+    "openssf": (".yml", ".yaml", ".json", ".json5", ".toml", ".md", ".txt", ""),  # "" stands for LICENSE and Dockerfile
 }
 GROUPS = ("maintainers", "collaborators", "outside")
 
@@ -108,6 +109,21 @@ class SettingsError(Exception):
     """A settings file is wrong. The text names file and line."""
 
 
+class _UnknownError(SettingsError):
+    """A name that another version may know."""
+
+    def __init__(self, node: yaml.Node, text: str) -> None:
+        super().__init__(f"line {_line(node)}: {text}")
+        self.node = node
+
+
+class Unknown(NamedTuple):
+    """An entry in a settings file that this version does not know."""
+
+    line: int
+    name: str  # such as "clean_code.colour" or "rules: cobol"
+
+
 @dataclass(frozen=True)
 class OwnRules:
     """A file with rules that belongs to the reviewed repository."""
@@ -115,6 +131,38 @@ class OwnRules:
     path: str
     only: tuple[str, ...] = ()  # patterns of files without which it does not matter, empty: it goes with every change
     text: str = ""  # from the target branch, see ``with_own_rules``
+
+
+@dataclass(frozen=True)
+class StatusNames:
+    """What the requirements of a repository call the stages that the service knows. Upper and lower case are the same.
+
+    A requirement whose status is not listed is not judged.
+
+    @relation(REV-133, scope=class)
+    """
+
+    proposed: tuple[str, ...] = ("Proposed", "Draft")
+    agreed: tuple[str, ...] = ("Agreed", "Approved", "Accepted")
+    implemented: tuple[str, ...] = ("Implemented",)
+    verified: tuple[str, ...] = ("Verified",)
+
+    def stage(self, status: str) -> str:
+        """Name of the field that lists a status, or an empty string."""
+        return next((stage for stage in STAGES if status.casefold() in map(str.casefold, getattr(self, stage))), "")
+
+    def lines(self) -> list[str]:
+        return [f"{stage}: {', '.join(getattr(self, stage)) or 'this project has no such status'}" for stage in STAGES]
+
+    def changed(self, found: dict[str, tuple[str, ...]]) -> StatusNames:
+        """With the lists of a file. A name in them leaves the lists that the file does not have."""
+        given = {name.casefold() for names in found.values() for name in names}
+        return StatusNames(**{stage: found[stage] if stage in found else tuple(
+            name for name in getattr(self, stage) if name.casefold() not in given) for stage in STAGES})
+
+
+#: In the order in which a requirement passes them.
+STAGES = tuple(f.name for f in fields(StatusNames))
 
 
 @dataclass(frozen=True)
@@ -129,13 +177,17 @@ class ReviewSettings:
     principles: tuple[str, ...] = tuple(PRINCIPLES)
     ignore: tuple[str, ...] = GENERATED
     need_parent: tuple[str, ...] | None = None  # patterns of UIDs, None: judged by the other requirements
+    check_status: bool = False  # whether the status of requirements has to fit the change
+    status_names: StatusNames = StatusNames()
     batch: tuple[str, ...] = ("outside",)  # whose automatic reviews use the Batch API
     after_push: bool = True  # whether a push after a review starts another one
     rules: tuple[str, ...] = ()  # names of PACKS
     own_rules: tuple[OwnRules, ...] = ()  # only the repository can have them
     approve: bool = False  # whether the service approves pull requests, only where it writes comments
     not_approved: tuple[str, ...] = NOT_APPROVED
+    only_people_approve: bool = False  # an unknown entry may forbid approvals, whatever ``approve`` says
     overruled: str = ""  # a second settings file in the repository, which has no effect
+    unknown: tuple[Unknown, ...] = ()  # entries that were left out
 
 
 @dataclass(frozen=True)
@@ -202,14 +254,19 @@ class Settings:
     open_to_everyone: bool = False  # the web page works without a sign-in, only if somebody has decided so
     limits: Limits = field(default_factory=Limits)
     review: ReviewSettings = field(default_factory=ReviewSettings)
+    unknown: tuple[Unknown, ...] = ()  # entries of the file that were left out
 
 
 # A check gets a node of the YAML file and gives its value or raises an error with the line.
 Check = Callable[[yaml.Node], Any]
 
 
+def _line(node: yaml.Node) -> int:
+    return node.start_mark.line + 1
+
+
 def _fail(node: yaml.Node, text: str) -> SettingsError:
-    return SettingsError(f"line {node.start_mark.line + 1}: {text}")
+    return SettingsError(f"line {_line(node)}: {text}")
 
 
 def _scalar(node: yaml.Node, tag: str, text: str) -> str:
@@ -251,7 +308,7 @@ def _choice(*values: str) -> Check:
     def check(node: yaml.Node) -> str:
         value = _text(node)
         if value not in values:
-            raise _fail(node, f"unknown value {value!r}, possible: {', '.join(values)}")
+            raise _UnknownError(node, f"unknown value {value!r}, possible: {', '.join(values)}")
         return value
     return check
 
@@ -302,7 +359,7 @@ def _mapping(checks: dict[str, Check], required: tuple[str, ...] = ()) -> Check:
         for key, value in node.value:
             name = key.value if isinstance(key, yaml.ScalarNode) else "?"
             if name not in checks:
-                raise _fail(key, f"unknown setting {name!r}, possible: {', '.join(checks)}")
+                raise _UnknownError(key, f"unknown setting {name!r}, possible: {', '.join(checks)}")
             if name in found:
                 raise _fail(key, f"{name!r} is set twice")
             found[name] = checks[name](value)
@@ -314,13 +371,25 @@ def _mapping(checks: dict[str, Check], required: tuple[str, ...] = ()) -> Check:
 
 # git reads these as patterns of a pathspec, where a colon at the start has a meaning.
 _GLOB = _pattern(re.compile(r"[^:/].*"), "a pattern relative to the repository, such as docs/**")
+_STATUS = _mapping({"enabled": _bool, **dict.fromkeys(STAGES, _list(_text))})
+
+
+def _status(node: yaml.Node) -> dict[str, Any]:
+    found = _STATUS(node)
+    names = [name.casefold() for stage in STAGES for name in found.get(stage, ())]
+    if double := [name for name in names if names.count(name) > 1]:
+        raise _fail(node, f"the status {double[0]!r} is listed twice")
+    return found
+
+
 _CLEAN_CODE = _mapping({"enabled": _bool, "principles": _list(_choice(*PRINCIPLES), minimum=1)})
 _REVIEW: dict[str, Check] = {
     "language": _pattern(re.compile(r"[A-Za-z][A-Za-z ()-]{1,39}"), "the English name of a language"),
     "effort": _choice(*EFFORTS),
     "clean_code": _CLEAN_CODE,
     "ignore": _list(_GLOB),
-    "requirements": _mapping({"need_parent": _list(_pattern(re.compile(r"\S+"), "a pattern of UIDs, such as SYS-*"))}),
+    "requirements": _mapping({"need_parent": _list(_pattern(re.compile(r"\S+"), "a pattern of UIDs, such as SYS-*")),
+                              "status": _status}),
     "batch": _list(_choice(*GROUPS)),
     "after_push": _bool,
     "rules": _list(_choice(*PACKS)),
@@ -340,6 +409,9 @@ def _rules(node: yaml.Node) -> tuple[str | OwnRules, ...]:
     def check(item: yaml.Node) -> str | OwnRules:
         if not isinstance(item, yaml.MappingNode):
             return _choice(*PACKS)(item)
+        names = [key.value for key, _ in item.value]
+        if "file" not in names and any(name != "paths" for name in names):
+            raise _UnknownError(item, "unknown kind of rules, expected a name or a file")
         found = _OWN_RULES(item)
         if found["file"] in files:
             raise _fail(item, f"{found['file']} is listed twice")
@@ -398,7 +470,7 @@ _INSTALLATION = _mapping({
 }, required=("github", "repositories"))
 
 
-def _read(text: str, check: Check) -> dict[str, Any]:
+def _compose(text: str) -> yaml.Node | None:
     if len(text) > _MAX_FILE:
         raise SettingsError("line 1: the file is too long")
     try:
@@ -406,13 +478,61 @@ def _read(text: str, check: Check) -> dict[str, Any]:
         for token in yaml.scan(text, Loader=yaml.SafeLoader):
             if isinstance(token, yaml.AliasToken):
                 raise SettingsError(f"line {token.start_mark.line + 1}: aliases are not possible")
-        node = yaml.compose(text, Loader=yaml.SafeLoader)
+        return yaml.compose(text, Loader=yaml.SafeLoader)
     except yaml.MarkedYAMLError as error:
         mark = error.problem_mark or error.context_mark
         raise SettingsError(f"line {mark.line + 1 if mark else 1}: {error.problem}") from error
     except (yaml.YAMLError, RecursionError) as error:
         raise SettingsError(f"line 1: {error}") from error
-    return {} if node is None else check(node)
+
+
+def _known(root: yaml.Node, check: Check) -> tuple[dict[str, Any], tuple[Unknown, ...]]:
+    """What ``check`` gives without the entries that it does not know, and these entries.
+
+    @relation(REV-136, scope=function)
+    """
+    unknown: list[Unknown] = []
+    while True:
+        try:
+            return check(root), tuple(unknown)
+        except _UnknownError as error:
+            if len(unknown) == _MAX_UNKNOWN:  # every one needs another pass
+                raise _fail(error.node, f"more than {_MAX_UNKNOWN} unknown entries") from error
+            name = " ".join((_take_out(root, error.node) or "?").split())
+            unknown.append(Unknown(_line(error.node), name[:80]))
+
+
+def _take_out(node: yaml.Node, gone: yaml.Node) -> str | None:
+    """Removes the name or value ``gone`` below ``node`` and gives its place, ``None`` if it is not there.
+
+    A list that has nothing left goes as well, so that the default holds instead of an empty list.
+    """
+    if isinstance(node, yaml.SequenceNode):
+        if gone not in node.value:
+            return next(filter(None, (_take_out(item, gone) for item in node.value)), None)
+        node.value.remove(gone)
+        return f": {_shown(gone)}"
+    if not isinstance(node, yaml.MappingNode):
+        return None
+    for entry in node.value:
+        key, value = entry
+        if key is gone or value is gone:
+            place = "" if key is gone else f": {_shown(value)}"
+            node.value.remove(entry)
+        elif (inner := _take_out(value, gone)) is None:
+            continue
+        else:
+            place = inner
+            if isinstance(value, yaml.SequenceNode) and not value.value:
+                node.value.remove(entry)
+        return _shown(key) + (place if not place or place.startswith(":") else f".{place}")
+    return None
+
+
+def _shown(node: yaml.Node) -> str:
+    if isinstance(node, yaml.MappingNode):
+        return f"{{{', '.join(_shown(key) for key, _ in node.value)}}}"
+    return str(node.value) if isinstance(node, yaml.ScalarNode) else "?"
 
 
 def _review(base: ReviewSettings, found: dict[str, Any]) -> ReviewSettings:
@@ -425,6 +545,9 @@ def _review(base: ReviewSettings, found: dict[str, Any]) -> ReviewSettings:
         values["principles"] = clean["principles"]
     if "need_parent" in found.get("requirements", {}):
         values["need_parent"] = found["requirements"]["need_parent"]
+    if status := found.get("requirements", {}).get("status"):
+        values["check_status"] = status.pop("enabled", base.check_status)
+        values["status_names"] = base.status_names.changed(status)
     approve = values.pop("approve", {})
     values |= {name: approve[key] for name, key in (("approve", "enabled"), ("not_approved", "not_files")) if key in approve}
     if "rules" in found:
@@ -461,15 +584,24 @@ def _web(found: dict[str, Any]) -> dict[str, Any]:
 
 
 def installation(text: str) -> Settings:
-    """Reads the file of the installation."""
-    found = _read(text, _INSTALLATION)
-    if not found:
+    """Reads the file of the installation.
+
+    @relation(REV-136, scope=function)
+    """
+    node = _compose(text)
+    if node is None:
         raise SettingsError("line 1: the file is empty")
+    found, left_out = _known(node, _INSTALLATION)
+    for entry in left_out:  # nobody should find out from the bill that one of them had no effect
+        if re.match(r"limits\b", entry.name):
+            raise SettingsError(f"line {entry.line}: unknown entry for the limits: {entry.name}")
     github, people = found["github"], found.get("people", {})
     if found.get("review", {}).pop("language", None):  # older versions had it
         log.warning("review.language has no effect any more: set the language in %s of a repository", REPO_FILE)
-    review = _review(ReviewSettings(), found.get("review", {}))
+    review = _closed(_review(ReviewSettings(), found.get("review", {})), left_out)
     models = found.get("models", (review.model,))
+    if any(entry.name.startswith("review.model:") for entry in left_out) and review.model not in models:
+        review = replace(review, model=models[0])  # the default is not allowed here
     if review.model not in models:
         raise SettingsError(f"review.model {review.model} is missing in the list of models")
     publish = found.get("publish", ())
@@ -479,7 +611,7 @@ def installation(text: str) -> Settings:
         "publish": publish,
         "app_id": github["app_id"],
         "repositories": found["repositories"], "models": models, "review": review,
-        "limits": Limits(**found.get("limits", {})), **people,
+        "limits": Limits(**found.get("limits", {})), "unknown": left_out, **people,
     }
     if "model" in found.get("guide", {}):
         values["guide_model"] = found["guide"]["model"]
@@ -497,14 +629,40 @@ def installation(text: str) -> Settings:
 
 
 def for_repository(settings: Settings, text: str | None, path: str = REPO_FILE) -> ReviewSettings:
-    """The settings for one repository. ``text`` is its file ``path`` from the target branch."""
+    """The settings for one repository. ``text`` is its file ``path`` from the target branch.
+
+    @relation(REV-030, REV-136, scope=function)
+    """
     if text is None:
         return settings.review
-    check = _mapping({"enabled": _bool, **_REVIEW, "rules": _rules, "model": _choice(*settings.models)})
+    check = _mapping({"enabled": _bool, **_REVIEW, "rules": _rules, "model": _allowed(settings.models)})
     try:
-        return _review(settings.review, _read(text, check))
+        node = _compose(text)
+        if node is None:
+            return settings.review
+        found, unknown = _known(node, check)
+        return _closed(replace(_review(settings.review, found), unknown=unknown), (*settings.unknown, *unknown))
     except SettingsError as error:
         raise SettingsError(f"{path}, {error}") from error
+
+
+def approval_unclear(unknown: Iterable[Unknown]) -> bool:
+    """Whether one of the entries is about approvals. Then only a person approves."""
+    return any(re.match(r"(review\.)?approve\b", entry.name) for entry in unknown)
+
+
+def _closed(review: ReviewSettings, unknown: Iterable[Unknown]) -> ReviewSettings:
+    """An unknown entry may forbid an approval."""
+    return replace(review, only_people_approve=True) if approval_unclear(unknown) else review
+
+
+def _allowed(models: tuple[str, ...]) -> Check:
+    def check(node: yaml.Node) -> str:
+        value = _choice(*PRICES)(node)
+        if value not in models:
+            raise _fail(node, f"the installation does not allow {value}, possible: {', '.join(models)}")
+        return value
+    return check
 
 
 def with_own_rules(settings: ReviewSettings, read: Callable[[str], str | None]) -> ReviewSettings:

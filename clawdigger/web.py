@@ -5,8 +5,6 @@ database, only the secret with which people sign in through GitHub. It can only
 activate or pause a repository, order a review of all of it and start a waiting review,
 which the service then carries out, and create access tokens for the API. Titles and findings contain text of strangers, so
 everything goes through ``_e`` and the page allows no scripts but the files web.js and copy.js.
-
-@relation(REV-040, REV-048, REV-049, REV-050, REV-052, REV-057, REV-059, REV-072, REV-074, REV-085, REV-086, REV-087, REV-091, REV-092, REV-093, REV-095, REV-098, REV-104, PROP-014, PROP-017, scope=file)
 """
 
 from __future__ import annotations
@@ -41,9 +39,17 @@ from clawdigger.access import (
 )
 from clawdigger.control import Control, Repositories
 from clawdigger.limits import DAYS
+from clawdigger.openssf import NAMES, NOTES, STATES, first_files
 from clawdigger.provider import BATCH_SHARE
 from clawdigger.publish import confidential
-from clawdigger.settings import REPO_FILE, Settings, principle, principle_page
+from clawdigger.settings import (
+    REPO_FILE,
+    Settings,
+    Unknown,
+    approval_unclear,
+    principle,
+    principle_page,
+)
 from clawdigger.signin import SignIn, SignInError
 from clawdigger.store import (
     WEB_PAGE,
@@ -52,6 +58,7 @@ from clawdigger.store import (
     can_start_now,
     plain,
 )
+from clawdigger.texts import Texts
 
 log = logging.getLogger("clawdigger")
 
@@ -91,6 +98,7 @@ _GERMAN = {
     "{} findings": "{} Befunde", "{} finding": "{} Befund", "Findings": "Befunde", "Clean code": "Clean Code",
     "None.": "Keine.", "Static analysers": "Statische Prüfer", "Analyser": "Prüfer", "Files": "Dateien",
     "Messages": "Meldungen", "ran": "gelaufen", "not installed": "nicht installiert",
+    "Criteria of the OpenSSF": "Kriterien der OpenSSF", "Criterion": "Kriterium", "Note": "Hinweis",
     "Requirements": "Anforderungen", "Left out": "Weggelassen", "Fixed since the last review": "Seit der letzten Prüfung behoben",
     "Stands since job {}.": "Offen seit Auftrag {}.", "Reason": "Grund", "Finding": "Befund",
     "critical": "kritisch", "high": "hoch", "medium": "mittel", "low": "niedrig",
@@ -126,6 +134,17 @@ _GERMAN = {
     "Results only stand on this page, nothing is written on GitHub.":
         "Ergebnisse stehen nur auf dieser Seite, auf GitHub wird nichts geschrieben.",
     "Settings of the repository": "Einstellungen des Repositorys", "{} exists.": "{} ist vorhanden.",
+    "The service does not know these entries in the settings of the repository and leaves them out. Either they are "
+    "misspelt, or they need a newer version of the service.":
+        "Der Dienst kennt diese Einträge in den Einstellungen des Repositorys nicht und lässt sie weg. Entweder sind sie "
+        "falsch geschrieben, oder sie brauchen eine neuere Version des Dienstes.",
+    "As long as there is an unknown entry under approve, only a person approves pull requests here.":
+        "Solange unter approve ein unbekannter Eintrag steht, gibt hier nur ein Mensch Pull Requests frei.",
+    "The service does not know these entries in clawdigger.yml and leaves them out. Either they are misspelt, or they "
+    "need a newer version of the service. A restriction that is misspelt does not hold.":
+        "Der Dienst kennt diese Einträge in clawdigger.yml nicht und lässt sie weg. Entweder sind sie falsch geschrieben, "
+        "oder sie brauchen eine neuere Version des Dienstes. Eine falsch geschriebene Einschränkung gilt nicht.",
+    "Line {}": "Zeile {}", "Unknown settings": "Unbekannte Einstellungen",
     "This repository has two settings files. Only {} counts, and {} has no effect.":
         "Dieses Repository hat zwei Dateien mit Einstellungen. Nur {} zählt, {} hat keine Wirkung.",
     "There is no {}, so the defaults hold.": "Es gibt keine {}, darum gelten die Vorgaben.",
@@ -260,6 +279,8 @@ class Frame:
 
         ``signed_in``: whether it is for people who may see everything. Only they get tabs, the version and news.
         ``tab``: address of the tab to which the page belongs. ``live``: whether it updates itself.
+
+        @relation(REV-092, scope=function)
         """
         again = f'<noscript><meta http-equiv="refresh" content="{refresh}"></noscript>' if refresh else ""
         if signed_in and live:
@@ -366,9 +387,12 @@ class Page(Frame):
     # Overview ------------------------------------------------------------
 
     def overview(self, before: int | None) -> str:
+        """@relation(REV-040, REV-136, scope=function)"""
         parts = [f"<h1>{self._t('Overview')}</h1>"]
         if before is None:
-            parts += [self._life(), self._paused(), f"<h2>{self._t('Limits')}</h2>", self._limits(),
+            parts += [self._life(), self._unknown(self._settings.unknown, "The service does not know these entries in clawdigger.yml and leaves them out. Either they are misspelt, or they "
+                                                  "need a newer version of the service. A restriction that is misspelt does not hold."),
+                      self._paused(), f"<h2>{self._t('Limits')}</h2>", self._limits(),
                       f"<h2>{self._t('Queue')}</h2>", self._queue()]
         parts += [f"<h2>{self._t('Reviews')}</h2>", self._reviews(before, "/")]
         return self.html(self._t("Overview"), "".join(parts), refresh=0 if before is not None else 5 if self._control.starts() else 60,
@@ -492,11 +516,16 @@ class Page(Frame):
             return f'<span class="good">✓ {self._t("active")}</span>'
         return f'<span class="line">⏸ {self._t("paused since {}", self._time(since))}</span>'
 
+    def _warning(self, repository: str) -> str:
+        """For the list of repositories. The page of the repository has the details."""
+        setup = self._control.setup(repository) if repository in self._repositories.active() else None
+        return f'<br><span class="bad">⚠ {self._t("Unknown settings")}</span>' if setup and setup.unknown else ""
+
     def repositories(self) -> str:
-        """@relation(REV-048, REV-085, scope=function)"""
+        """@relation(REV-048, REV-085, REV-136, scope=function)"""
         totals = self._store.totals(limits.first_day(self._now))
         rows = [[(f'{_e(name)}<br><a href="{address_of(name)}" aria-label="{self._t("Details")}: {_e(name)}">'
-                 f'{self._t("Details")}</a>'), self._state(name) + self._activate(name), *(value for _, value in self._figures(totals.get(name)))]
+                 f'{self._t("Details")}</a>'), self._state(name) + self._warning(name) + self._activate(name), *(value for _, value in self._figures(totals.get(name)))]
                 for name in (*self._repositories.active(), *self._repositories.inactive())]
         title = self._t("Repositories")
         heads = ("Repository", "State", *(head for head, _ in self._figures(None)))
@@ -564,7 +593,7 @@ class Page(Frame):
                 f'{self._button("quiet", "Activate, but write nothing on GitHub")}</form>')
 
     def _setup(self, name: str) -> str:
-        """@relation(REV-087, scope=function)"""
+        """@relation(REV-087, REV-136, scope=function)"""
         setup = self._control.setup(name)
         if setup is None:
             return f'<p class="quiet">{self._t("The service looks for {} in a moment.", REPO_FILE)}</p>'
@@ -573,7 +602,8 @@ class Page(Frame):
             address = f"{self._settings.url}/{quote(name)}/blob/HEAD/{file}"
             text = self._t("This repository has two settings files. Only {} counts, and {} has no effect.", file, setup.overruled)
             return (f'<p><a {_out(address)}>{self._t("{} exists.", file)}</a></p>'
-                    + (f'<p class="bad">⚠ {text}</p>' if setup.overruled else ""))
+                    + (f'<p class="bad">⚠ {text}</p>' if setup.overruled else "") + self._unknown(setup.unknown, "The service does not know these entries in the settings of the repository and leaves them out. Either they are "
+                                    "misspelt, or they need a newer version of the service."))
         if setup.pull.startswith("https://"):
             return (f'<p>{self._t("The service has opened a pull request that adds {}:", REPO_FILE)} '
                     f'<a {_out(setup.pull)}>{_e(setup.pull)}</a></p>')
@@ -585,11 +615,19 @@ class Page(Frame):
                 f'{self._t("Create the file on GitHub")}</a></p><details><summary>{self._t("Content to copy")}</summary>'
                 f'<div class="wide"><pre>{_e(starter.TEXT)}</pre></div></details>')
 
+    def _unknown(self, entries: Sequence[Unknown], text: str) -> str:
+        if not entries:
+            return ""
+        items = "".join(f"<li>{self._t('Line {}', entry.line)}: <code>{_e(entry.name)}</code></li>" for entry in entries)
+        more = (f"<p>{self._t("As long as there is an unknown entry under approve, only a person approves pull requests here.")}</p>"
+                if approval_unclear(entries) else "")
+        return f'<p class="bad">⚠ {self._t(text)}</p><ul>{items}</ul>{more}'
+
     def _button(self, value: str, text: str) -> str:
         return f'<button name="action" value="{value}">{self._t(text)}</button>'
 
     def _whole(self, name: str) -> str:
-        """@relation(REV-052, PROP-017, scope=function)"""
+        """@relation(REV-052, REV-120, scope=function)"""
         if not self._control.possible:
             return f'<p class="quiet">{self._t("None.")}</p>'
         if order := self._control.order(name):
@@ -690,6 +728,7 @@ class Page(Frame):
                 f'{self._t(job.state)}{reason}</p>')
 
     def _switch(self, name: str) -> str:
+        """@relation(REV-049, REV-086, scope=function)"""
         if not self._control.possible:
             text = self._t("Pausing is not possible, because the web page cannot write to the volume control. See the installation guide.")
             return f'<p>{self._state(name)}</p><p class="quiet">{text}</p>'
@@ -729,6 +768,7 @@ class Page(Frame):
     # One review ----------------------------------------------------------
 
     def job(self, number: int) -> str | None:
+        """@relation(REV-040, scope=function)"""
         job = self._store.job(number)
         if job is None:
             return None
@@ -770,6 +810,8 @@ class Page(Frame):
             rows = [[f"{self._principle(item['finding'])}{_e(item['finding']['title'])}<br>{self._place(item['finding'], blob)}", _text(item["reason"])]
                     for item in data["fixed"]]
             parts.append(f"<h2>{self._t('Fixed since the last review')}</h2>" + self._table(("Finding", "Reason"), rows))
+        if data.get("criteria"):
+            parts.append(f"<h2>{self._t('Criteria of the OpenSSF')}</h2>" + self._criteria(data["criteria"]))
         if data.get("requirements"):
             tree = _e("\n".join(data["requirements"]))
             parts.append(f'<h2>{self._t("Requirements")}</h2><div class="wide"><pre>{tree}</pre></div>')
@@ -809,8 +851,21 @@ class Page(Frame):
 
     def _place(self, found: dict[str, Any], blob: str) -> str:
         path = found["path"].encode("utf-8", "surrogateescape")
+        if not found["line"]:  # the whole file, which may be gone
+            return _e(found["path"])
         return (f'<a {_out(f"{blob}/{quote(path)}#L{int(found["line"])}")}>'
                 f'{_e(found["path"])}:{int(found["line"])}</a>')
+
+    def _criteria(self, criteria: list[dict[str, Any]]) -> str:
+        """@relation(REV-135, scope=function)"""
+        t = Texts("German" if self.language == "de" else "English")
+        rows = []
+        for one in criteria:
+            first, others = first_files(one["files"])
+            files = ", ".join([*first, *([t("{} more", others)] if others else [])])
+            note = f"{t(NOTES[one['note']]) if one['note'] else ''} {files}".strip()
+            rows.append([_e(t(NAMES[one["name"]])), _e(t(STATES[one["state"]])), _e(note)])
+        return self._table(("Criterion", "State", "Note"), rows)
 
     def _principle(self, found: dict[str, Any]) -> str:
         """Start of the title of a clean code remark, with a link to the explanation."""
@@ -965,6 +1020,7 @@ class Page(Frame):
     # Consumption ---------------------------------------------------------
 
     def consumption(self) -> str:
+        """@relation(REV-040, scope=function)"""
         today = datetime.fromtimestamp(self._now).date()
         days = [today - timedelta(days=back) for back in range(DAYS - 1, -1, -1)]
         per_day: dict[date, float] = dict.fromkeys(days, 0.0)
@@ -1161,7 +1217,10 @@ def is_german(header: str) -> bool:
 
 
 def known_host(header: str, names: tuple[str, ...]) -> bool:
-    """Another name would let a web page of a stranger read this one (DNS rebinding)."""
+    """Another name would let a web page of a stranger read this one (DNS rebinding).
+
+    @relation(REV-050, scope=function)
+    """
     host = urlsplit(f"//{header}").hostname or ""
     if host == "localhost" or host in names:
         return True

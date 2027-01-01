@@ -46,6 +46,10 @@ def test_settings() -> None:
     for wrong in ("[day]", "month", "true", "[month"):
         with pytest.raises(SettingsError):
             installation(f"{text}limits: {{hard: {wrong}}}\n")
+    for unknown in ("hart: [month]", "hard: [day]", "hard: [month, mnth]", "moth: 5"):
+        with pytest.raises(SettingsError, match="line 7: unknown entry for the limits: limits"):
+            installation(f"{text}colour: red\nlimits: {{{unknown}}}\n")
+    assert [entry.name for entry in installation(f"{text}colour: red\n").unknown] == ["colour"]
 
 
 def test_force_only_exceeds_soft_limits() -> None:

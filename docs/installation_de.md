@@ -124,8 +124,8 @@ Pull Request und die Seite des Repositorys auf der Webseite weisen dann darauf h
 [`clawdigger_default.yml`](../clawdigger/clawdigger_default.yml) enthält alle Einstellungen mit ihren
 Vorgaben. Kopiere sie als `.clawdigger.yml` in dein Repository und ändere oder erweitere, was du
 brauchst. Was in der Datei steht, hat Vorrang vor `review` in `clawdigger.yml`. Lösche also Zeilen, über
-die die Installation entscheiden soll. Eine ältere Version des Dienstes lehnt Einstellungen ab, die sie
-nicht kennt. Nimm die Datei also aus dem Release, das bei dir läuft. Ein Beispiel mit anderen Werten:
+die die Installation entscheiden soll. Die Datei darf neuer sein als dein Dienst, siehe
+[Unbekannte Einträge](#unbekannte-einträge). Ein Beispiel mit anderen Werten:
 
 ```yaml
 language: German            # Vorgabe: English, jede Sprache mit ihrem englischen Namen
@@ -135,9 +135,10 @@ ignore: [docs/generated/**] # zusätzlich zu Lock- und anderen erzeugten Dateien
 effort: medium
 requirements:
   need_parent: [SYS-*]      # StrictDoc: Anforderungen mit diesen UIDs brauchen einen Parent
+  status: {enabled: true}   # Vorgabe: false, siehe „Status von Anforderungen“
 batch: [outside]            # wessen automatische Reviews über die Batch API laufen
 rules: []                   # zusätzliche Regeln: kicad, vhdl, embedded, freertos, arduino, automotive,
-                            # ears, sophist, incose, iso29148 oder eigene
+                            # ears, sophist, incose, iso29148, openssf oder eigene
 after_push: true            # nach jedem Push den neuen Teil prüfen
 approve:
   enabled: true             # Vorgabe: false, siehe „Pull Requests freigeben“
@@ -151,7 +152,24 @@ Für andere Sprachen als Deutsch und Englisch übersetzt das Modell des Guides b
 Review einmal die festen Texte wie Überschriften und Checks. Bis dahin sind sie Englisch,
 die Bilder der Schweregrade bleiben es. `review.language` in `clawdigger.yml` wirkt nicht mehr.
 
-Hat die Datei einen Fehler, startet kein Review, und `clawdigger status` nennt die Zeile.
+Hat die Datei einen Fehler, etwa `after_push: maybe`, startet kein Review, und `clawdigger status` nennt die Zeile.
+
+### Unbekannte Einträge
+
+Enthält die Datei eine Einstellung oder einen Wert, den deine Version des Dienstes nicht kennt, zum Beispiel
+einen neuen Namen unter `rules`, lässt der Dienst nur diesen Eintrag weg. Alle anderen gelten. Der Guide im
+Pull Request, die Liste der Repositories und die Seite des Repositorys auf der Webseite zeigen eine Warnung,
+die Webseite spätestens nach zehn Minuten. Guide und Seite nennen die Einträge mit ihrer Zeile.
+
+- **Ein Tippfehler sieht genauso aus.** Sieh dir die Warnung also an: Mit `enabeld: false` laufen weiter Reviews.
+- **Vorgabe statt leerer Liste:** Enthält eine Liste nur unbekannte Werte, gilt die Vorgabe.
+- **Freigaben:** Solange unter `approve` ein unbekannter Eintrag steht, gibt der Dienst nichts frei und nimmt
+  seine Freigaben zurück, denn der Eintrag könnte eine Einschränkung sein.
+- **Viele unbekannte Einträge:** Bei mehr als 50 startet kein Review.
+- **Auch in `clawdigger.yml`:** Die Übersicht der Webseite, das Log und `clawdigger status` zeigen die Warnung.
+  Eine falsch geschriebene Einschränkung gilt nicht: Mit `limit:` statt `limits:` gelten die Vorgaben der Limits,
+  und mit `sign_inn:` ist die Webseite offen. Sieh also nach jeder Änderung in die Übersicht. Nur `sign_in` ohne
+  eine Methode, die der Dienst kennt, verhindert weiter den Start.
 
 ### Eigene Regeln
 
@@ -396,6 +414,8 @@ limits:
 - **Was verloren geht:** Eine unterbrochene Suche beginnt von vorn und wird noch einmal bezahlt. Ist selbst ein ganzes Limit
   für eine einzige zu niedrig, gibt der Dienst auf und sagt das.
 - **Batches**, die Claude schon hat, werden auf jeden Fall bezahlt. Sie können ein hartes Limit etwas überschreiten.
+- **Tippfehler** sind hier Fehler, und der Dienst startet nicht. Sonst könnte ein Limit weich sein, ohne dass du es
+  merkst. An anderen Stellen werden unbekannte Einträge nur ausgelassen und gemeldet.
 - **Andere Programme** mit demselben Schlüssel zählen hier nicht. Setze darum auch in der Claude Console ein Limit für ihn.
 
 Starte den Dienst nach einer Änderung neu: `docker compose restart service web`. Bei einer Installation aus dem Quelltext
@@ -840,6 +860,47 @@ rules: [ears, incose]
 - Die Regeln sind eine Auswahl in eigenen Worten. Sie sind kein Nachweis, dass die Norm oder der
   Leitfaden erfüllt ist.
 
+### Kriterien der OpenSSF
+
+Der Name `openssf` in `rules` achtet auf einen Teil der Kriterien aus dem
+[OpenSSF Scorecard](https://github.com/ossf/scorecard/blob/main/docs/checks.md) und der
+[Security Baseline](https://github.com/ossf/security-baseline). Als Vorgabe ist er ausgeschaltet:
+
+```yaml
+rules: [openssf]
+```
+
+**Im Pull Request** zählt nur, was schlechter wird. Was vorher schon fehlte, ist kein Befund. Diese
+Prüfungen kommen ohne das Modell aus:
+
+| Regel | Bedeutung | Schwere |
+| --- | --- | --- |
+| `binaries` | neues kompiliertes Programm, etwa `.exe`, `.so`, `.jar` oder `.pyc` | medium |
+| `sast` | die letzte Sicherheitsanalyse des Codes ist aus den Workflows verschwunden oder abgeschaltet | medium |
+| `signing` | die Workflows veröffentlichen weiter Releases, signieren sie aber nicht mehr | medium |
+| `security-policy` | `SECURITY.md` ist weg | low |
+| `license` | die Lizenzdatei ist weg | low |
+| `contributing` | `CONTRIBUTING.md` ist weg | low |
+| `updates` | die Einstellungen von Dependabot oder Renovate sind weg | low |
+| `fuzzing` | das Fuzzing ist weg | low |
+
+Das Modell bekommt außerdem Regeln für alles, was Urteil braucht, etwa eine Analyse, die weniger
+Sprachen abdeckt als vorher, oder eine Action, die nicht mehr per Hash festgelegt ist. Reviews von Änderungen an
+YAML-, JSON-, TOML-, Markdown- und Textdateien und an Dateien ohne Endung werden dadurch etwas teurer.
+
+**Beim Review eines ganzen Repositorys** zeigt eine Tabelle zu jedem Kriterium, ob es erfüllt ist, fehlt
+oder aus den Dateien nicht erkennbar ist. Sie steht im Issue und auf der Webseite, ist kein Befund und blockiert nichts.
+
+- Der Dienst liest nur die Dateien. Der Schutz von Branches, CodeQL im Default Setup und OSS-Fuzz
+  stehen woanders, ebenso eine Sicherheitsrichtlinie für das ganze Konto.
+- Verbreitete Werkzeuge erkennt er an ihrem Namen in den Workflows. Ein seltenes kann ihm entgehen.
+- Gefährliche Workflows, Rechte von Tokens, nicht festgelegte Abhängigkeiten und bekannte
+  Sicherheitslücken stehen nicht in der Tabelle. Die ersten drei prüft jedes Review auch ohne diese
+  Einstellung, bekannte Sicherheitslücken nur [für Rust](#statische-prüfer).
+- Dateien, die `ignore` nennt, zählen nicht als kompilierte Programme, zum Beispiel `ignore: ["tests/data/**"]`.
+  `gradle-wrapper.jar` ist in Ordnung, wenn ein Workflow sie mit einer Action von Gradle prüft.
+- Die Tabelle ist nicht der Score des Scorecard und kein Nachweis für die Baseline oder das Best Practices Badge.
+
 ### Anforderungen in StrictDoc
 
 Ändert ein Pull Request Dateien mit der Endung `.sdoc` oder Code mit
@@ -863,6 +924,41 @@ Das Modell bekommt außerdem zu jeder geänderten Anforderung Parents, Kinder un
 im Code und prüft, ob sie inhaltlich zusammenpassen. `strictdoc_config.py` wird nie
 ausgeführt. Der Dienst liest daraus nur, welche Dokumente zum Projekt gehören, und zwar
 im Stand vor der Änderung.
+
+#### Status von Anforderungen
+
+Eingeschaltet prüft das Review auch, ob der Status einer Anforderung zur Änderung passt:
+
+```yaml
+requirements:
+  status:
+    enabled: true
+    proposed: [Proposed, Draft]           # noch nicht freigegeben
+    agreed: [Agreed, Approved, Accepted]  # freigegeben, aber nicht fertig
+    implemented: [Implemented]
+    verified: [Verified]
+```
+
+Die Listen sind die Vorgaben. Sie sagen, wie dein Projekt die vier Stufen nennt. Groß- und
+Kleinschreibung ist egal, und eine weggelassene Liste behält ihre Vorgabe. `verified: []` heißt, dass es
+diesen Status bei dir nicht gibt. Eine Anforderung mit einem Status, der in keiner Liste steht, wird nicht
+beurteilt.
+
+| Was | Gefunden von | Schwere |
+| --- | --- | --- |
+| Die Änderung ergänzt Code mit `@relation` für eine Anforderung, die noch vorgeschlagen ist (`unapproved`) | feste Prüfung | medium |
+| Die Änderung setzt eine vorgeschlagene Anforderung um, ohne sie zu nennen | Modell | low |
+| Eine Anforderung ist jetzt umgesetzt oder nachgewiesen, aber ihr Status sagt das nicht | Modell | low |
+| Die Änderung hebt einen Status zu weit an, oder eine Anforderung ist nicht mehr erfüllt | Modell | low |
+
+- `medium` hält das Urteil offen, bis jemand die Anforderung freigibt oder den Befund beantwortet. Hebt der
+  Pull Request den Status selbst auf freigegeben oder höher, kommt keine Meldung, denn wer ihn mergt, entscheidet darüber.
+- Nur was der Pull Request verursacht, zählt. Hat Code eine vorgeschlagene Anforderung schon vorher genannt,
+  wird das nicht gemeldet. Nach einer neuen UID erkennt der Dienst eine Anforderung an ihrer `MID`, sonst am
+  Titel. Ein Review des ganzen Repositorys meldet allen Code für vorgeschlagene Anforderungen.
+- Der Dienst ändert nie selbst einen Status.
+- Das Modell bekommt den Status der berührten Anforderungen und eine Liste von bis zu 100, die vorgeschlagen
+  oder freigegeben sind. Dadurch wird jedes Review etwas teurer, auch wenn es keine Anforderung berührt.
 
 ## Gut zu wissen
 

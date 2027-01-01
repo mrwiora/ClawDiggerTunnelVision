@@ -3,8 +3,6 @@
 The model has read text of strangers, so its answers may contain what a stranger
 wants to see here. ``safe`` takes away what has an effect on GitHub: mentions,
 links, images and HTML.
-
-@relation(REV-006, REV-007, REV-014, scope=file)
 """
 
 from __future__ import annotations
@@ -20,9 +18,16 @@ from typing import Any
 from urllib.parse import quote
 
 from clawdigger import analysers
+from clawdigger.openssf import NAMES, NOTES, STATES, first_files
 from clawdigger.platform import Check, Conversation, Placed, Remark
 from clawdigger.review import SEVERITIES
-from clawdigger.settings import REPO_FILE, principle, principle_page
+from clawdigger.settings import (
+    REPO_FILE,
+    Unknown,
+    approval_unclear,
+    principle,
+    principle_page,
+)
 from clawdigger.store import CONFLICT, plain, waits_for_attempt
 from clawdigger.texts import Texts
 
@@ -33,6 +38,7 @@ MAX_TEXT = 4_000
 MAX_LINE = 300
 MAX_TREE = 150
 MAX_FILES = 10  # for one part of the change
+MAX_UNKNOWN = 10  # entries in the settings
 GUIDE_MARK = "<!-- clawdigger:guide -->"
 REVIEW_MARK = "<!-- clawdigger:review:"
 FIXED_MARK = "<!-- clawdigger:fixed -->"
@@ -111,13 +117,15 @@ def _details(title: str, body: str, unfolded: bool = False) -> str:
 
 
 def guide(review: Mapping[str, Any], described: Mapping[str, Any] | None, t: Texts,
-          found: Iterable[Entry] | None = None, overruled: str = "") -> str:
+          found: Iterable[Entry] | None = None, overruled: str = "",
+          unknown: Sequence[Unknown] = ()) -> str:
     """The comment that every later review of the pull request replaces. ``review`` is from ``output.data``.
 
     Findings that a person has closed do not count. ``found`` tells which ones.
     ``overruled`` is a second settings file, which has no effect.
+    ``unknown`` are entries in the settings that were left out.
 
-    @relation(REV-106, scope=function)
+    @relation(REV-006, REV-106, REV-136, scope=function)
     """
     findings = review["findings"] if found is None else [entry.found for entry in found if entry.pending]
     # The result and the cost always have their place. The rest gets what they leave.
@@ -138,6 +146,14 @@ def guide(review: Mapping[str, Any], described: Mapping[str, Any] | None, t: Tex
     if overruled:
         lines += ["", "⚠️ " + t("This repository has two settings files. Only {} counts, and {} has no effect.",
                                 _code(REPO_FILE), _code(overruled))]
+    if unknown:
+        lines += ["", "⚠️ " + t("The service does not know these entries in the settings of the repository and leaves them out. Either they are "
+                                "misspelt, or they need a newer version of the service."), ""]
+        lines += [f"- {t('line {}', entry.line)}: {_code(entry.name)}" for entry in unknown[:MAX_UNKNOWN]]
+        if len(unknown) > MAX_UNKNOWN:
+            lines.append(f"- … (+{len(unknown) - MAX_UNKNOWN})")
+        if approval_unclear(unknown):
+            lines += ["", t("As long as there is an unknown entry under approve, only a person approves pull requests here.")]
     if review.get("since"):
         lines += ["", t("Only the part since commit {} was reviewed.", review["since"][:12])]
     blocks = []
@@ -165,6 +181,7 @@ def guide(review: Mapping[str, Any], described: Mapping[str, Any] | None, t: Tex
 
 
 def _footer(review: Mapping[str, Any], described: Mapping[str, Any] | None, t: Texts) -> list[str]:
+    """@relation(REV-014, scope=function)"""
     usage = Counter(review["usage"])
     if described:
         usage.update(described.get("usage", {}))
@@ -279,7 +296,7 @@ def remark(entry: Entry, t: Texts, closed: bool = False) -> str:
 
     ``closed``: whether the conversation of the fixed finding is closed.
 
-    @relation(REV-005, PROP-015, scope=function)
+    @relation(REV-005, REV-118, scope=function)
     """
     mark = f"{entry.mark}\n" if entry.mark else ""
     text = _shown(entry, t)
@@ -302,6 +319,8 @@ def new_remarks(data: Mapping[str, Any], job: int, visible: Mapping[str, set[int
     """Comments for the new findings on ``visible`` lines, which are those that GitHub shows in the change.
 
     Without what stands there already as a comment on the file, if the review after it could not be written.
+
+    @relation(REV-007, scope=function)
     """
     there = {entry.mark for entry in shown if entry.remark}
     return [Remark(found["path"], found["line"], remark(Entry(found, "new", mark=_finding_mark(found, job, number)), t))
@@ -327,6 +346,9 @@ def file_remarks(data: Mapping[str, Any], job: int, visible: Mapping[str, set[in
     for number, found in enumerate(data["findings"]):
         path, line, mark = found["path"], found["line"], _finding_mark(found, job, number)
         if _stands(found, written) or mark in there or path not in visible or line in visible[path]:
+            continue
+        if not line:  # It is about the whole file, and GitHub shows its name.
+            remarks.append(Remark(path, 0, f"{mark}\n{_shown(Entry(found, 'new'), t)}"))
             continue
         place = f"{repository}/blob/{data['head']}/{quote(path)}#L{line}"
         remarks.append(Remark(path, 0, f"{mark}\n[{t('line {}', line)}]({place}), "
@@ -465,7 +487,7 @@ def overview(data: Mapping[str, Any], found: Iterable[Entry], pull: str, t: Text
              and (entry.found["path"], entry.found["line"], remark(entry, t)) not in on_lines]
     if alone:
         lines += ["", f"#### {t('Without a comment of its own')}", ""]
-        lines += _fitting([f"{_code(entry.found['path'])}, {t('line {}', entry.found['line'])}\n\n{_shown(entry, t)}\n"
+        lines += _fitting([f"{_code(entry.found['path'])}{f', {t('line {}', entry.found['line'])}' if entry.found['line'] else ''}\n\n{_shown(entry, t)}\n"
                            for entry in alone], MAX_BODY - 40_000, t)
     return "\n".join(lines)
 
@@ -584,7 +606,30 @@ def whole_issue(data: Mapping[str, Any], mark: str, advisories: Sequence[str], r
         lines += ["", f"{t('Not reviewed, too large')}: {paths}{more}"]
     blocks = [block for title, chosen in ((t("Findings"), defects), (t("Clean code"), remarks)) if chosen
               for block in (f"\n### {title}\n", *(_placed(found, data["head"], repository, t) for found in chosen))]
+    if data.get("criteria"):
+        # In front, because a long list of findings can cut off the end.
+        blocks.insert(0, _criteria(data["criteria"], t))
     return _filled(lines, blocks, _footer(data, None, t), t)
+
+
+_STATE_SIGNS = {"met": "✅", "missing": "❌", "unknown": "❔"}
+
+
+def _criteria(criteria: Iterable[Mapping[str, Any]], t: Texts) -> str:
+    """The table with the criteria of the OpenSSF.
+
+    @relation(REV-135, scope=function)
+    """
+    rows = []
+    for one in criteria:
+        first, others = first_files(one["files"])
+        files = ", ".join(_code(_readable(path)).replace("|", "\\|") for path in first)
+        more = f", {t('{} more', others)}" if others else ""
+        note = " ".join(filter(None, [t(NOTES[one["note"]]) if one["note"] else "", files + more]))
+        rows.append(f"| {t(NAMES[one['name']])} | {_STATE_SIGNS[one['state']]} {t(STATES[one['state']])} | {note} |")
+    return "\n".join([f"\n### {t('Criteria of the OpenSSF')}\n", t("Only the files of the repository were compared. This is not the "
+                      "score of the OpenSSF Scorecard."), "",
+                      f"| {t('Criterion')} | {t('State')} | {t('Note')} |", "| --- | --- | --- |", *rows])
 
 
 def confidential_key(found: Mapping[str, Any]) -> tuple[str, int, str]:

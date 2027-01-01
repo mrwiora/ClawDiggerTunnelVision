@@ -2,8 +2,6 @@
 repositories in which the GitHub App is installed.
 
 A folder of its own with small files, so the web page needs no write access to the database.
-
-@relation(REV-049, REV-052, REV-058, REV-072, REV-085, REV-086, REV-087, PROP-016, PROP-042, PROP-045, scope=file)
 """
 
 from __future__ import annotations
@@ -19,7 +17,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote, unquote
 
-from clawdigger.settings import Settings
+from clawdigger.settings import Settings, Unknown
 
 log = logging.getLogger("clawdigger")
 
@@ -43,7 +41,10 @@ class Found:
 
 @dataclass(frozen=True)
 class Setup:
-    """The settings file in a repository. Without ``exists`` and ``pull``, a person has to create it."""
+    """The settings file in a repository. Without ``exists`` and ``pull``, a person has to create it.
+
+    @relation(REV-087, scope=class)
+    """
 
     exists: bool = False
     pull: str = ""  # address of the pull request that adds it
@@ -51,6 +52,7 @@ class Setup:
     removed: bool = False  # there was a file, so its absence is a decision, and nothing is proposed
     file: str = ""  # which file counts, empty: the usual one
     overruled: str = ""  # a second one, which has no effect
+    unknown: tuple[Unknown, ...] = ()  # entries that the service does not know and leaves out
 
 
 #: What versions before the folder ``.clawdigger`` know. They cannot read a state with anything else.
@@ -76,16 +78,18 @@ class Control:
             return None
 
     def pause(self, repository: str) -> None:
-        """A pause that has begun already keeps its time."""
+        """A pause that has begun already keeps its time. @relation(REV-049, scope=function)"""
         if self.paused_since(repository) is None:
             self._pause(repository).touch()
 
     def end_pause(self, repository: str) -> None:
+        """@relation(REV-049, scope=function)"""
         self._pause(repository).unlink(missing_ok=True)
 
     # Repositories of the GitHub App: the service writes the list, the web page can ask for a new one ---
 
     def found(self) -> Found:
+        """@relation(REV-085, scope=function)"""
         data = self._read("found")
         return Found(**data) if data else Found()
 
@@ -93,6 +97,7 @@ class Control:
         self._write("found", json.dumps(vars(found)))
 
     def search(self) -> None:
+        """@relation(REV-085, scope=function)"""
         (self._folder / "search").touch()
 
     @property
@@ -113,17 +118,22 @@ class Control:
         return {name: state.removesuffix(_ENDED) for name, state in self._activations().items() if state.endswith(_ENDED)}
 
     def activate(self, repository: str, choice: str) -> None:
+        """@relation(REV-086, scope=function)"""
         self.end_pause(repository)
         self._first_look(repository).touch()  # before, so that no look comes in between
         self._write(self._activation(repository), choice)
 
     def deactivate(self, repository: str) -> None:
+        """@relation(REV-086, REV-128, scope=function)"""
         self.finish_order(repository)
         if choice := self.activated().get(repository):
             self._write(self._activation(repository), choice + _ENDED)
 
     def begins_anew(self, repository: str) -> bool:
-        """Whether the repository was activated and the service has not looked at it since."""
+        """Whether the repository was activated and the service has not looked at it since.
+
+        @relation(REV-128, scope=function)
+        """
         return self._first_look(repository).exists()
 
     def finish_first_look(self, repository: str) -> None:
@@ -148,11 +158,20 @@ class Control:
     def setup(self, repository: str) -> Setup | None:
         """``None``: the service has not looked yet."""
         data = self._read(self._setup_file(repository))
-        return Setup(**data) if data else None
+        if not data:
+            return None
+        known = {name: value for name, value in data.items() if hasattr(Setup, name)}  # a newer version may write more
+        entries = self._read(self._unknown_file(repository)).get("entries", ())
+        return Setup(**known | {"unknown": tuple(Unknown(*entry) for entry in entries)})
 
     def keep_setup(self, repository: str, setup: Setup) -> None:
+        # A file of its own, because versions before it could not read the other one any more after a step back.
+        self._write(self._unknown_file(repository), json.dumps({"entries": setup.unknown}))
         self._write(self._setup_file(repository), json.dumps(
-            {name: value for name, value in vars(setup).items() if value != getattr(Setup, name) or name in _ALWAYS}))
+            {name: value for name, value in vars(setup).items() if name != "unknown" and (value != getattr(Setup, name) or name in _ALWAYS)}))
+
+    def _unknown_file(self, repository: str) -> str:
+        return f"unknown-{quote(repository, safe='')}"
 
     def _setup_file(self, repository: str) -> str:
         return f"setup-{quote(repository, safe='')}"
@@ -181,7 +200,7 @@ class Control:
             return ""
 
     def give_order(self, repository: str, order: str) -> None:
-        """Replaces an order that still waits. The service never sees half of it."""
+        """Replaces an order that still waits. The service never sees half of it. @relation(REV-052, scope=function)"""
         new = self._folder / f"new-{quote(repository, safe='')}"
         new.write_text(order, encoding="utf-8")
         os.replace(new, self._order(repository))
@@ -192,7 +211,10 @@ class Control:
     # Reviews that wait and should start now: one file per job with the name of the person ---
 
     def start(self, job: int, person: str) -> None:
-        """The service never sees half of it. Without a sign-in, ``person`` is empty."""
+        """The service never sees half of it. Without a sign-in, ``person`` is empty.
+
+        @relation(REV-072, scope=function)
+        """
         new = self._folder / f"new-start-{job}"
         new.write_text(person, encoding="utf-8")
         os.replace(new, self._folder / f"start-{job}")
@@ -215,7 +237,10 @@ class Control:
     # On GitHub, somebody else can take a name after its owner has changed it. The number never changes.
 
     def is_listed(self, listed: Collection[int | str], number: int, login: str) -> bool:
-        """Whether the list contains this account. Another account that has taken over a name does not count."""
+        """Whether the list contains this account. Another account that has taken over a name does not count.
+
+        @relation(REV-058, REV-125, scope=function)
+        """
         if number in listed:
             return True
         name = login.lower()
@@ -234,7 +259,10 @@ class Control:
 
     def is_still_listed(self, listed: Collection[int | str], number: int, login: str) -> bool:
         """The same for an account that was let in before. Only reads, so that an old account cannot take a name back
-        whose kept number was deleted for somebody else."""
+        whose kept number was deleted for somebody else.
+
+        @relation(REV-125, scope=function)
+        """
         if number in listed:
             return True
         name = login.lower()
@@ -252,6 +280,8 @@ class Control:
         """Whether the list contains this account, or its name, or a name it had here when that was listed.
 
         So a block also holds for an earlier owner of the name. The number in the list blocks only one account.
+
+        @relation(REV-125, scope=function)
         """
         if number in listed:
             return True
@@ -267,7 +297,10 @@ class Control:
             for other in listed if isinstance(other, str))
 
     def _first_account(self, path: Path, number: int) -> int:
-        """Keeps the number if there is none yet. The web page and the service may do that at the same time."""
+        """Keeps the number if there is none yet. The web page and the service may do that at the same time.
+
+        @relation(REV-125, scope=function)
+        """
         if not path.exists():
             handle, new = tempfile.mkstemp(prefix="new-account-", dir=self._folder)
             try:
@@ -294,7 +327,10 @@ class Control:
 
 
 class Repositories:
-    """Where the service is active: the repositories of its settings, and those that were activated on the web page."""
+    """Where the service is active: the repositories of its settings, and those that were activated on the web page.
+
+    @relation(REV-086, scope=class)
+    """
 
     def __init__(self, settings: Settings, control: Control) -> None:
         self._settings, self._control = settings, control

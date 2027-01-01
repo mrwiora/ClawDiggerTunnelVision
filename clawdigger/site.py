@@ -2,8 +2,6 @@
 
 What the pages contain stands in ``web.py``. Forms come back to the address of their page, and everything but a few files
 and the sign-in needs a session if the settings have ``web.sign_in``.
-
-@relation(REV-040, REV-049, REV-050, REV-052, REV-057, REV-072, REV-085, REV-086, REV-092, REV-095, REV-098, scope=file)
 """
 
 from __future__ import annotations
@@ -94,6 +92,7 @@ class Door:
         return await (self._refusal(scope) or self._app)(scope, receive, with_headers)
 
     def _refusal(self, scope: Scope) -> Response | None:
+        """@relation(REV-050, scope=function)"""
         headers = Headers(scope=scope)
         host = headers.get("host", "")
         try:
@@ -133,7 +132,7 @@ def app(settings: Settings, clock: Callable[[], float] = time.time, ask: Ask = s
 
     Without a sign-in it only works if the settings say so explicitly.
 
-    @relation(REV-050, scope=function)
+    @relation(REV-040, REV-050, scope=function)
     """
     ways = SignIn(settings, clock, ask)
     if not ways.needed:
@@ -163,6 +162,7 @@ def app(settings: Settings, clock: Callable[[], float] = time.time, ask: Ask = s
 
 def serve(settings: Settings, address: str, port: int, stars: Callable[[], int | None],
           newest: Callable[[], str | None]) -> None:
+    """@relation(REV-117, scope=function)"""
     # Every open page holds a connection, and must not delay a restart for long.
     serving.serve(app(settings, stars=stars, newest=newest), address, port, most=200, patience=2)
 
@@ -330,6 +330,7 @@ class _Inside:
         return _plain(HTTPStatus.NOT_FOUND, "This page does not exist.")
 
     def search(self, request: Request, body: Body) -> Response:
+        """@relation(REV-085, scope=function)"""
         if body != b"action=search":
             return _unknown()
         with _Saving("the list of repositories") as saving:
@@ -338,7 +339,10 @@ class _Inside:
         return saving.failure or _go("/repositories")
 
     def order(self, request: Request, owner: str, name: str, body: Body) -> Response:
-        """Activates or pauses a repository or ends that, or orders something for the review of all of it."""
+        """Activates or pauses a repository or ends that, or orders something for the review of all of it.
+
+        @relation(REV-049, REV-052, REV-086, scope=function)
+        """
         repository = self._known(owner, name)
         if repository is None:
             return self.nothing()
@@ -361,7 +365,7 @@ class _Inside:
         return saving.failure or _go(web.address_of(repository))
 
     def start(self, request: Request, job: str, body: Body) -> Response:
-        """Starts a review that waits."""
+        """Starts a review that waits. @relation(REV-072, scope=function)"""
         number = _number(job)
         if number is None:
             return self.nothing()
@@ -373,6 +377,7 @@ class _Inside:
         return saving.failure or _go("/")  # the queue, because a new job may replace this one
 
     def create_token(self, request: Request, body: Body) -> Response:
+        """@relation(REV-095, scope=function)"""
         creator, fields = self._creator(request), _fields(body)
         if not self._tokens.possible:
             return self.nothing()
@@ -388,6 +393,7 @@ class _Inside:
         return saving.failure or self._show(request, lambda page: page.created_token(token, secret))
 
     def change_token(self, request: Request, token: str, body: Body) -> Response:
+        """@relation(REV-098, scope=function)"""
         creator, fields = self._creator(request), _fields(body)
         found = self._tokens.get(token, creator) if creator else None
         if found is None or creator is None:
@@ -442,7 +448,10 @@ def _wish(fields: dict[str, list[str]], possible: Collection[str]) -> _Wish | No
 
 
 def _state_of(database: Path, *folders: Path) -> list[tuple[str, int, int]]:
-    """Differs once the service or a person has changed something. Without a file, it is as if it were empty."""
+    """Differs once the service or a person has changed something. Without a file, it is as if it were empty.
+
+    @relation(REV-092, scope=function)
+    """
     found = [database, database.with_name(f"{database.name}-wal")]
     for folder in folders:
         with contextlib.suppress(OSError):

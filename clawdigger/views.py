@@ -2,7 +2,7 @@
 
 This is the only place that decides what a token gets to see. It reads the database only through ``Store``.
 
-@relation(REV-094, REV-096, scope=file)
+@relation(REV-094, scope=file)
 """
 
 from __future__ import annotations
@@ -144,7 +144,10 @@ class Reviews:
 
 @dataclass(frozen=True)
 class Finding:
-    """``kind`` is ``defect`` or ``clean_code``. ``reason`` says why it is fixed or was left out, otherwise it is empty."""
+    """``kind`` is ``defect`` or ``clean_code``. ``reason`` says why it is fixed or was left out, otherwise it is empty.
+
+    ``line`` is 0 if it concerns the file as a whole, which the change can have deleted.
+    """
 
     kind: str
     severity: str
@@ -313,6 +316,7 @@ class Views:
         return Reviews(found, found[-1].id if len(rows) > limit else None)
 
     def review(self, number: int) -> ReviewDetails:
+        """@relation(REV-096, scope=function)"""
         job = self._store.job(number)
         if job is None or not self._rights.may_see(job.repository) or job.state == "before":
             raise NotFoundError
@@ -387,7 +391,7 @@ class Views:
 
 
 def _is_confidential(message: Mapping[str, Any]) -> bool:
-    """The same question for a message of an analyser. A "no" is not certain."""
+    """The same question for a message of an analyser. A "no" is not certain. @relation(REV-096, scope=function)"""
     return confidential({"kind": "defect", "severity": "", "analyser": message["tool"], "rule": message["rule"],
                          "title": "", "text": message["text"]})
 
