@@ -51,11 +51,11 @@ var (
 
 	// Generated are files that programs write. They are not reviewed.
 	Generated = []string{"**/*.lock", "**/package-lock.json", "**/npm-shrinkwrap.json", "**/pnpm-lock.yaml", "**/go.sum",
-		"**/gradle.lockfile", "**/*.min.js", "**/*.min.css", "**/*.map"}
+		"**/gradle.lockfile", "**/.terraform.lock.hcl", "**/packages.lock.json", "**/Package.resolved", "**/*.min.js", "**/*.min.css", "**/*.map"}
 
 	// NotApproved are files whose change only a person may approve: what a merge cannot take back, and what decides about
 	// checks and reviews.
-	NotApproved = []string{".github/**", ".clawdigger.yml", Folder + "/**", "**/migrations/**", "**/*.sql", "**/*.tf"}
+	NotApproved = []string{".github/**", "CODEOWNERS", "docs/CODEOWNERS", ".clawdigger.yml", Folder + "/**", "**/migrations/**", "**/*.sql", "**/*.tf"}
 
 	groups = []string{"maintainers", "collaborators", "outside"}
 )
@@ -231,7 +231,7 @@ type Settings struct {
 
 func reviewDefaults() Review {
 	return Review{Enabled: true, Language: "English", Model: "claude-sonnet-5-6", Effort: "medium", CleanCode: true,
-		Principles: Principles, Ignore: Generated, Batch: []string{"outside"}, AfterPush: true, Rules: []string{},
+		Principles: Principles, Ignore: Generated, Batch: []string{"outside"}, AfterPush: true, Rules: []string{"openssf"},
 		OwnRules: []OwnRules{}, NotApproved: NotApproved, Unknown: []Unknown{}, ScopeLimits: ScopeLimits{3, 5, 40, 5, 80},
 		StatusNames: StatusNames{[]string{"Proposed", "Draft"}, []string{"Agreed", "Approved", "Accepted"}, []string{"Implemented"},
 			[]string{"Verified"}}}
