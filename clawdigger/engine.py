@@ -13,7 +13,6 @@ has ``result`` or ``failed``.
 
 from __future__ import annotations
 
-import base64
 import json
 import os
 import subprocess
@@ -27,8 +26,8 @@ from typing import IO, Any
 
 from anthropic.types import Message
 
-from clawdigger import analysers, output, vulnerabilities
-from clawdigger.analysers import Analyser, NotInstalledError, OutputError, Row
+from clawdigger import analysers, checkers, output, vulnerabilities
+from clawdigger.analysers import OutputError
 from clawdigger.lists import ListError
 from clawdigger.provider import (
     AnthropicProvider,
@@ -54,13 +53,9 @@ class Plan:
     settings: ReviewSettings
     unread: list[str]  # files of the change that the review does not read
     look_again: bool  # whether the findings of the earlier review can be fixed by now
+    same: bool  # not a single file is new since the last review, for example if only the target branch was merged
     free: bool = False  # only packages are compared, without the model
     skip: str = ""  # why there is nothing to review
-
-    @property
-    def same(self) -> bool:
-        """Not a single file is new since the last review, for example if only the target branch was merged."""
-        return bool(self.snapshot.since) and not self.snapshot.touched_files
 
     @cached_property
     def lines(self) -> int:
@@ -79,7 +74,8 @@ class Plan:
 
 def plan(snapshot: Snapshot, settings: ReviewSettings, earlier: list[Finding], look_again: bool, unread: list[str]) -> Plan:
     """``earlier`` are the open findings of the last review, and ``unread`` the files that it has not read."""
-    found = Plan(snapshot, settings, snapshot.unread_files(unread), look_again)
+    found = Plan(snapshot, settings, snapshot.unread_files(unread), look_again,
+                 same=bool(snapshot.since) and not snapshot.touched_files)
     # What counts for the model. Packages are compared without it.
     counting = replace(snapshot, ignore=(*settings.ignore, *DATA))
     moved = [finding for finding in earlier if finding.path in snapshot.moved_files] if snapshot.since else []
@@ -169,19 +165,12 @@ class AskedLists:
 
 def _check_through(channel: Channel) -> analysers.Check:
     """The analysers run in yet another container. So one of them that is taken over cannot change the review."""
-    def check(analyser: Analyser, files: dict[str, bytes]) -> list[Row]:
+    def exchange(job: dict[str, Any]) -> dict[str, Any]:
         try:
-            answer = channel.ask("check", job={
-                "number": analysers.ANALYSERS.index(analyser),
-                "files": {name: base64.b64encode(content).decode() for name, content in files.items()}})
+            return channel.ask("check", job=job)
         except RefusedError as error:
             raise OutputError(str(error)) from error
-        if answer.get("missing"):
-            raise NotInstalledError(analyser.name)
-        if "error" in answer:
-            raise OutputError(str(answer["error"])[:500])
-        return [(str(file), int(line), str(rule), str(text)) for file, line, rule, text in answer["rows"]]
-    return check
+    return checkers.through(exchange)
 
 
 def _unpack(channel: Channel, size: int, folder: Path) -> None:

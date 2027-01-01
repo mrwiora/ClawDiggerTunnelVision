@@ -76,7 +76,13 @@ func TestCleansBeforeItAnswers(t *testing.T) {
 
 func TestStream(t *testing.T) {
 	var cleaned atomic.Int32
-	r := Runner{Command: []string{"sh"}, Timeout: 2 * time.Second, Stream: true, Clean: func() error { cleaned.Add(1); return nil }}
+	r := Runner{Command: []string{"sh"}, Timeout: 2 * time.Second, Stream: true, Clean: func() error {
+		if cleaned.Load() > 0 { // after a job, an end of the connection that comes too early is there before the count
+			time.Sleep(300 * time.Millisecond)
+		}
+		cleaned.Add(1)
+		return nil
+	}}
 	path, _, _ := start(t, r)
 	connection, err := net.Dial("unix", path)
 	if err != nil {

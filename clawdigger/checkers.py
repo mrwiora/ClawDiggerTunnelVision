@@ -14,7 +14,9 @@ import base64
 import json
 import socket
 import sys
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 from clawdigger import analysers
 from clawdigger.analysers import Analyser, Check, NotInstalledError, OutputError, Row
@@ -53,28 +55,34 @@ def main(lists: Path = analysers.LISTS) -> None:
     sys.stdout.write(json.dumps(_answer(sys.stdin.buffer.read(), lists)))
 
 
-def remote(path: Path) -> Check:
-    """A check that lets the container behind the socket do the work."""
+def through(exchange: Callable[[dict[str, Any]], dict[str, Any]]) -> Check:
+    """A check that somebody else does. ``exchange`` brings the job there and the answer back."""
     def check(analyser: Analyser, files: dict[str, bytes]) -> list[Row]:
-        request = json.dumps({
+        answer = exchange({
             "number": analysers.ANALYSERS.index(analyser),
             "files": {name: base64.b64encode(content).decode() for name, content in files.items()},
-        }).encode()
-        try:
-            with socket.socket(socket.AF_UNIX) as connection:
-                connection.settimeout(ANSWER_TIMEOUT)
-                connection.connect(str(path))
-                connection.sendall(request)
-                connection.shutdown(socket.SHUT_WR)
-                answer = json.loads(_receive(connection))
-        except (OSError, ValueError) as error:
-            raise OutputError(f"the container with the checkers does not answer: {error}") from error
+        })
         if answer.get("missing"):
             raise NotInstalledError(analyser.name)
         if "error" in answer:
             raise OutputError(str(answer["error"])[:500])
         return [(str(file), int(line), str(rule), str(text)) for file, line, rule, text in answer["rows"]]
     return check
+
+
+def remote(path: Path) -> Check:
+    """A check that lets the container behind the socket do the work."""
+    def exchange(job: dict[str, Any]) -> dict[str, Any]:
+        try:
+            with socket.socket(socket.AF_UNIX) as connection:
+                connection.settimeout(ANSWER_TIMEOUT)
+                connection.connect(str(path))
+                connection.sendall(json.dumps(job).encode())
+                connection.shutdown(socket.SHUT_WR)
+                return json.loads(_receive(connection))
+        except (OSError, ValueError) as error:
+            raise OutputError(f"the container with the checkers does not answer: {error}") from error
+    return through(exchange)
 
 
 if __name__ == "__main__":
