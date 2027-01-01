@@ -1,0 +1,493 @@
+package store
+
+// @relation(REV-013, REV-021, REV-022, REV-105, scope=file)
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"math/rand/v2"
+	"os"
+	"path/filepath"
+	"sync"
+	"testing"
+	"time"
+)
+
+var (
+	ctx   = context.Background()
+	start = time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC)
+	plain = Limits{FiveHours: Limit{Amount: 6 * Dollar}, Week: Limit{Amount: 23 * Dollar}, Month: Limit{Amount: 100 * Dollar}, MonthStartsOn: 1}
+)
+
+func open(t *testing.T, path string) *Store {
+	t.Helper()
+	s, err := Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	return s
+}
+
+func must[T any](t *testing.T) func(T, error) T {
+	return func(found T, err error) T {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return found
+	}
+}
+
+// filled has the repositories 1 and 2, and a job for every number, all in repository 1.
+func filled(t *testing.T, numbers ...int) (*Store, string) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "a b%20?#.sqlite3")
+	s := open(t, path)
+	for id, name := range map[int64]string{1: "a/b", 2: "a/c"} {
+		must[bool](t)(s.See(ctx, id, name, start))
+	}
+	for _, number := range numbers {
+		add(t, s, Order{Repository: 1, Number: number, Head: fmt.Sprint("h", number), Ready: start})
+	}
+	return s, path
+}
+
+func add(t *testing.T, s *Store, order Order) int64 {
+	t.Helper()
+	id, _, err := s.Add(ctx, order, start)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func claim(t *testing.T, s *Store, now time.Time) *Job {
+	t.Helper()
+	return must[*Job](t)(s.Claim(ctx, now, time.Minute))
+}
+
+func state(t *testing.T, s *Store, job int64) (found string) {
+	t.Helper()
+	if err := s.db.QueryRow("SELECT state FROM jobs WHERE id = ?", job).Scan(&found); err != nil {
+		t.Fatal(err)
+	}
+	return found
+}
+
+func TestFileIsPrivateAndKnowsItsVersion(t *testing.T) {
+	s, path := filled(t, 1)
+	for _, name := range []string{path, path + "-wal", path + "-shm"} {
+		if facts, err := os.Stat(name); err != nil || facts.Mode().Perm() != 0o600 {
+			t.Error(name, facts, err)
+		}
+	}
+	if again := open(t, path); claim(t, again, start) == nil {
+		t.Error("the job is gone after opening it again")
+	}
+	must[any](t)(nil, func() error { _, err := s.db.Exec("PRAGMA user_version = 99"); return err }())
+	if _, err := Open(ctx, path); !errors.Is(err, ErrNewer) {
+		t.Error(err)
+	}
+}
+
+func TestNameThatSomebodyElseTakesOver(t *testing.T) {
+	s, _ := filled(t, 1)
+	if isNew := must[bool](t)(s.See(ctx, 1, "a/New", start)); isNew {
+		t.Error("a new name makes a new repository")
+	}
+	if _, err := s.Repository(ctx, "a/b"); !errors.Is(err, ErrUnknown) {
+		t.Error("the old name still works:", err)
+	}
+	if id := must[int64](t)(s.Repository(ctx, "A/new")); id != 1 {
+		t.Error(id)
+	}
+	if isNew := must[bool](t)(s.See(ctx, 3, "A/NEW", start)); !isNew {
+		t.Error("another repository counts as the old one")
+	}
+	if id := must[int64](t)(s.Repository(ctx, "a/new")); id != 3 {
+		t.Error(id)
+	}
+	if job := claim(t, s, start); job.Repository != 1 {
+		t.Error("the job has moved to", job.Repository)
+	}
+	for _, name := range []string{"", "a", "a/../b"} {
+		if _, err := s.See(ctx, 4, name, start); err == nil {
+			t.Errorf("%q is accepted", name)
+		}
+	}
+}
+
+func TestOneJobForEveryCommit(t *testing.T) {
+	s, _ := filled(t)
+	first := add(t, s, Order{Repository: 1, Number: 1, Head: "x", Ready: start})
+	id, isNew, err := s.Add(ctx, Order{Repository: 1, Number: 1, Head: "x", Ready: start}, start)
+	if id != first || isNew || err != nil {
+		t.Error(id, isNew, err)
+	}
+	asked := add(t, s, Order{Repository: 1, Number: 1, Head: "x", Requested: true, Ready: start})
+	pushed := add(t, s, Order{Repository: 1, Number: 1, Head: "y", Ready: start})
+	if state(t, s, first) != "superseded" || state(t, s, asked) != "superseded" || state(t, s, pushed) != "waiting" {
+		t.Error("older jobs still wait")
+	}
+	if _, _, err := s.Add(ctx, Order{Repository: 9, Number: 1, Head: "x"}, start); err == nil {
+		t.Error("a job for an unknown repository")
+	}
+}
+
+func TestOrderOfTheQueue(t *testing.T) {
+	s, _ := filled(t, 0, 1, 2)
+	add(t, s, Order{Repository: 1, Number: 3, Head: "x", Ready: start.Add(time.Minute)})
+	add(t, s, Order{Repository: 1, Number: 4, Head: "x", Force: true, Ready: start})
+	for _, want := range []int{4, 1, 2, 0} {
+		if job := claim(t, s, start); job == nil || job.Number != want {
+			t.Fatal(job, "instead of", want)
+		}
+	}
+	if job := claim(t, s, start); job != nil {
+		t.Error("too early:", job.Number)
+	}
+}
+
+func TestTwoWorkersNeverHaveTheSamePullRequest(t *testing.T) {
+	s, _ := filled(t, 1)
+	first := claim(t, s, start)
+	add(t, s, Order{Repository: 1, Number: 1, Head: "pushed", Ready: start})
+	add(t, s, Order{Repository: 2, Number: 1, Head: "other repository", Ready: start})
+	if job := claim(t, s, start); job == nil || job.Repository != 2 {
+		t.Fatal(job)
+	}
+	if job := claim(t, s, start); job != nil {
+		t.Error("a second worker for the same pull request")
+	}
+	if err := s.Finish(ctx, first.Lease, "done", ""); err != nil {
+		t.Fatal(err)
+	}
+	if job := claim(t, s, start); job == nil || job.Head != "pushed" {
+		t.Error(job)
+	}
+}
+
+func TestWorkerThatDisappears(t *testing.T) {
+	s, _ := filled(t, 1)
+	old := claim(t, s, start)
+	if err := s.KeepAnswer(ctx, old.Lease, 0, 1, []byte("paid")); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Alive(ctx, old.Lease, start.Add(50*time.Second), time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	if job := claim(t, s, start.Add(time.Minute)); job != nil {
+		t.Error("taken away although it gave a sign of life")
+	}
+	now := start.Add(2 * time.Minute)
+	job := claim(t, s, now)
+	if job == nil || job.Job != old.Job || job.Crashes != 1 {
+		t.Fatal(job)
+	}
+	if data := must[[]byte](t)(s.Answer(ctx, job.Job, 0, 1)); string(data) != "paid" {
+		t.Errorf("%s", data)
+	}
+	// The old worker was only slow, and must not disturb the new one.
+	for name, err := range map[string]error{
+		"alive": s.Alive(ctx, old.Lease, now, time.Hour), "finish": s.Finish(ctx, old.Lease, "done", ""),
+		"postpone": s.Postpone(ctx, old.Lease, now, ""), "answer": s.KeepAnswer(ctx, old.Lease, 0, 1, []byte("x")),
+	} {
+		if !errors.Is(err, ErrLeaseLost) {
+			t.Error(name, err)
+		}
+	}
+	if _, err := s.Begin(ctx, old.Lease, Dollar, plain, now); !errors.Is(err, ErrLeaseLost) {
+		t.Error("begin", err)
+	}
+	if _, err := s.Request(ctx, old.Lease, Dollar, plain, now); !errors.Is(err, ErrLeaseLost) {
+		t.Error("request", err)
+	}
+	// But what it has cost is paid.
+	if err := s.Spend(ctx, old.Lease, "m", Dollar, now); err != nil {
+		t.Error(err)
+	}
+	if cost := must[Money](t)(s.Cost(ctx, job.Job)); cost != Dollar {
+		t.Error(cost)
+	}
+	if err := s.Finish(ctx, job.Lease, "done", ""); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestJobThatKillsItsWorkers(t *testing.T) {
+	s, _ := filled(t, 1, 2)
+	now := start
+	seen := 0
+	for job := claim(t, s, now); job != nil && seen < 10; job = claim(t, s, now) {
+		if job.Number == 1 {
+			seen++
+		} else if err := s.Finish(ctx, job.Lease, "done", ""); err != nil {
+			t.Fatal(err)
+		}
+		now = now.Add(2 * time.Minute)
+	}
+	if seen != MaxCrashes || state(t, s, 1) != "failed" || state(t, s, 2) != "done" {
+		t.Error(seen, state(t, s, 1), state(t, s, 2))
+	}
+}
+
+func TestPostponeAndStates(t *testing.T) {
+	s, _ := filled(t, 1)
+	job := claim(t, s, start)
+	if err := s.Postpone(ctx, job.Lease, start.Add(time.Hour), "later"); err != nil {
+		t.Fatal(err)
+	}
+	if claim(t, s, start.Add(59*time.Minute)) != nil {
+		t.Error("too early")
+	}
+	job = claim(t, s, start.Add(time.Hour))
+	if job == nil || job.Crashes != 0 {
+		t.Fatal(job)
+	}
+	for _, wrong := range []string{"", "running", "waiting", "nonsense"} {
+		if s.Finish(ctx, job.Lease, wrong, "") == nil {
+			t.Errorf("ends as %q", wrong)
+		}
+	}
+}
+
+func TestManyWorkersShareTheQueue(t *testing.T) {
+	numbers := []int{}
+	for number := 1; number <= 40; number++ {
+		numbers = append(numbers, number)
+	}
+	_, path := filled(t, numbers...)
+	var mutex sync.Mutex
+	var workers sync.WaitGroup
+	seen := map[int]int{}
+	for range 6 {
+		s := open(t, path) // like a process of its own
+		workers.Go(func() {
+			for {
+				job, err := s.Claim(ctx, start, time.Minute)
+				if err != nil {
+					t.Error(err)
+				}
+				if job == nil || err != nil {
+					return
+				}
+				mutex.Lock()
+				seen[job.Number]++
+				mutex.Unlock()
+				if err := s.Finish(ctx, job.Lease, "done", ""); err != nil {
+					t.Error(err)
+				}
+			}
+		})
+	}
+	workers.Wait()
+	for _, number := range numbers {
+		if seen[number] != 1 {
+			t.Errorf("job %d was done %d times", number, seen[number])
+		}
+	}
+}
+
+func TestBeginReservesTheEstimate(t *testing.T) {
+	s, _ := filled(t, 1, 2, 3)
+	first, second := claim(t, s, start), claim(t, s, start)
+	begin := func(job *Job, estimate Money, limits Limits) Verdict {
+		t.Helper()
+		return must[Verdict](t)(s.Begin(ctx, job.Lease, estimate, limits, start))
+	}
+	if verdict := begin(first, 4*Dollar, plain); !verdict.Start {
+		t.Fatal(verdict)
+	}
+	if verdict := begin(second, 3*Dollar, plain); verdict.Start || verdict.Hard || !verdict.Ready.Equal(start.Add(Poll)) {
+		t.Error("the rest of the limit is given twice:", verdict)
+	}
+	if verdict := begin(second, 2*Dollar, plain); !verdict.Start {
+		t.Error(verdict)
+	}
+	// What is spent does not count twice, once as the estimate and once as the cost.
+	if err := s.Spend(ctx, first.Lease, "m", 3*Dollar, start); err != nil {
+		t.Fatal(err)
+	}
+	third := claim(t, s, start)
+	if verdict := begin(third, Dollar/100, plain); verdict.Start {
+		t.Error("6 dollars are reserved or spent already")
+	}
+	if err := s.Finish(ctx, first.Lease, "done", ""); err != nil {
+		t.Fatal(err)
+	}
+	if verdict := begin(third, Dollar, plain); !verdict.Start {
+		t.Error("the reservation stays after the end:", verdict)
+	}
+	if verdict := begin(claimForced(t, s), 7*Dollar, plain); !verdict.Start {
+		t.Error("force does not help:", verdict)
+	}
+}
+
+func claimForced(t *testing.T, s *Store) *Job {
+	t.Helper()
+	add(t, s, Order{Repository: 2, Number: 9, Head: "x", Requested: true, Force: true, Ready: start})
+	return claim(t, s, start)
+}
+
+func TestHardLimits(t *testing.T) {
+	hard := plain
+	hard.FiveHours.Hard = true
+	s, _ := filled(t, 1)
+	job := claimForced(t, s)
+	if verdict := must[Verdict](t)(s.Begin(ctx, job.Lease, 7*Dollar, hard, start)); verdict.Start || !verdict.Hard || !verdict.Ready.IsZero() {
+		t.Error("force exceeds a hard limit:", verdict)
+	}
+	if verdict := must[Verdict](t)(s.Begin(ctx, job.Lease, 5*Dollar, hard, start)); !verdict.Start {
+		t.Fatal(verdict)
+	}
+	if err := s.Spend(ctx, job.Lease, "m", 5*Dollar+Dollar/2, start); err != nil {
+		t.Fatal(err)
+	}
+	// A review that has begun goes on, until a request could exceed the limit.
+	if verdict := must[Verdict](t)(s.Begin(ctx, job.Lease, 5*Dollar, hard, start)); !verdict.Start {
+		t.Error(verdict)
+	}
+	if verdict := must[Verdict](t)(s.Request(ctx, job.Lease, Dollar/2, hard, start)); !verdict.Start {
+		t.Error(verdict)
+	}
+	verdict := must[Verdict](t)(s.Request(ctx, job.Lease, Dollar/2+1, hard, start))
+	if verdict.Start || !verdict.Hard || !verdict.Ready.Equal(start.Add(5*time.Hour)) {
+		t.Error(verdict)
+	}
+	if verdict := must[Verdict](t)(s.Request(ctx, job.Lease, 50*Dollar, plain, start)); !verdict.Start {
+		t.Error("a soft limit stops a request:", verdict)
+	}
+}
+
+func TestWorkersCannotExceedAHardLimitTogether(t *testing.T) {
+	numbers := []int{1, 2, 3, 4, 5, 6}
+	_, path := filled(t, numbers...)
+	hard := plain
+	hard.Week = Limit{3 * Dollar, true}
+	var workers sync.WaitGroup
+	for range numbers {
+		s := open(t, path)
+		job := claim(t, s, start)
+		workers.Go(func() {
+			for range 20 {
+				most := Money(rand.IntN(int(Dollar/2))) + 1
+				verdict, err := s.Request(ctx, job.Lease, most, hard, start)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				if verdict.Start {
+					if err := s.Spend(ctx, job.Lease, "m", most, start); err != nil {
+						t.Error(err)
+					}
+				}
+			}
+		})
+	}
+	workers.Wait()
+	week := must[[]Window](t)(open(t, path).Windows(ctx, hard, start))[1]
+	if week.Used > 3*Dollar || week.Used < 2*Dollar {
+		t.Error(week.Used)
+	}
+}
+
+func TestRequestOfAWorkerThatDisappearedStillCounts(t *testing.T) {
+	s, _ := filled(t, 1, 2)
+	hard := plain
+	hard.FiveHours = Limit{Dollar, true}
+	gone, other := claim(t, s, start), claim(t, s, start)
+	if verdict := must[Verdict](t)(s.Request(ctx, gone.Lease, Dollar, hard, start)); !verdict.Start {
+		t.Fatal(verdict)
+	}
+	later := start.Add(30 * time.Minute)
+	if verdict := must[Verdict](t)(s.Request(ctx, other.Lease, Dollar/10, hard, later)); verdict.Start {
+		t.Error("the answer can still come and cost money")
+	}
+}
+
+// The windows are kept up to date with every request. They have to be the same as if all spending was read again.
+func TestWindowsFitToTheSpending(t *testing.T) {
+	s, _ := filled(t, 1)
+	job := claim(t, s, start)
+	type entry struct {
+		at   time.Time
+		cost Money
+	}
+	all := []entry{}
+	now := start
+	for range 300 {
+		now = now.Add(time.Duration(rand.IntN(5*3600)) * time.Second)
+		one := entry{now, Money(rand.IntN(1000))}
+		if err := s.Spend(ctx, job.Lease, "m", one.cost, now); err != nil {
+			t.Fatal(err)
+		}
+		all = append(all, one)
+		for _, at := range []time.Time{now, now.Add(3 * time.Hour)} {
+			for i, window := range must[[]Window](t)(s.Windows(ctx, plain, at))[:2] {
+				var began time.Time
+				var used Money
+				for _, one := range all {
+					if began.IsZero() || !one.at.Before(began.Add(rolling[i].length)) {
+						began, used = one.at, 0
+					}
+					used += one.cost
+				}
+				resets := began.Add(rolling[i].length)
+				if !at.Before(resets) {
+					used, resets = 0, time.Time{}
+				}
+				if window.Used != used || !window.Resets.Equal(resets) {
+					t.Fatalf("%s at %s: %s until %s, instead of %s until %s", window.Name, at, window.Used, window.Resets, used, resets)
+				}
+			}
+		}
+	}
+}
+
+func TestMonth(t *testing.T) {
+	for _, one := range []struct {
+		day      int
+		now      string
+		want     string
+		nextWant string
+	}{
+		{1, "2027-01-01T00:00:00Z", "2027-01-01", "2027-02-01"},
+		{15, "2027-01-14T23:59:59Z", "2026-12-15", "2027-01-15"},
+		{28, "2027-02-28T00:00:00Z", "2027-02-28", "2027-03-28"},
+		{1, "2027-01-01T00:30:00+01:00", "2026-12-01", "2027-01-01"},
+	} {
+		now := must[time.Time](t)(time.Parse(time.RFC3339, one.now))
+		begin := monthBegan(one.day, now)
+		if begin.Format(time.DateOnly) != one.want || begin.AddDate(0, 1, 0).Format(time.DateOnly) != one.nextWant {
+			t.Error(one, begin)
+		}
+	}
+	s, _ := filled(t, 1)
+	job := claim(t, s, start)
+	for _, at := range []time.Time{start.AddDate(0, -1, 0), start} {
+		if err := s.Spend(ctx, job.Lease, "m", Dollar, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if month := must[[]Window](t)(s.Windows(ctx, plain, start))[2]; month.Used != Dollar {
+		t.Error(month.Used)
+	}
+}
+
+func TestWrongAmounts(t *testing.T) {
+	s, _ := filled(t, 1)
+	job := claim(t, s, start)
+	if s.Spend(ctx, job.Lease, "m", -1, start) == nil {
+		t.Error("negative cost")
+	}
+	if _, err := s.Begin(ctx, job.Lease, -1, plain, start); err == nil {
+		t.Error("negative estimate")
+	}
+	for _, most := range []Money{0, -1} {
+		if _, err := s.Request(ctx, job.Lease, most, plain, start); err == nil {
+			t.Error("a request for nothing")
+		}
+	}
+}

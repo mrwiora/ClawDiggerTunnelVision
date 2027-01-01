@@ -219,7 +219,17 @@ def python() -> Iterator[Component]:
 
 #: Go modules name no license, so every one is checked by hand.
 GO = {
+    "github.com/dustin/go-humanize": "MIT",
+    "github.com/google/uuid": "BSD-3-Clause",
+    "github.com/mattn/go-isatty": "MIT",
+    "github.com/ncruces/go-strftime": "MIT",
+    "github.com/remyoudompheng/bigfft": "BSD-3-Clause",
     "go.yaml.in/yaml/v3": "MIT AND Apache-2.0",
+    "golang.org/x/sys": "BSD-3-Clause",
+    "modernc.org/libc": "BSD-3-Clause AND MIT",  # with parts of musl
+    "modernc.org/mathutil": "BSD-3-Clause",
+    "modernc.org/memory": "BSD-3-Clause",
+    "modernc.org/sqlite": "BSD-3-Clause",  # SQLite itself is in the public domain
 }
 GO_SUM = Path(__file__).resolve().parent.parent / "go.sum"
 
@@ -227,7 +237,8 @@ GO_SUM = Path(__file__).resolve().parent.parent / "go.sum"
 def go(path: Path = GO_SUM) -> Iterator[Component]:
     for line in path.read_text(encoding="utf-8").splitlines():
         name, version, _hash = line.split()
-        version = version.removesuffix("/go.mod")
+        if version.endswith("/go.mod"):  # only its list of requirements was read, no code of it is used
+            continue
         yield Component(name, version, GO.get(name))
 
 
