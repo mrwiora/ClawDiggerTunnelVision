@@ -5,7 +5,6 @@
 package github
 
 import (
-	"bytes"
 	"context"
 	"crypto"
 	"crypto/rand"
@@ -17,7 +16,6 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 	"sync"
@@ -82,11 +80,7 @@ func New(url string, id int64, key string) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &App{api: API(url), id: id, key: parsed, now: time.Now, tokens: map[string]Token{}, client: &http.Client{
-		Timeout: 30 * time.Second,
-		// A redirect would send the token to another address.
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}}, nil
+	return &App{api: API(url), id: id, key: parsed, now: time.Now, tokens: map[string]Token{}, client: newClient()}, nil
 }
 
 func parseKey(text string) (*rsa.PrivateKey, error) {
@@ -280,63 +274,11 @@ func (a *App) addRepositories(ctx context.Context, token Token, found map[string
 
 // call uses the proof of the app if there is no token.
 func (a *App) call(ctx context.Context, method, path, token string, body, answer any) error {
-	var content io.Reader
-	if body != nil {
-		data, err := json.Marshal(body)
-		if err != nil {
-			return err
-		}
-		content = bytes.NewReader(data)
-	}
 	if token == "" {
 		var err error
 		if token, err = a.proof(); err != nil {
 			return err
 		}
 	}
-	request, err := http.NewRequestWithContext(ctx, method, a.api+path, content)
-	if err != nil {
-		return err
-	}
-	request.Header.Set("Accept", "application/vnd.github+json")
-	request.Header.Set("Authorization", "Bearer "+token)
-	request.Header.Set("User-Agent", "clawdigger")
-	request.Header.Set("X-GitHub-Api-Version", version)
-	where, _, _ := strings.Cut(path, "?")
-	where = method + " " + where
-	response, err := a.client.Do(request)
-	if err != nil {
-		return &Error{Text: where + ": no answer: " + err.Error()}
-	}
-	defer response.Body.Close()
-	data, err := io.ReadAll(io.LimitReader(response.Body, maxAnswer+1))
-	if err != nil || len(data) > maxAnswer {
-		return &Error{Text: where + ": the answer is not readable or too long"}
-	}
-	if response.StatusCode/100 != 2 {
-		return refused(where, response, data)
-	}
-	if err := json.Unmarshal(data, answer); err != nil {
-		return &Error{Text: where + ": the answer is no usable JSON"}
-	}
-	return nil
-}
-
-func refused(where string, response *http.Response, data []byte) error {
-	var said struct{ Message string }
-	_ = json.Unmarshal(data, &said)
-	if len(said.Message) > 300 {
-		said.Message = said.Message[:300]
-	}
-	status, hint := response.StatusCode, ""
-	if status/100 == 3 {
-		hint = " (renamed or moved?)"
-	}
-	text := fmt.Sprintf("%s: %d %s%s", where, status, said.Message, hint)
-	// GitHub also uses 403 when there were too many requests, which has nothing to do with rights.
-	if status == http.StatusForbidden && (response.Header.Get("Retry-After") != "" ||
-		response.Header.Get("X-RateLimit-Remaining") == "0" || strings.Contains(strings.ToLower(said.Message), "rate limit")) {
-		status = http.StatusTooManyRequests
-	}
-	return &Error{status, text}
+	return ask(ctx, a.client, method, a.api+path, token, body, answer)
 }
