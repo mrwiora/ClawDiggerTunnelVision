@@ -3,7 +3,7 @@
 // Several workers can use it at the same time, also from several processes. What belongs together happens in one
 // transaction, so two of them never get the same job or the same rest of a limit.
 //
-// @relation(REV-013, REV-021, REV-022, REV-105, scope=file)
+// @relation(REV-013, REV-021, REV-022, REV-109, scope=file)
 package store
 
 import (
