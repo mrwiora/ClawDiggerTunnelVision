@@ -203,7 +203,7 @@ func (i *Intake) lookAt(ctx context.Context, name string) (settled bool, err err
 	}
 	var number int64
 	if len(pulls) > 0 {
-		number = pulls[0].Repository
+		number = pulls[0].RepositoryNumber
 	}
 	id, err := i.identify(ctx, name, number)
 	if err != nil {
@@ -253,6 +253,21 @@ func (i *Intake) identify(ctx context.Context, name string, number int64) (int64
 	}
 	about.id, about.until = id, i.now().Add(settingsAge)
 	return id, nil
+}
+
+// verify that the name still belongs to this repository, before its data is used for something that somebody writes or
+// reads there.
+func (i *Intake) verify(ctx context.Context, name string, id int64) error {
+	number, err := i.platform.Number(ctx, name)
+	if err != nil {
+		return err
+	}
+	if now, err := i.identify(ctx, name, number); err != nil {
+		return err
+	} else if now != id {
+		return fmt.Errorf("%s: %w", name, errOther)
+	}
+	return nil
 }
 
 // find pull requests that need a review. settled: nothing is left that only another look finds.
@@ -549,6 +564,9 @@ func (i *Intake) writeNote(ctx context.Context, note store.Note) error {
 		if ctx.Err() != nil { // the service ends
 			return ctx.Err()
 		}
+		if errors.Is(err, errOther) {
+			return i.store.RemoveNote(ctx, note.ID)
+		}
 		slog.Error("an answer was not written", "repository", note.Repository, "number", note.Number, "error", err)
 		if note.Attempts < len(retries) {
 			return i.store.PostponeNote(ctx, note.ID, i.now().Add(retries[note.Attempts]))
@@ -572,6 +590,9 @@ func (i *Intake) writeOnce(ctx context.Context, note store.Note) error {
 			return nil
 		}
 	}
+	if err := i.verify(ctx, note.Repository, note.RepositoryID); err != nil {
+		return err
+	}
 	return i.platform.WriteComment(ctx, note.Repository, note.Number, note.Text, 0)
 }
 
@@ -592,7 +613,7 @@ func (i *Intake) pull(ctx context.Context, name string, id int64, number int) (p
 	if err != nil {
 		return pull, err
 	}
-	if now, err := i.identify(ctx, name, pull.Repository); err != nil {
+	if now, err := i.identify(ctx, name, pull.RepositoryNumber); err != nil {
 		return pull, err
 	} else if now != id {
 		return pull, fmt.Errorf("%s: %w", name, errOther)

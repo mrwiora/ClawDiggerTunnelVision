@@ -60,6 +60,9 @@ func (i *Intake) hear(ctx context.Context, name string, id int64, comment platfo
 	if done, err := i.store.CommandDone(ctx, id, comment.ID); done || err != nil {
 		return err
 	}
+	if err := i.verify(ctx, name, id); err != nil {
+		return err
+	}
 	answer, done, err := i.obey(ctx, name, id, comment, *given, slug)
 	if err != nil {
 		return err

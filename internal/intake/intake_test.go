@@ -90,7 +90,7 @@ func (w *world) poll() {
 }
 
 func (w *world) push(number int, head string, change ...func(*platform.Pull)) {
-	pull := platform.Pull{Number: number, Repository: w.number, Head: head, Base: "t0", BaseBranch: "main", Title: "T", Open: true, Author: "mole", AuthorID: 7}
+	pull := platform.Pull{Number: number, RepositoryNumber: w.number, Head: head, Base: "t0", BaseBranch: "main", Title: "T", Open: true, Author: "mole", AuthorID: 7}
 	for _, one := range change {
 		one(&pull)
 	}
@@ -310,8 +310,8 @@ func (w *world) MarkSeen(_ context.Context, _ string, comment int64) error {
 }
 
 func (w *world) Approvals(_ context.Context, _ string, number int) ([]platform.Approval, error) {
-	if number != 1 {
-		return nil, w.fail["Approvals"]
+	if err := w.fail[fmt.Sprint("Approvals ", number)]; err != nil || number != 1 {
+		return nil, err
 	}
 	return slices.Clone(w.given), w.fail["Approvals"]
 }
@@ -434,6 +434,25 @@ func TestPause(t *testing.T) {
 	w.wrote()
 }
 
+func TestCommitThatComesBackDuringAPause(t *testing.T) {
+	w := started(t, "")
+	w.push(1, "x")
+	w.say("@digger review deep force", "mole")
+	w.poll()
+	w.set("pause-a%2Fb", "")
+	w.push(1, "y")
+	w.poll()
+	w.push(1, "x")
+	w.poll()
+	w.expect(1, "x", "skipped", paused)
+	w.remove("pause-a%2Fb")
+	w.poll()
+	w.expect(1, "x", "waiting", "")
+	if got := w.latest(1); got.Requested || got.Deep || got.Force {
+		t.Errorf("an old wish of a person goes on: %+v", got)
+	}
+}
+
 func TestActivatedAgainBeginsAnew(t *testing.T) {
 	w := newWorld(t, "")
 	w.poll()
@@ -450,6 +469,31 @@ func TestActivatedAgainBeginsAnew(t *testing.T) {
 	w.push(3, "z")
 	w.poll()
 	w.expect(3, "z", "waiting", "")
+}
+
+// The name changes hands after the last look that has asked for its number, and there is no open pull request that would
+// tell.
+func TestNameChangesHandsBetweenTwoLooks(t *testing.T) {
+	w := started(t, "")
+	w.push(1, "x")
+	w.poll()
+	w.now = w.now.Add(time.Hour)
+	w.review(1)
+	w.pulls[0].Open = false
+	w.say("@digger help", "mole")
+	w.fail["before WriteComment"] = &github.Error{Status: 502}
+	w.poll()
+	w.wrote("seen")
+	delete(w.fail, "before WriteComment")
+	w.number = 999
+	w.now = w.now.Add(retries[0])
+	w.intake.of(repo).until = w.now.Add(time.Hour)
+	w.say("@digger guide", "mole")
+	w.intake.Poll(ctx)
+	w.intake.WriteNotes(ctx)
+	w.now = w.now.Add(24 * time.Hour)
+	w.intake.WriteNotes(ctx)
+	w.wrote()
 }
 
 // Somebody else has taken over the name. Nothing of the earlier repository may reach it.
@@ -932,11 +976,17 @@ func TestSecondSettingsFileOnlyCountsWithoutTheFirst(t *testing.T) {
 func TestOneFailureDoesNotHoldUpTheOthers(t *testing.T) {
 	w := desk(t, 0)
 	w.is("x")
-	w.push(2, "other", func(p *platform.Pull) { p.Author = bot })
-	w.fail["CI"] = &github.Error{Status: 502}
-	w.is("x") // no answer is no reason to take it back
-	w.fail["CI"] = &github.Error{Status: 403}
-	w.is("x")
+	for _, status := range []int{403, 502} {
+		w.fail["CI"] = &github.Error{Status: status}
+		w.is("x") // no answer is no reason to take it back
+	}
+	delete(w.fail, "CI")
+	first := w.pulls[0]
+	w.push(2, "other")
+	w.pulls = []platform.Pull{w.pulls[1], first} // the newest first, as GitHub gives them
+	w.fail["Approvals 2"] = &github.Error{Status: 502}
+	w.talks[77] = platform.Conversation{ID: "of a person"}
+	w.is()
 }
 
 func TestRunEnds(t *testing.T) {

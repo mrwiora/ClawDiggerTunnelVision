@@ -254,7 +254,7 @@ func toPull(item pull) (platform.Pull, error) {
 		Fork: item.Head.Repo == nil || item.Base.Repo == nil || item.Head.Repo.ID != item.Base.Repo.ID,
 	}
 	if item.Base.Repo != nil {
-		found.Repository = item.Base.Repo.ID
+		found.RepositoryNumber = item.Base.Repo.ID
 	}
 	// GitHub works this out in the background, and only after somebody has asked for this one pull request.
 	if item.Mergeable != nil {

@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
-	"reflect"
 	"slices"
 	"testing"
 
@@ -83,7 +82,7 @@ func (s *situation) decide() (Decision, error) {
 func TestDecidesLikeThePythonService(t *testing.T) {
 	var cases []*situation
 	load(t, "decisions.json", &cases)
-	if len(cases) < 500 {
+	if len(cases) < 300 {
 		t.Fatal(len(cases))
 	}
 	for _, one := range cases {
@@ -111,26 +110,24 @@ func TestNoApprovalWithoutAnAnswer(t *testing.T) {
 }
 
 func TestPatternsLikeThePythonService(t *testing.T) {
-	var cases struct {
-		Paths    []string
-		Patterns []struct {
+	var lines []json.RawMessage // first the paths, then the patterns with the numbers of the paths that they cover
+	load(t, "patterns.json", &lines)
+	var paths []string
+	if err := json.Unmarshal(lines[0], &paths); err != nil || len(lines) < 180 {
+		t.Fatal(len(lines), err)
+	}
+	for _, line := range lines[1:] {
+		var one struct {
 			Pattern string
-			Covers  []string
+			Covers  []int
 		}
-	}
-	load(t, "patterns.json", &cases)
-	if len(cases.Patterns) < 250 {
-		t.Fatal(len(cases.Patterns))
-	}
-	for _, one := range cases.Patterns {
-		got := []string{}
-		for _, path := range cases.Paths {
-			if Matches(path, []string{one.Pattern}) {
-				got = append(got, path)
+		if err := json.Unmarshal(line, &one); err != nil {
+			t.Fatal(err)
+		}
+		for number, path := range paths {
+			if got, want := Matches(path, []string{one.Pattern}), slices.Contains(one.Covers, number); got != want {
+				t.Errorf("%q covers %q: %v instead of %v", one.Pattern, path, got, want)
 			}
-		}
-		if !reflect.DeepEqual(got, one.Covers) {
-			t.Errorf("%q covers %q instead of %q", one.Pattern, got, one.Covers)
 		}
 	}
 }

@@ -65,14 +65,23 @@ func (i *Intake) takeBackBefore(ctx context.Context, name string, pull platform.
 	if err != nil {
 		return err
 	}
+	_, err = i.ofNewestCommit(ctx, name, pull, mine)
+	return err
+}
+
+// ofNewestCommit takes back the approvals of all other commits, and gives the rest.
+func (i *Intake) ofNewestCommit(ctx context.Context, name string, pull platform.Pull, mine []platform.Approval) ([]platform.Approval, error) {
+	here := []platform.Approval{}
 	for _, item := range mine {
-		if item.Stands && item.Commit != pull.Head {
+		if item.Commit == pull.Head {
+			here = append(here, item)
+		} else if item.Stands {
 			if err := i.withdraw(ctx, name, pull.Number, item, approval.NewPush); err != nil {
-				return err
+				return nil, err
 			}
 		}
 	}
-	return nil
+	return here, nil
 }
 
 // approve what needs nothing any more, and take back approvals that do not hold any more.
@@ -119,22 +128,18 @@ func (i *Intake) approveOne(ctx context.Context, name string, id int64, pull pla
 	if err != nil {
 		return none, err
 	}
-	standing, here := []platform.Approval{}, []platform.Approval{}
-	for _, item := range mine {
-		if item.Commit == pull.Head {
-			here = append(here, item)
-		}
-		// With the other mark, an earlier look was interrupted before it could dismiss it.
-		if item.Commit == pull.Head && item.Stands && !strings.HasPrefix(item.Text, approval.WithdrawnMark) {
-			standing = append(standing, item)
-		} else if item.Stands {
-			reason := ""
-			if item.Commit != pull.Head {
-				reason = approval.NewPush
-			}
-			if err := i.withdraw(ctx, name, pull.Number, item, reason); err != nil {
+	here, err := i.ofNewestCommit(ctx, name, pull, mine)
+	if err != nil {
+		return none, err
+	}
+	standing := []platform.Approval{}
+	for _, item := range here {
+		if item.Stands && strings.HasPrefix(item.Text, approval.WithdrawnMark) { // an earlier look was interrupted
+			if err := i.withdraw(ctx, name, pull.Number, item, ""); err != nil {
 				return none, err
 			}
+		} else if item.Stands {
+			standing = append(standing, item)
 		}
 	}
 	for _, item := range here {

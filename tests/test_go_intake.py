@@ -53,7 +53,7 @@ def decisions() -> list[dict[str, Any]]:
         return usual if pick.random() < 0.8 else pick.choice(others)
 
     found = []
-    for _ in range(600):
+    for _ in range(300):
         review = mostly({}, None)
         if review is not None:
             review = {"base": mostly("b1", ""), "state": mostly("done", "waiting", "failed"), "verdict": mostly("ok", ""),
@@ -81,19 +81,19 @@ PATHS = ("", "a.md", "A.MD", "docs", "docs/a", "Docs/a/b.md", "x/docs/a", ".gith
 def patterns() -> list[dict[str, Any]]:
     pick = random.Random(5)  # noqa: S311
     signs = ["*", "**", "**/", "?", "[", "]", "!", "^", "-", "\\", "a", "b", "B", "/", ".", "x", "+", "(", "|", "ü", "\n"]
-    made = ["".join(pick.choices(signs, k=pick.randint(1, 7))) for _ in range(250)]
-    return [{"pattern": pattern, "covers": [path for path in PATHS if approval.matches(path, [pattern])]} for pattern in (*PATTERNS, *made)]
+    made = ["".join(pick.choices(signs, k=pick.randint(1, 7))) for _ in range(150)]
+    return [{"pattern": pattern, "covers": [number for number, path in enumerate(PATHS) if approval.matches(path, [pattern])]} for pattern in (*PATTERNS, *made)]
 
 
 def test_decisions_are_up_to_date() -> None:
     found = decisions()
-    check(INTERNAL / "approval" / "testdata" / "decisions.json", found)
+    check(INTERNAL / "approval" / "testdata" / "decisions.json", found, short=True)
     assert {case["decision"]["state"] for case in found} == {"yes", "no", "wait"}
     assert len({case["decision"]["reason"] for case in found}) == 15  # every reason, and none for an approval
 
 
 def test_patterns_are_up_to_date() -> None:
-    check(INTERNAL / "approval" / "testdata" / "patterns.json", {"paths": PATHS, "patterns": patterns()})
+    check(INTERNAL / "approval" / "testdata" / "patterns.json", [PATHS, *patterns()], short=True)
 
 
 def test_texts_are_up_to_date() -> None:

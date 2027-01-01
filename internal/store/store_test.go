@@ -706,6 +706,19 @@ func TestWrongAmounts(t *testing.T) {
 	}
 }
 
+func TestReviewedCommitIsNotReviewedAgainAfterAWishWasReplaced(t *testing.T) {
+	s, _ := filled(t, 1)
+	if err := s.Finish(ctx, claim(t, s, start).Lease, "done", ""); err != nil {
+		t.Fatal(err)
+	}
+	add(t, s, Order{Repository: 1, Number: 1, Head: "h1", Requested: true, Ready: start})
+	add(t, s, Order{Repository: 1, Number: 1, Head: "y", Ready: start})
+	id, isNew, err := s.Add(ctx, Order{Repository: 1, Number: 1, Head: "h1", Ready: start}, start)
+	if id != 1 || isNew || err != nil || state(t, s, 1) != "done" {
+		t.Error(id, isNew, err, state(t, s, 1))
+	}
+}
+
 func TestReviewsForApprovals(t *testing.T) {
 	s, _ := filled(t, 1)
 	if found, err := s.Written(ctx, 1, 1, "h1"); err != nil || !found.Busy || found.Base != "" {

@@ -11,19 +11,19 @@ const (
 
 // Pull is a pull request.
 type Pull struct {
-	Number     int    `json:"number"`
-	Repository int64  `json:"-"` // number of the one that it belongs to, 0: not known
-	Head       string `json:"head"`
-	Base       string `json:"base"`
-	BaseBranch string `json:"base_branch"`
-	Title      string `json:"title"`
-	Body       string `json:"body"`
-	Draft      bool   `json:"draft"`
-	Open       bool   `json:"open"`
-	Author     string `json:"author"`
-	AuthorID   int64  `json:"author_id"`
-	Fork       bool   `json:"fork"`     // whether the change comes from another repository, also if that is not known
-	Conflict   *bool  `json:"conflict"` // with the target branch, nil: not known (yet), as always in a list
+	Number           int    `json:"number"`
+	RepositoryNumber int64  `json:"-"` // of the one that it belongs to, on the platform. 0: not known
+	Head             string `json:"head"`
+	Base             string `json:"base"`
+	BaseBranch       string `json:"base_branch"`
+	Title            string `json:"title"`
+	Body             string `json:"body"`
+	Draft            bool   `json:"draft"`
+	Open             bool   `json:"open"`
+	Author           string `json:"author"`
+	AuthorID         int64  `json:"author_id"`
+	Fork             bool   `json:"fork"`     // whether the change comes from another repository, also if that is not known
+	Conflict         *bool  `json:"conflict"` // with the target branch, nil: not known (yet), as always in a list
 }
 
 // Access is how git reads a repository.

@@ -61,10 +61,8 @@ func (s *Store) Add(ctx context.Context, order Order, now time.Time) (id int64, 
 	}
 	err = s.write(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		if !order.Requested {
-			var state string
-			err := tx.QueryRowContext(ctx, "SELECT id, state FROM jobs WHERE repository = ? AND number = ? AND head = ? ORDER BY queued DESC LIMIT 1",
-				order.Repository, order.Number, order.Head).Scan(&id, &state)
-			if err != nil && !errors.Is(err, sql.ErrNoRows) || err == nil && state != "superseded" {
+			known := false
+			if id, known, err = jobFor(ctx, tx, order); known || err != nil {
 				return err
 			}
 		}
@@ -80,13 +78,35 @@ func (s *Store) Add(ctx context.Context, order Order, now time.Time) (id int64, 
 		isNew = true
 		if id != 0 {
 			_, err := tx.ExecContext(ctx, "UPDATE jobs SET state = ?, reason = ?, crashes = 0, queued = "+nextInQueue+", ready = ?, "+
-				"target = ?, title = ?, body = ?, author_group = ? WHERE id = ?", state, order.Skip, millis(order.Ready), order.Target,
+				"target = ?, title = ?, body = ?, author_group = ?, requested = 0, force = 0, deep = 0, comment = 0, payer = '' "+
+				"WHERE id = ?", state, order.Skip, millis(order.Ready), order.Target,
 				order.Title, order.Body, order.Group, id)
 			return err
 		}
 		return insert(ctx, tx, order, state, order.Skip, now).Scan(&id)
 	})
 	return id, isNew, err
+}
+
+// jobFor an automatic review of this commit. known: it has one that counts. Otherwise id is the one that can be used
+// again, 0: there is none. It becomes an automatic one, also if a person had asked for it: that wish was replaced, and a
+// pause would never make up for it.
+func jobFor(ctx context.Context, tx *sql.Tx, order Order) (id int64, known bool, err error) {
+	var state string
+	err = tx.QueryRowContext(ctx, "SELECT id, state FROM jobs WHERE repository = ? AND number = ? AND head = ? ORDER BY queued DESC LIMIT 1",
+		order.Repository, order.Number, order.Head).Scan(&id, &state)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, false, nil
+	} else if err != nil || state != "superseded" {
+		return id, true, err
+	}
+	// There can only be one automatic job for a commit.
+	err = tx.QueryRowContext(ctx, "SELECT id, state FROM jobs WHERE repository = ? AND number = ? AND head = ? AND requested = 0",
+		order.Repository, order.Number, order.Head).Scan(&id, &state)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = nil
+	}
+	return id, err == nil && state != "superseded" && state != "skipped" && state != "before", err
 }
 
 func insert(ctx context.Context, tx *sql.Tx, order Order, state, reason string, now time.Time) *sql.Row {

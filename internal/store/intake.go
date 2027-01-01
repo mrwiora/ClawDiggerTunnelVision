@@ -191,11 +191,12 @@ const NoteMark = "<!-- clawdigger:note:"
 
 // Note is a short answer that waits to be written into a pull request.
 type Note struct {
-	ID         int64
-	Repository string // the name that it has now
-	Number     int
-	Text       string
-	Attempts   int
+	ID           int64
+	RepositoryID int64
+	Repository   string // the name that it has now
+	Number       int
+	Text         string
+	Attempts     int
 }
 
 func addNote(ctx context.Context, tx *sql.Tx, repository int64, number int, text string, now time.Time) error {
@@ -213,9 +214,9 @@ func (s *Store) AddNote(ctx context.Context, repository int64, number int, text 
 // they never come.
 func (s *Store) NextNote(ctx context.Context, platform string, now time.Time) (*Note, error) {
 	found := &Note{}
-	err := s.db.QueryRowContext(ctx, "SELECT notes.id, name, notes.number, text, attempts FROM notes JOIN repositories "+
+	err := s.db.QueryRowContext(ctx, "SELECT notes.id, repository, name, notes.number, text, attempts FROM notes JOIN repositories "+
 		"ON repositories.id = repository WHERE ready <= ? AND platform = ? AND key IS NOT NULL ORDER BY notes.id LIMIT 1",
-		millis(now), platform).Scan(&found.ID, &found.Repository, &found.Number, &found.Text, &found.Attempts)
+		millis(now), platform).Scan(&found.ID, &found.RepositoryID, &found.Repository, &found.Number, &found.Text, &found.Attempts)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
