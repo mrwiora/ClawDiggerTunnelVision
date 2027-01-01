@@ -141,6 +141,16 @@ def test_strange_files(text: str) -> None:
     assert emulation.check(text.encode()) == []
 
 
+@pytest.mark.parametrize("more", [
+    "env: {[x]: y}, steps: [{run: docker}]", "env: {{a: b}: y}, steps: [{run: docker}]", "strategy: {matrix: {[x]: [1]}}",
+    "strategy: {matrix: {include: [{[x]: 1}]}}", "strategy: {matrix: {a: [{[x]: 1}]}}",
+    "strategy: {matrix: {include: [&a {x: *a}]}}",
+])
+def test_names_that_are_no_text_and_values_in_themselves(more: str) -> None:
+    """The first one was found with random input."""
+    assert emulation.check(f"jobs: {{a: {{runs-on: ubuntu-latest, {more}}}}}".encode()) == []
+
+
 def test_huge_matrix_ends_soon() -> None:
     lists = "".join(f"        k{n}: [{', '.join(map(str, range(50)))}]\n" for n in range(20))
     assert lines(job("ubuntu-latest", QEMU + IMAGE.format("linux/arm64"), "    strategy:\n      matrix:\n" + lists))
