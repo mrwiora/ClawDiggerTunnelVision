@@ -21,6 +21,7 @@ git clone --branch BRANCH https://github.com/OWNER/ClawDiggerTunnelVision && cd 
 deploy/install.sh          # again after a change, to build and restart
 deploy/install.sh keys     # enter another API key for Claude
 deploy/install.sh app      # create the GitHub App again, or use another one
+deploy/install.sh limits   # change the limits for the cost
 deploy/install.sh check    # check keys and repositories, costs nothing
 ```
 
@@ -315,7 +316,35 @@ beginning of a line in the conversation of the pull request:
   that were added to a comment later.
 
 If a review does not fit into the limits or has to wait for them, the service says so in the pull
-request, with the command that starts it all the same.
+request, with the command that starts it all the same if the limit is a soft one.
+
+### Limits
+
+`limits` in `clawdigger.yml` holds the dollars for 5 hours, a week and a month, and which of them are hard:
+
+```yaml
+limits:
+  five_hours: 6
+  week: 23
+  month: 100
+  hard: [month]    # [] is the default: all of them are soft
+```
+
+| | Soft limit | Hard limit |
+| --- | --- | --- |
+| New review | waits until its estimate fits | the same |
+| Review that runs | is finished, and can exceed the limit | stops before the request that could exceed it, and goes on later with the answers so far |
+| `@clawdigger review force` | starts it all the same | does not help |
+
+- **Before every request** the service compares a hard limit with what this request can cost at most, so it stops a
+  little early, up to about half a dollar. A limit below 2 dollars is therefore no good hard one.
+- **What is lost:** a search that was interrupted begins anew and is paid again. If a limit is too low for a single one,
+  the service gives up after the third attempt and says so.
+- **Batches** that Claude already has are paid in any case, so they can exceed a hard limit a little.
+- **Other programs** with the same key do not count here. So also set a limit for the key in the Claude Console.
+
+Restart the service after a change: `docker compose restart service web`. For an installation from the source,
+`deploy/install.sh limits` asks for everything and restarts it.
 
 ### Webhooks
 

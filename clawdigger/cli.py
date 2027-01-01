@@ -204,7 +204,7 @@ def _status(args: argparse.Namespace) -> int:
         return 0 if store.is_alive(now, settings.poll_seconds) else 1
     for window in limits.windows(settings.limits, store.spent(), now):
         until = f", resets {_time(window.resets_at)}" if window.resets_at else ""
-        print(f"{window.name}: {window.used:.2f} of {window.limit:.2f} ${until}")
+        print(f"{window.name}: {window.used:.2f} of {window.limit:.2f} ${', hard' if window.hard else ''}{until}")
     print()
     for job in store.jobs():
         found = store.review(job.id)

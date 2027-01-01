@@ -144,7 +144,8 @@ your own numbers.
 | Month | 100 dollars |
 
 When a limit is reached, new reviews wait. One that has begun is finished, so a limit can be exceeded a little.
-The command `@clawdigger review force` ignores the limits. So also set a limit for the key in the Claude Console.
+The command `@clawdigger review force` ignores the limits. You can change them, and make them [hard](installation.md#limits): then
+nothing goes beyond them. In any case, also set a limit for the key in the Claude Console.
 
 ## What can I do later?
 
@@ -152,6 +153,7 @@ The command `@clawdigger review force` ignores the limits. So also set a limit f
 deploy/install.sh          # again after a change, builds and restarts
 deploy/install.sh check    # checks keys and permissions, costs nothing
 deploy/install.sh keys     # enter another API key for Claude
+deploy/install.sh limits   # change the limits for the cost
 deploy/install.sh app      # create the GitHub App again, or use another one
 ```
 

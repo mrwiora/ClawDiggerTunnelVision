@@ -121,6 +121,7 @@ class Limits:
     week: float = 23.0
     month: float = 100.0
     month_starts_on: int = 1
+    hard: tuple[str, ...] = ()  # names of the windows above that nothing may exceed
 
 
 @dataclass(frozen=True)
@@ -327,7 +328,7 @@ _INSTALLATION = _mapping({
                         "commands": _list(_choice(*GROUPS)), "deep": _list(_choice(*GROUPS))}),
     "models": _list(_choice(*PRICES), minimum=1),
     "limits": _mapping({"five_hours": _dollars, "week": _dollars, "month": _dollars,
-                        "month_starts_on": _integer(1, 28)}),
+                        "month_starts_on": _integer(1, 28), "hard": _list(_choice("five_hours", "week", "month"))}),
     "review": _mapping({**_REVIEW, "model": _choice(*PRICES)}),
     "api": _mapping({"names": _list(_pattern(re.compile(r"[a-z0-9.-]+"), "a name such as clawdigger-api.lan"))}),
     "web": _mapping({

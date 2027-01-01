@@ -26,6 +26,7 @@ LONG_PROMPT = 100_000
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 MAX_TURNS = 40
 MAX_TOKENS = 32_000
+_CHARACTERS = 3  # of a token, at least on average
 
 
 class ProviderError(Exception):
@@ -83,8 +84,9 @@ class Answer:
 
 class Provider(Protocol):
     model: str
-    #: Called before every request to the model. What it raises ends ``ask``.
-    before_request: Callable[[], None]
+    #: Called before every request to the model with what it will cost at most, 0 if that is paid already. What it
+    #: raises ends ``ask``.
+    before_request: Callable[[float], None]
 
     def ask(
         self, system: str, material: str, task: str, tools: list[Tool], schema: dict[str, Any]
@@ -126,7 +128,7 @@ class AnthropicProvider:
         self.max_cost = max_cost
         self._spent = 0.0
         self._on_usage = on_usage
-        self.before_request: Callable[[], None] = lambda: None
+        self.before_request: Callable[[float], None] = lambda _dollars: None
         self._client = client or anthropic.Anthropic(max_retries=5)
 
     def ask(
@@ -140,7 +142,7 @@ class AnthropicProvider:
                 raise ProviderError(f"cost limit of {self.max_cost:.2f} $ reached", usage)
             if tools:  # without tools, the API refuses a choice
                 talk.request["tool_choice"] = {"type": "none" if talk.turns == MAX_TURNS else "auto"}
-            self.before_request()
+            self.before_request(self._at_most(talk))
             try:
                 message, batched = self._send(talk)
             except anthropic.AnthropicError as error:
@@ -172,6 +174,13 @@ class AnthropicProvider:
             self._save(talk)
         self._save(None)
         raise ProviderError("no answer after the last turn", usage)
+
+    def _at_most(self, talk: Conversation) -> float:
+        """About the most that the next request costs: nothing of it is in the cache, and the answer is as long as possible."""
+        if talk.batch:
+            return 0.0
+        size = len(json.dumps(talk.request, default=str))  # only the length matters
+        return Usage(cache_write=size // _CHARACTERS, output=MAX_TOKENS, calls=1).cost(self.model)
 
     def _count(self, message: Any, batched: bool) -> Usage:
         used = _usage(message.usage)

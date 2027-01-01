@@ -149,8 +149,8 @@ Später nutzt es deine eigenen Zahlen.
 | Monat | 100 Dollar |
 
 Ist ein Limit erreicht, warten neue Reviews. Ein begonnenes wird noch fertig, ein Limit kann also etwas überschritten werden.
-Der Befehl `@clawdigger review force` übergeht die Limits. Setze deshalb auch in der Claude Console ein Limit für den
-Schlüssel.
+Der Befehl `@clawdigger review force` übergeht die Limits. Du kannst sie ändern und [hart](installation_de.md#limits) machen:
+Dann geht nichts mehr darüber hinaus. Setze in jedem Fall auch in der Claude Console ein Limit für den Schlüssel.
 
 ## Was kann ich später tun?
 
@@ -158,6 +158,7 @@ Schlüssel.
 deploy/install.sh          # nach einer Änderung noch einmal, baut und startet neu
 deploy/install.sh check    # prüft Schlüssel und Rechte, kostet nichts
 deploy/install.sh keys     # einen anderen API-Schlüssel für Claude eingeben
+deploy/install.sh limits   # die Limits für die Kosten ändern
 deploy/install.sh app      # die GitHub App neu anlegen oder eine andere nutzen
 ```
 

@@ -23,6 +23,7 @@ git clone --branch BRANCH https://github.com/OWNER/ClawDiggerTunnelVision && cd 
 deploy/install.sh          # nach einer Änderung noch einmal, baut und startet neu
 deploy/install.sh keys     # einen anderen API-Schlüssel für Claude eingeben
 deploy/install.sh app      # die GitHub App neu anlegen oder eine andere nehmen
+deploy/install.sh limits   # die Limits für die Kosten ändern
 deploy/install.sh check    # Schlüssel und Repositories prüfen, kostet nichts
 ```
 
@@ -328,7 +329,35 @@ den Anfang einer Zeile in die Unterhaltung des Pull Requests:
   die erst später in einen Kommentar geschrieben wurden.
 
 Passt ein Review nicht in die Limits oder muss es darauf warten, sagt der Dienst das im Pull
-Request und nennt den Befehl, der es trotzdem startet.
+Request. Ist es ein weiches Limit, nennt er auch den Befehl, der es trotzdem startet.
+
+### Limits
+
+`limits` in der `clawdigger.yml` enthält die Dollar für 5 Stunden, eine Woche und einen Monat, und welche davon hart sind:
+
+```yaml
+limits:
+  five_hours: 6
+  week: 23
+  month: 100
+  hard: [month]    # [] ist die Vorgabe: alle sind weich
+```
+
+| | Weiches Limit | Hartes Limit |
+| --- | --- | --- |
+| Neues Review | wartet, bis seine Schätzung passt | genauso |
+| Laufendes Review | wird fertig und kann das Limit überschreiten | hält vor der Anfrage an, die es überschreiten könnte, und macht später mit den bisherigen Antworten weiter |
+| `@clawdigger review force` | startet es trotzdem | hilft nicht |
+
+- **Vor jeder Anfrage** vergleicht der Dienst ein hartes Limit mit dem, was sie höchstens kosten kann. Er hält darum etwas
+  zu früh an, bis etwa einen halben Dollar. Unter 2 Dollar ist ein hartes Limit deshalb nicht sinnvoll.
+- **Was verloren geht:** Eine unterbrochene Suche beginnt von vorn und wird noch einmal bezahlt. Ist ein Limit schon für
+  eine einzige zu niedrig, gibt der Dienst nach dem dritten Versuch auf und sagt das.
+- **Batches**, die Claude schon hat, werden auf jeden Fall bezahlt. Sie können ein hartes Limit etwas überschreiten.
+- **Andere Programme** mit demselben Schlüssel zählen hier nicht. Setze darum auch in der Claude Console ein Limit für ihn.
+
+Starte den Dienst nach einer Änderung neu: `docker compose restart service web`. Bei einer Installation aus dem Quelltext
+fragt `deploy/install.sh limits` alles ab und startet ihn neu.
 
 ### Webhooks
 

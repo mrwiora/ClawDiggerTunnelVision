@@ -63,12 +63,15 @@ repositories:
 #   commands: [maintainers]   # who may write commands such as "@clawdigger review" in comments
 #   deep: [maintainers]       # who may also start a review with the better model
 
-# Dollars. A review only starts if its estimate fits, and is then always finished.
+# Dollars. A review only starts if its estimate fits. With a soft limit it is then always finished, and
+# "@clawdigger review force" goes beyond it. Nothing goes beyond a hard limit: the service checks it before every
+# request to Claude, and a review that runs waits until there is room again.
 # limits:
 #   five_hours: 6
 #   week: 23
 #   month: 100
 #   month_starts_on: 1
+#   hard: []          # which ones are hard, for example [month] or [five_hours, week, month]
 
 # Models that a repository can choose in its .clawdigger.yml.
 # models: [claude-sonnet-5-6]

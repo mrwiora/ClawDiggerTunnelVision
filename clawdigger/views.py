@@ -58,10 +58,13 @@ class ActionState:
 
 @dataclass(frozen=True)
 class Limit:
+    """``hard``: nothing exceeds it, otherwise a review that has begun is finished."""
+
     name: str
     limit_dollars: float
     used_dollars: float
     resets_at: datetime | None
+    hard: bool
 
 
 @dataclass(frozen=True)
@@ -247,7 +250,7 @@ class Views:
         last = self._store.last_sign_of_life("poll")
         return Status(
             version("clawdigger"), self._store.is_alive(self._now, self._settings.poll_seconds), _time(last),
-            [Limit(window.name, window.limit, round(window.used, 4), _time(window.resets_at))
+            [Limit(window.name, window.limit, round(window.used, 4), _time(window.resets_at), window.hard)
              for window in limits.windows(self._settings.limits, self._store.spent(), self._now)],
             [Waiting(job.id, job.repository, job.number or None, _clean(job.title), job.state, _clean(plain(job.reason)),
                      _at(job.ready_at), bool(job.deep))

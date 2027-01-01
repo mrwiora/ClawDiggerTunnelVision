@@ -835,6 +835,9 @@ class Store:
     def remove_cancelled(self, batch: str) -> None:
         self._db.execute("DELETE FROM cancelled_batches WHERE id = ?", (batch,))
 
+    def count_answers(self, job: Job) -> int:
+        return self._db.execute("SELECT COUNT(*) FROM answers WHERE job = ?", (job.id,)).fetchone()[0]
+
     def keep_answer(self, job: Job, step: int, answer: Answer, part: int = 0) -> None:
         with self._transaction():
             self._db.execute("INSERT OR REPLACE INTO answers VALUES (?, ?, ?, ?, ?)",

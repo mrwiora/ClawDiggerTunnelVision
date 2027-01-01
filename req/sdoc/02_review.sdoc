@@ -2213,3 +2213,26 @@ Kommentar: [Claude] Aus einem Wunsch von mrwiora vom 01.01.2027 abgeleitet.
 RELATIONS:
 - TYPE: Parent
   VALUE: REV-003
+
+[REQUIREMENT]
+MID: 5d0c1f6a8e3b4c27a9b46e10d2f7835c
+UID: REV-105
+STATUS: Verified
+STAGE: Base
+TITLE: Hard and soft limits
+STATEMENT: >>>
+The installation must be able to set the amount of every limit, and for each of them whether it is hard or soft. A review that has begun and the override by a command (REV-027) may only exceed soft limits. Before every request to the model, the service must check that its highest expected cost fits into all hard limits. Otherwise the review must stop, and go on with the answers so far once there is room again.
+<<<
+COMMENT: >>>
+[Claude] Requested by mrwiora on 01.01.2027. All limits are soft by default, as before. Requests in batches that the model already has are paid in any case, so they can exceed a hard limit.
+<<<
+COMMENT: >>>
+[DE] Harte und weiche Limits
+
+Aussage: Die Installation muss die Höhe jedes Limits festlegen können, und für jedes, ob es hart oder weich ist. Ein begonnenes Review und der Vorrang durch einen Befehl (REV-027) dürfen nur weiche Limits überschreiten. Vor jeder Anfrage an das Modell muss der Dienst prüfen, ob deren höchste erwartete Kosten in alle harten Limits passen. Sonst muss das Review anhalten und mit den bisherigen Antworten weitergehen, sobald wieder Platz ist.
+
+Kommentar: [Claude] Von mrwiora am 01.01.2027 gewünscht. In der Vorgabe sind alle Limits weich, wie bisher. Anfragen in Batches, die das Modell schon hat, werden auf jeden Fall bezahlt und können ein hartes Limit deshalb überschreiten.
+<<<
+RELATIONS:
+- TYPE: Parent
+  VALUE: REV-013

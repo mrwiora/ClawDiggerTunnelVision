@@ -5,6 +5,7 @@
 #   deploy/install.sh          install, or build again and restart after a change
 #   deploy/install.sh keys     enter another API key for Claude
 #   deploy/install.sh app      create the GitHub App again, or use another one
+#   deploy/install.sh limits   change the limits for the cost
 #   deploy/install.sh check    check the keys and the repositories, costs nothing
 #
 # The keys only go into deploy/secrets, which git ignores and only the user of the containers can read.
@@ -56,13 +57,7 @@ ask_key() {
 # The repositories stand in the settings, which have only names that were checked.
 repositories() { sed -n 's/^repositories: \[\(.*\)\]$/\1/p' clawdigger.yml | tr -d ' ' | tr , '\n'; }
 
-set_app() {  # set_app ID
-    grep -q '^github: {app_id: [0-9]*, ' clawdigger.yml || fail "enter app_id: $1 into deploy/clawdigger.yml"
-    # Not "sed -i", which works in another way on macOS. The file keeps its rights, so the containers can still read it.
-    local changed
-    changed=$(sed "s/^github: {app_id: [0-9]*, /github: {app_id: $1, /" clawdigger.yml)
-    printf '%s\n' "$changed" > clawdigger.yml
-}
+set_app() { set_line github "github: {app_id: $1, private_key_file: /run/secrets/github-app.pem}"; }  # set_app ID
 
 create_app() {
     local owners how closes=() id slug pem found
@@ -106,12 +101,38 @@ create_app() {
     installing="https://github.com/apps/$slug/installations/new"
 }
 
+ask_limits() {  # ask_limits VARIABLE
+    local amounts hard number="(0*[1-9][0-9]{0,5}(\.[0-9]+)?|0*\.[0-9]*[1-9][0-9]*)"
+    echo
+    echo "How many dollars may reviews cost at most? A review of a medium change costs about 1 to 2 dollars."
+    ask amounts "Limits for 5 hours, a week and a month, for example 6 23 100:" "$number +$number +$number"
+    echo "Soft limits let a review that has begun finish, and \"review force\" goes beyond them. Nothing exceeds a hard one:"
+    echo "a running review then stops, and goes on when there is room again."
+    ask hard "Which ones are hard? (none, all, or names: five_hours week month)" \
+        "none|all|(five_hours|week|month)( +(five_hours|week|month))*"
+    case $hard in
+        none) hard= ;;
+        all) hard="five_hours week month" ;;
+    esac
+    # shellcheck disable=SC2001,SC2086  # the amounts go into words on purpose
+    printf -v "$1" 'limits: {five_hours: %s, week: %s, month: %s, hard: [%s]}' $amounts "$(sed 's/  */, /g' <<< "$hard")"
+}
+
+set_line() {  # set_line KEY LINE: replaces the line of the settings that begins with KEY
+    local changed
+    grep -q "^$1: {.*}\$" clawdigger.yml || fail "enter this into deploy/clawdigger.yml yourself: $2"
+    # Not "sed -i", which works in another way on macOS. The file keeps its rights, so the containers can still read it.
+    changed=$(awk -v key="$1: " -v line="$2" 'index($0, key) == 1 { $0 = line } { print }' clawdigger.yml)
+    printf '%s\n' "$changed" > clawdigger.yml
+}
+
 ask_settings() {
-    local repositories list publish password hash
+    local repositories list publish password hash amounts
     echo
     ask repositories "Repositories, as owner/name with spaces between them:" \
         "[A-Za-z0-9-]+/[A-Za-z0-9._-]+( +[A-Za-z0-9-]+/[A-Za-z0-9._-]+)*"
     ask publish "Write reviews into the pull requests? Otherwise they only stand on the web page. (y/n)" "[yn]"
+    ask_limits amounts
     while true; do
         ask_hidden password "Password for the web page, at least 12 characters (is not shown):"
         # In a pipe, so that no other user of this computer sees it.
@@ -128,7 +149,7 @@ ask_settings() {
         echo "repositories: $list"
         [ "$publish" = n ] || echo "publish: $list"
         echo "# Dollars. Also set a limit for the key in the Claude Console."
-        echo "limits: {five_hours: 6, week: 23, month: 100}"
+        echo "$amounts"
         echo "web: {sign_in: {password: {name: admin, hash: '$hash'}}}"
         echo "checkers: /run/clawdigger/checkers.sock"
     } > clawdigger.yml
@@ -283,6 +304,12 @@ case ${1:-install} in
         create_app
         start
         echo "If you do not need the earlier app any more, delete it: https://github.com/settings/apps" ;;
+    limits)
+        [ -e clawdigger.yml ] || fail "install it first: deploy/install.sh"
+        line=
+        ask_limits line
+        set_line limits "$line"
+        start ;;
     check) check ;;
     *) fail "unknown: $1" ;;
 esac
