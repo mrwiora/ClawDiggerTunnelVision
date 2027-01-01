@@ -9,6 +9,12 @@ services:
   webhook:
     build: {context: .., dockerfile: deploy/go.Dockerfile, args: {PROGRAM: clawdigger-webhook}}
     pull_policy: never
+  # Creates the GitHub App, see install.sh. Never starts with the others.
+  setup:
+    image: ghcr.io/the78mole/clawdiggertunnelvision-setup:local
+    profiles: [setup]
+    build: {context: .., dockerfile: deploy/go.Dockerfile, args: {PROGRAM: clawdigger-setup}}
+    pull_policy: never
   # These use the image of the service.
   checkers: {pull_policy: never}
   web: {pull_policy: never}

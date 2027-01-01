@@ -13,13 +13,16 @@ offener Port ist nicht nötig: Der Dienst fragt GitHub einmal pro Minute. Mit
 
 ## Aus dem Quelltext
 
-Für einen Branch ohne veröffentlichte Images, etwa zum Ausprobieren: Das baut die Images, führt durch die
-GitHub App, fragt nach den Schlüsseln und startet alles. Du brauchst nur Docker mit Compose.
+Für einen Branch ohne veröffentlichte Images, etwa zum Ausprobieren: Das baut die Images, legt die GitHub App
+mit den richtigen Rechten an, fragt nach dem API-Schlüssel und startet alles. Du brauchst nur Docker mit
+Compose und einen Browser auf demselben Rechner. [So funktioniert es](how-it-works_de.md) erklärt die Schritte
+und warum ClawDigger welches Recht braucht.
 
 ```sh
 git clone --branch BRANCH https://github.com/OWNER/ClawDiggerTunnelVision && cd ClawDiggerTunnelVision
 deploy/install.sh          # nach einer Änderung noch einmal, baut und startet neu
-deploy/install.sh keys     # andere Schlüssel eingeben
+deploy/install.sh keys     # einen anderen API-Schlüssel für Claude eingeben
+deploy/install.sh app      # die GitHub App neu anlegen oder eine andere nehmen
 deploy/install.sh check    # Schlüssel und Repositories prüfen, kostet nichts
 ```
 

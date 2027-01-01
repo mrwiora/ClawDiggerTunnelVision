@@ -193,11 +193,13 @@ jobs:
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' "${address}/status")" = 401
       - name: Build the images of the programs in Go, and check that none runs without its keys
         run: |
-          for program in broker webhook; do
+          for program in broker webhook setup; do
             docker buildx build --file deploy/go.Dockerfile --build-arg "PROGRAM=clawdigger-${program}" \
               --tag "clawdigger-${program}:test" --load .
             if docker run --rm --read-only --network none "clawdigger-${program}:test"; then exit 1; fi
           done
+      - name: Create a GitHub App in an invented GitHub
+        run: tests/setup.sh clawdigger-setup:test
       - name: Check Compose file
         run: |
           docker compose --file deploy/compose.yml config --quiet

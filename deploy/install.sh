@@ -1,15 +1,21 @@
 #!/bin/bash
-# Installs ClawDigger from this checkout: builds the images, asks for the keys and starts it.
+# Installs ClawDigger from this checkout: builds the images, creates the GitHub App with the rights that it needs,
+# asks for the other key and starts everything. docs/how-it-works.md explains it.
 #
 #   deploy/install.sh          install, or build again and restart after a change
-#   deploy/install.sh keys     enter other keys
+#   deploy/install.sh keys     enter another API key for Claude
+#   deploy/install.sh app      create the GitHub App again, or use another one
 #   deploy/install.sh check    check the keys and the repositories, costs nothing
 #
 # The keys only go into deploy/secrets, which git ignores and only the user of the containers can read.
+# The scripts in single quotes run in a container.
+# shellcheck disable=SC2016
 set -euo pipefail
 cd "$(dirname "$0")"
 umask 077
 image=ghcr.io/the78mole/clawdiggertunnelvision:local
+setup_image=ghcr.io/the78mole/clawdiggertunnelvision-setup:local
+setup_port=${CLAWDIGGER_SETUP_PORT:-8090}
 
 fail() { echo "error: $*" >&2; exit 1; }
 
@@ -29,42 +35,77 @@ ask_hidden() {
     printf -v "$1" %s "$answer"
 }
 
+as_root() {  # as_root SCRIPT [ARGUMENT...]: in the folder with the keys, which only the user of the containers can read
+    docker run --rm --interactive --user 0 --network none --volume "$PWD/secrets:/secrets" --entrypoint sh "$image" \
+        -c "$1" sh "${@:2}"
+}
+
 keep() {  # keep NAME: writes the input to a file that only the containers can read, without sudo
-    docker run --rm --interactive --user 0 --network none --volume "$PWD/secrets:/secrets" --entrypoint sh "$image" -c \
-        'umask 077 && cat > "/secrets/$1" && chown 10001:10001 /secrets "/secrets/$1" && chmod 500 /secrets && chmod 400 "/secrets/$1"' \
-        sh "$1"
+    as_root 'umask 077 && cat > "/secrets/$1" && chown 10001:10001 /secrets "/secrets/$1" && chmod 500 /secrets && chmod 400 "/secrets/$1"' "$1"
 }
 
-has_keys() {
-    docker run --rm --user 0 --network none --volume "$PWD/secrets:/secrets:ro" --entrypoint sh "$image" -c \
-        'test -s /secrets/github-app.pem && test -s /secrets/anthropic-api-key'
-}
+has() { as_root 'test -s "/secrets/$1"' "$1" < /dev/null; }
 
-ask_keys() {
-    local key pem
-    ask pem "Path of the private key of the GitHub App (.pem):" ".+"
-    pem=${pem/#\~/$HOME}
-    grep -q "PRIVATE KEY" "$pem" || fail "$pem is no private key"
-    ask_hidden key "API key for Claude (is not shown):"
+ask_key() {
+    local key
+    ask_hidden key "API key for Claude, from https://platform.claude.com/settings/keys (is not shown):"
     [ -n "$key" ] || fail "the API key is empty"
-    keep github-app.pem < "$pem"
     printf '%s\n' "$key" | keep anthropic-api-key
-    echo "The keys are in deploy/secrets. You can delete $pem."
+}
+
+# The repositories stand in the settings, which have only names that were checked.
+repositories() { sed -n 's/^repositories: \[\(.*\)\]$/\1/p' clawdigger.yml | tr -d ' ' | tr , '\n'; }
+
+set_app() {  # set_app ID
+    grep -q '^github: {app_id: [0-9]*, ' clawdigger.yml || fail "enter app_id: $1 into deploy/clawdigger.yml"
+    sed -i "s/^github: {app_id: [0-9]*, /github: {app_id: $1, /" clawdigger.yml
+}
+
+create_app() {
+    local owners how closes=() id slug pem found
+    owners=$(repositories | cut -d/ -f1 | tr '[:upper:]' '[:lower:]' | sort -u)
+    echo
+    echo "ClawDigger needs a GitHub App of your own. This script creates it with the right permissions."
+    echo "You need a browser on this computer. Otherwise use an app that you have created yourself."
+    ask how "Create the app now, or use an existing one? (new/existing)" "new|existing"
+    if [ "$how" = existing ]; then
+        ask id "App ID (a number, at the top of the page of the app):" "[1-9][0-9]{0,11}"
+        ask pem "Path of its private key (.pem):" ".+"
+        pem=${pem/#\~/$HOME}
+        grep -q "PRIVATE KEY" "$pem" || fail "$pem is no private key"
+        keep github-app.pem < "$pem"
+        set_app "$id"
+        echo "The key is in deploy/secrets. You can delete $pem."
+        return
+    fi
+    [ "$(wc -l <<< "$owners")" = 1 ] || fail "the repositories belong to several accounts. An app that is not public can only work for one"
+    echo "May ClawDigger also close its conversations once a finding is fixed? GitHub only allows this to apps"
+    ask found "that may write code. Without it, you close them yourself. (y/n)" "[yn]"
+    [ "$found" = n ] || closes=(-close)
+    as_root 'chown 10001:10001 /secrets && chmod 700 /secrets' < /dev/null
+    echo
+    echo "Open this address in your browser, and follow the steps there:"
+    echo
+    echo "    http://127.0.0.1:$setup_port"
+    echo
+    echo "At the end, GitHub asks where to install the app. Choose \"Only select repositories\" and there:"
+    repositories | sed 's/^/    /'
+    found=$(docker run --rm --init --read-only --cap-drop ALL --security-opt no-new-privileges \
+        --publish "127.0.0.1:$setup_port:8090" --volume "$PWD/secrets:/secrets" "$setup_image" \
+        -address 0.0.0.0:8090 -self "http://127.0.0.1:$setup_port" -owner "$owners" "${closes[@]}" < /dev/null) \
+        || fail "the app was not created"
+    as_root 'chmod 500 /secrets' < /dev/null
+    read -r id slug <<< "$found"
+    [[ $id =~ ^[0-9]+$ ]] || fail "the app was not created"
+    set_app "$id"
+    echo
+    echo "The app $slug exists, and its key is in deploy/secrets."
+    installing="https://github.com/apps/$slug/installations/new"
 }
 
 ask_settings() {
-    local id repositories list publish password hash
-    cat <<'TEXT'
-
-ClawDigger needs a GitHub App of your own. This address fills in the form:
-
-  https://github.com/settings/apps/new?url=https://github.com/the78mole/ClawDiggerTunnelVision&public=false&webhook_active=false&contents=read&pull_requests=write&issues=write&checks=write
-
-Choose a free name and create it. Then generate a private key at the bottom of its page, and install the app in
-the repositories that it may review.
-
-TEXT
-    ask id "App ID (a number, at the top of the page of the app):" "[1-9][0-9]{0,11}"
+    local repositories list publish password hash
+    echo
     ask repositories "Repositories, as owner/name with spaces between them:" \
         "[A-Za-z0-9-]+/[A-Za-z0-9._-]+( +[A-Za-z0-9-]+/[A-Za-z0-9._-]+)*"
     ask publish "Write reviews into the pull requests? Otherwise they only stand on the web page. (y/n)" "[yn]"
@@ -79,7 +120,7 @@ TEXT
     list="[$(sed 's/  */, /g' <<< "$repositories")]"
     {
         echo "# All settings: clawdigger.example.yml"
-        echo "github: {app_id: $id, private_key_file: /run/secrets/github-app.pem}"
+        echo "github: {app_id: 0, private_key_file: /run/secrets/github-app.pem}"
         echo "anthropic: {api_key_file: /run/secrets/anthropic-api-key}"
         echo "repositories: $list"
         [ "$publish" = n ] || echo "publish: $list"
@@ -91,8 +132,8 @@ TEXT
     chmod 644 clawdigger.yml  # the containers read it as another user
 }
 
-check() {
-    docker compose exec -T service python - <<'PYTHON'
+check() {  # check [quiet]: quiet only says whether the app may read the repositories
+    docker compose exec -T service python - "${1:-}" <<'PYTHON'
 import sys
 from pathlib import Path
 
@@ -103,16 +144,14 @@ from clawdigger.platform import PlatformError
 from clawdigger.settings import installation
 
 settings = installation(Path("/etc/clawdigger/clawdigger.yml").read_text())
-broker, failed = Broker(settings.broker), False
-
-
-def show(what, ask):
-    global failed
-    try:
-        print(f"ok:     {what}{ask() or ''}")
-    except (PlatformError, anthropic.AnthropicError) as error:
-        failed = True
-        print(f"FAILED: {what}: {error}")
+broker, failed = Broker(settings.broker), set()
+#: Purpose of a token, what it is for, permission of the app, and whether a review needs it.
+RIGHTS = (("read", "read code and pull requests", "Contents: Read-only, Pull requests: Read and write", True),
+          ("comment", "write reviews", "Pull requests: Read and write", True),
+          ("issue", "react to commands, results of whole repositories", "Issues: Read and write", False),
+          ("check", "show the state of a review", "Checks: Read and write", False),
+          ("read-statuses", "read older results of CI, only needed for approvals in private repositories",
+           "Commit statuses: Read-only", False))
 
 
 def claude():
@@ -122,14 +161,74 @@ def claude():
         pass  # the key was accepted, and there is no such batch
 
 
-show("GitHub App ", broker.own_name)
+if sys.argv[1] == "quiet":
+    try:
+        for repository in settings.repositories:
+            broker.token(repository, "read")
+    except PlatformError:
+        sys.exit(1)
+    sys.exit(0)
+
+try:
+    name = broker.own_name()
+    print(f"ok:       GitHub App {name}")
+except PlatformError as error:
+    print(f"FAILED:   GitHub App: {error}. ID and key do not fit together: deploy/install.sh app")
+    sys.exit(1)
+slug = name.removesuffix("[bot]")
+missing = {}
 for repository in settings.repositories:
-    show(f"access to {repository}", lambda name=repository: broker.token(name, "read") and "")
-for repository in settings.publish:
-    show(f"writing into {repository}", lambda name=repository: broker.token(name, "comment") and "")
-show("API key for Claude", claude)
-sys.exit(failed)
+    for purpose, what, permission, needed in RIGHTS:
+        if purpose == "comment" and repository not in settings.publish:
+            continue
+        try:
+            broker.token(repository, purpose)
+        except PlatformError as error:
+            if error.status == 404:
+                print(f"FAILED:   {repository}: the app is not installed there, or the name is wrong")
+                failed.add("install")
+                break
+            if error.status != 422:
+                print(f"FAILED:   {repository}, {what}: {error}")
+                failed.add("other")
+                continue
+            missing[permission] = needed
+            failed |= {"rights"} if needed else set()
+            print(f"{'FAILED:  ' if needed else 'optional:'} {repository}: cannot {what}, needs {permission}")
+        else:
+            print(f"ok:       {repository}: {what}")
+try:
+    claude()
+    print("ok:       API key for Claude")
+except anthropic.AnthropicError as error:
+    print(f"FAILED:   API key for Claude: {error}")
+    failed.add("claude")
+try:
+    wanted = {repository.lower() for repository in settings.repositories}
+    if more := [repository for repository in broker.installed() if repository.lower() not in wanted]:
+        print(f"note:     the app can also reach {len(more)} other repositories. Better choose \"Only select repositories\": "
+              f"{settings.url}/settings/installations")
+except PlatformError as error:
+    print(f"note:     it is not known where else the app is installed: {error}")
+if missing:
+    print(f"\nPermissions are set at {settings.url}/settings/apps/{slug}/permissions\n"
+          f"and then have to be accepted at {settings.url}/settings/installations")
+if "install" in failed:
+    print(f"\nInstall the app: {settings.url}/apps/{slug}/installations/new")
+if "claude" in failed:
+    print("\nAnother API key: deploy/install.sh keys")
+sys.exit(bool(failed))
 PYTHON
+}
+
+wait_for_app() {  # only after the app was created here
+    [ -n "$installing" ] || return 0
+    echo "Waiting until the app is installed. The page for it is also here: $installing"
+    for _ in $(seq 120); do
+        ! check quiet 2>/dev/null || return 0
+        sleep 5
+    done
+    echo "The app is not installed yet. Do it later, and then run: deploy/install.sh check"
 }
 
 start() {
@@ -139,9 +238,11 @@ start() {
         docker compose exec -T service test -S /run/broker/broker.sock 2>/dev/null && break
         sleep 1
     done
+    wait_for_app
     echo
     if ! check; then
-        echo "Something does not work yet, see above. Other keys: deploy/install.sh keys. Settings: deploy/clawdigger.yml"
+        echo
+        echo "Something does not work yet, see above. The settings are in deploy/clawdigger.yml. Check again: deploy/install.sh check"
         exit 1
     fi
     echo
@@ -161,17 +262,24 @@ elif ! grep -q "^CLAWDIGGER_VERSION=local$" .env; then
     fail "deploy/.env belongs to another installation"
 fi
 
+installing=
 case ${1:-install} in
     install)
         # Both folders have to exist, or Docker creates them for root.
         mkdir -p secrets web-secrets
-        docker compose build service broker webhook
+        docker compose build service broker webhook setup
         [ -e clawdigger.yml ] || ask_settings
-        has_keys || ask_keys
+        has anthropic-api-key || ask_key
+        has github-app.pem || create_app
         start ;;
     keys)
-        ask_keys
+        ask_key
         start ;;
+    app)
+        docker compose build setup
+        create_app
+        start
+        echo "If you do not need the earlier app any more, delete it: https://github.com/settings/apps" ;;
     check) check ;;
     *) fail "unknown: $1" ;;
 esac

@@ -11,13 +11,16 @@ the service asks GitHub once a minute. [Webhooks](#webhooks) make it faster, if 
 
 ## From the source
 
-For a branch without published images, such as one that you want to try: this builds the images, leads through
-the GitHub App, asks for the keys and starts everything. You only need Docker with Compose.
+For a branch without published images, such as one that you want to try: this builds the images, creates the
+GitHub App with the right permissions, asks for the API key and starts everything. You only need Docker with
+Compose, and a browser on the same computer. [How it works](how-it-works.md) explains the steps and why ClawDigger
+needs which permission.
 
 ```sh
 git clone --branch BRANCH https://github.com/OWNER/ClawDiggerTunnelVision && cd ClawDiggerTunnelVision
 deploy/install.sh          # again after a change, to build and restart
-deploy/install.sh keys     # enter other keys
+deploy/install.sh keys     # enter another API key for Claude
+deploy/install.sh app      # create the GitHub App again, or use another one
 deploy/install.sh check    # check keys and repositories, costs nothing
 ```
 

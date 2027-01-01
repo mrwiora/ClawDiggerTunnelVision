@@ -16,8 +16,13 @@ import (
 )
 
 // Main calls work until it ends or the container is stopped, and ends the program with 1 after an error.
-func Main(work func(context.Context) error) {
-	slog.SetDefault(newLog(os.Stdout))
+func Main(work func(context.Context) error) { start(os.Stdout, work) }
+
+// MainQuiet is the same for programs whose output others read. The log goes to the error output.
+func MainQuiet(work func(context.Context) error) { start(os.Stderr, work) }
+
+func start(log io.Writer, work func(context.Context) error) {
+	slog.SetDefault(newLog(log))
 	stop, done := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	err := work(stop)
 	done()

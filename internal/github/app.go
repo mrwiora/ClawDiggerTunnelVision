@@ -68,17 +68,21 @@ type Token struct {
 // String keeps the secret out of logs.
 func (Token) String() string { return "(token)" }
 
+// API is the address of the API that belongs to the web page url.
+func API(url string) string {
+	if url == publicURL {
+		return "https://api.github.com"
+	}
+	return url + "/api/v3"
+}
+
 // New takes the key as GitHub gives it, in a PEM file.
 func New(url string, id int64, key string) (*App, error) {
 	parsed, err := parseKey(key)
 	if err != nil {
 		return nil, err
 	}
-	api := url + "/api/v3"
-	if url == publicURL {
-		api = "https://api.github.com"
-	}
-	return &App{api: api, id: id, key: parsed, now: time.Now, tokens: map[string]Token{}, client: &http.Client{
+	return &App{api: API(url), id: id, key: parsed, now: time.Now, tokens: map[string]Token{}, client: &http.Client{
 		Timeout: 30 * time.Second,
 		// A redirect would send the token to another address.
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
