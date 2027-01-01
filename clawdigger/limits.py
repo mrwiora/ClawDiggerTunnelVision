@@ -96,7 +96,7 @@ def windows(limits: Limits, spent: Sequence[tuple[float, float]], now: float) ->
 def decide(state: Sequence[Window], estimate: float, force: bool = False) -> Decision:
     """``force`` only helps against soft limits.
 
-    @relation(REV-013, REV-026, REV-027, REV-109, scope=function)
+    @relation(REV-013, REV-026, REV-027, REV-902, scope=function)
     """
     state = [window for window in state if window.hard or not force]
     for window in state:
@@ -114,7 +114,7 @@ def decide(state: Sequence[Window], estimate: float, force: bool = False) -> Dec
 def next_request(state: Sequence[Window], dollars: float) -> Decision:
     """Whether a hard limit has room for one more request to the model, which costs at most about ``dollars``.
 
-    @relation(REV-109, scope=function)
+    @relation(REV-902, scope=function)
     """
     full = [window for window in state if window.hard and dollars > window.left]
     if not full:

@@ -1,6 +1,6 @@
 #!/bin/bash
 # Checks in a real container that a hostile job leaves nothing behind: tests/sandbox.sh IMAGE
-# @relation(REV-019, PROP-001, scope=file)
+# @relation(REV-019, REV-108, scope=file)
 set -euo pipefail
 image=$1
 folder=$(mktemp -d)

@@ -303,7 +303,7 @@ class Service:
 
         New ones are only shown. The service does nothing there until a person activates them.
 
-        @relation(REV-085, REV-086, REV-087, PROP-045, scope=function)
+        @relation(REV-085, REV-086, REV-087, REV-128, scope=function)
         """
         if not self._control.possible:
             return
@@ -365,11 +365,20 @@ class Service:
         Only where a person has activated the repository with writing to GitHub. Otherwise the web page has a link.
         """
         before = self._control.setup(repository)
-        if found := [path for path in REPO_FILES if self._platform.file(repository, path) is not None]:
-            setup = Setup(exists=True, file="" if found[0] == REPO_FILE else found[0], overruled="".join(found[1:]))
+        texts = {path: self._platform.file(repository, path) for path in REPO_FILES}
+        if found := [path for path in REPO_FILES if texts[path] is not None]:
+            try:
+                unknown = for_repository(self._settings, texts[found[0]], found[0]).unknown
+            except SettingsError:  # the next review says so
+                unknown = ()
+            setup = Setup(exists=True, file="" if found[0] == REPO_FILE else found[0], overruled="".join(found[1:]),
+                          unknown=unknown)
             if before != setup:
                 if setup.overruled:
                     log.warning("%s: %s has no effect, because %s exists, too", repository, setup.overruled, found[0])
+                for entry in unknown:
+                    log.warning("%s: %s, line %d: left out, because this version does not know it: %s", repository, found[0],
+                                *entry)
                 self._control.keep_setup(repository, setup)
             return
         if before and (before.pull or before.removed):
@@ -394,7 +403,7 @@ class Service:
     def poll(self) -> None:
         """The regular look at every repository. If webhooks arrive for one, GitHub is asked less often.
 
-        @relation(REV-002, PROP-040, scope=function)
+        @relation(REV-002, REV-123, scope=function)
         """
         for repository in self._repositories.active():
             paused = self._control.paused_since(repository) is not None  # no webhook tells the end of a pause
@@ -404,7 +413,7 @@ class Service:
     def wake(self) -> None:
         """Looks at once at the repositories that a webhook has named.
 
-        @relation(REV-002, REV-022, PROP-040, scope=function)
+        @relation(REV-002, REV-022, REV-123, scope=function)
         """
         active = self._repositories.active()
         with contextlib.suppress(OSError):  # reported below, as soon as a note matters
@@ -445,8 +454,9 @@ class Service:
             self._look_at[repository] = self._clock() + FALLBACK_POLL
 
     def _poll(self, repository: str, pulls: list[Pull]) -> bool:
-        """Gives whether nothing is left that only another look finds."""
+        """Gives whether nothing is left that only another look finds. @relation(REV-119, scope=function)"""
         now = self._clock()
+        # @relation(REV-128, scope=range_start)
         if self._control.begins_anew(repository):
             self._store.forget_repository(repository)
         if not self._store.is_known(repository):
@@ -463,6 +473,7 @@ class Service:
             self._control.finish_first_look(repository)
             log.info("%s: %d open pull requests are left out", repository, len(pulls))
             return True
+        # @relation(REV-128, scope=range_end)
         for job in self._store.drop_waiting(repository, [pull.number for pull in pulls], CLOSED):
             log.info("%s#%d: job %d skipped, %s", repository, job.number, job.id, CLOSED)
         paused = self._control.paused_since(repository) is not None
@@ -546,8 +557,8 @@ class Service:
 
     @staticmethod
     def _may_have_approvals(settings: ReviewSettings | None) -> bool:
-        """Also as long as the settings are not known."""
-        return settings is None or (settings.enabled and settings.approve)
+        """Also as long as the settings are not known or may forbid approvals, because then the old ones have to go."""
+        return settings is None or (settings.enabled and (settings.approve or settings.only_people_approve))
 
     def _approve(self, repository: str, pulls: list[Pull]) -> bool:
         """Approves what needs nothing any more, and takes back approvals that do not hold any more.
@@ -1074,7 +1085,7 @@ class Service:
     def _review_part(self, job: Job, name: str) -> None:
         """The next part of a whole repository, or the result if there is none left.
 
-        @relation(REV-052, PROP-017, scope=function)
+        @relation(REV-052, REV-120, scope=function)
         """
         if self._store.whole_result(job)["batch"] and self._store.parts(job)["open"]:
             self._review_in_batches(job, name)
@@ -1131,7 +1142,7 @@ class Service:
 
         A step can take an hour in a batch, and a part has many. So several parts wait for theirs side by side.
 
-        @relation(REV-073, REV-075, PROP-044, scope=function)
+        @relation(REV-073, REV-075, REV-127, scope=function)
         """
         folder = self._fetch(job)
         settings = self._settings_of(folder, job.head)
@@ -1264,7 +1275,7 @@ class Service:
         A review that goes on with an earlier one writes the same issue again. People may have changed the draft of the
         earlier one, so what is new gets a draft of its own.
 
-        @relation(REV-053, REV-103, PROP-018, scope=function)
+        @relation(REV-053, REV-103, REV-121, scope=function)
         """
         data = self._whole_data(job)
         earlier = self._store.continued(job)
@@ -1311,7 +1322,7 @@ class Service:
             self._store.finish(job, state, reason)
 
     def _tell_pause(self, number: int) -> None:
-        """@relation(REV-049, scope=function)"""
+        """@relation(REV-049, REV-119, scope=function)"""
         job = self._store.job(number)
         assert job is not None
         # Only automatic reviews are made up for. The others can belong to a closed pull request.
@@ -1456,7 +1467,7 @@ class Service:
 
         An answer that was interrupted begins anew. If it alone needs more than a whole limit, that would never end.
 
-        @relation(REV-109, scope=function)
+        @relation(REV-902, scope=function)
         """
         now = self._clock()
         too_low = any(window.hard and error.lost + error.dollars > window.limit
@@ -1549,7 +1560,8 @@ class Service:
         guides = [post.id for post in self._platform.comments(job.repository, job.number)
                   if post.author == own and post.text.startswith(publish.GUIDE_MARK)]
         self._platform.write_comment(job.repository, job.number,
-                                     publish.guide(data, described, t, shown, settings.overruled), guides[0] if guides else None)
+                                     publish.guide(data, described, t, shown, settings.overruled, settings.unknown),
+                                     guides[0] if guides else None)
         if publish.new_findings(data, written) and not any(
                 post.text.startswith(publish.review_mark(job.id)) for post in standing):
             self._write_review(job, name, data, found, written, t)
@@ -1578,7 +1590,7 @@ class Service:
 
         Without the right to close conversations, the note in the comment has to do.
 
-        @relation(REV-005, REV-041, PROP-015, scope=function)
+        @relation(REV-005, REV-041, REV-118, scope=function)
         """
         may_close = True
         for entry in shown:
@@ -1721,7 +1733,7 @@ class Service:
         return provider
 
     def _check_hard_limits(self, job: Job, dollars: float) -> None:
-        """@relation(REV-109, scope=function)"""
+        """@relation(REV-902, scope=function)"""
         if not self._settings.limits.hard or not dollars:
             return
         now = self._clock()
@@ -1884,7 +1896,7 @@ class Service:
         return data["head"] if known else "", found, new
 
     def _settings_of(self, folder: Path, commit: str) -> ReviewSettings:
-        """@relation(REV-018, REV-105, REV-106, PROP-006, scope=function)"""
+        """@relation(REV-018, REV-105, REV-106, REV-112, scope=function)"""
         target = Snapshot.open(folder, commit, commit)
 
         def read(path: str) -> str | None:

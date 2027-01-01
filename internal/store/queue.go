@@ -1,5 +1,7 @@
 package store
 
+// @relation(REV-022, scope=file)
+
 import (
 	"context"
 	"database/sql"

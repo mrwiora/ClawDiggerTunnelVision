@@ -1,7 +1,7 @@
 package sandbox
 
 // What needs a container of its own is in tests/sandbox.sh.
-// @relation(REV-019, PROP-001, scope=file)
+// @relation(REV-019, REV-108, scope=file)
 
 import (
 	"context"
