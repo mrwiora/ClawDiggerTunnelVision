@@ -171,7 +171,7 @@ func (p *Payer) order(ctx context.Context, at store.Place, question string, requ
 	if failed != nil {
 		cost := money.Money(0)
 		var api *claude.Error
-		if !errors.As(failed, &api) || api.Status == 0 || api.Status >= 500 && api.Status != 529 {
+		if !errors.As(failed, &api) || !api.NotSent && (api.Status == 0 || api.Status >= 500 && api.Status != 529) {
 			// The batch can exist, and nobody knows its ID. So it counts with the most that it can cost.
 			cost = request.MostInBatch
 		}

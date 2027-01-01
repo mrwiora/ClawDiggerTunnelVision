@@ -1,7 +1,9 @@
 package broker
 
 import (
+	"errors"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -14,6 +16,8 @@ const (
 	ClaudePath = "/claude"
 	// ClaudeURL is the address of the Claude API.
 	ClaudeURL = "https://api.anthropic.com"
+	// NotSent is a header of the answer if a request has not left this computer, so it cannot have cost anything.
+	NotSent = "Clawdigger-Not-Sent"
 	// The limit of the Messages API. https://platform.claude.com/docs/en/api/errors
 	maxRequest = 32 << 20
 )
@@ -56,6 +60,18 @@ func Claude(address, key string) (http.Handler, error) {
 				}
 			}
 		},
+	}
+	proxy.ModifyResponse = func(answer *http.Response) error {
+		answer.Header.Del(NotSent) // only the broker can say that
+		return nil
+	}
+	proxy.ErrorHandler = func(w http.ResponseWriter, _ *http.Request, err error) {
+		slog.Warn("Claude does not answer", "error", err)
+		var failed *net.OpError
+		if errors.As(err, &failed) && failed.Op == "dial" {
+			w.Header().Set(NotSent, "true")
+		}
+		refuse(w, http.StatusBadGateway, "Claude does not answer")
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !allowed(r) {

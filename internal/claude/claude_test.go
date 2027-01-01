@@ -145,7 +145,7 @@ func TestTriesAgain(t *testing.T) {
 	}
 	client.URL = "http://127.0.0.1:1"
 	var failed *Error
-	if _, err := client.Send(t.Context(), []byte(`{"model":"m"}`)); !errors.As(err, &failed) || !failed.Temporary() {
+	if _, err := client.Send(t.Context(), []byte(`{"model":"m"}`)); !errors.As(err, &failed) || !failed.Temporary() || !failed.NotSent {
 		t.Error(err)
 	}
 	if _, err := client.Send(t.Context(), []byte(`[]`)); err == nil {

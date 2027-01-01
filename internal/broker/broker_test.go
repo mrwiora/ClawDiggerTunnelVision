@@ -286,3 +286,29 @@ func TestClaudeSizeLimit(t *testing.T) {
 		t.Error(w.Code)
 	}
 }
+
+func TestClaudeSaysWhetherARequestHasLeft(t *testing.T) {
+	silent := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		connection, _, err := http.NewResponseController(w).Hijack()
+		if err == nil {
+			_ = connection.Close()
+		}
+	}))
+	defer silent.Close()
+	liar := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.Header().Set(NotSent, "true") }))
+	defer liar.Close()
+	for address, want := range map[string]struct {
+		status int
+		header string
+	}{"http://127.0.0.1:1": {502, "true"}, silent.URL: {502, ""}, liar.URL: {200, ""}} {
+		handler, err := Claude(address, "k")
+		if err != nil {
+			t.Fatal(err)
+		}
+		answer := httptest.NewRecorder()
+		handler.ServeHTTP(answer, httptest.NewRequest(http.MethodPost, "/v1/messages", strings.NewReader("{}")))
+		if answer.Code != want.status || answer.Header().Get(NotSent) != want.header {
+			t.Error(address, answer.Code, answer.Header())
+		}
+	}
+}

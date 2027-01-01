@@ -12,11 +12,13 @@ import (
 	"fmt"
 	"io"
 	"math/rand/v2"
+	"net"
 	"net/http"
 	"regexp"
 	"strconv"
 	"time"
 
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/broker"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/model"
 )
 
@@ -46,6 +48,8 @@ type Error struct {
 	Status int // 0: the API was not reached, or the answer broke off
 	Type   string
 	Text   string
+	// NotSent means that the request has not left this computer, so it cannot have cost anything.
+	NotSent bool
 }
 
 func (e *Error) Error() string {
@@ -93,7 +97,7 @@ func (c *Client) CreateBatch(ctx context.Context, request []byte) (string, error
 		return "", err
 	}
 	// After other errors, the batch could exist already, and would be paid twice.
-	refused := func(e *Error) bool { return e.Status == http.StatusTooManyRequests || e.Status == 529 }
+	refused := func(e *Error) bool { return e.NotSent || e.Status == http.StatusTooManyRequests || e.Status == 529 }
 	id, _, err := c.batch(ctx, http.MethodPost, "", body, refused)
 	return id, err
 }
@@ -226,7 +230,8 @@ func (c *Client) once(ctx context.Context, method, path string, body []byte) (*h
 	}
 	answer, err := c.HTTP.Do(request) //nolint:bodyclose // the caller does
 	if err != nil {
-		return nil, &Error{Text: short(err.Error())}, 0
+		var failed *net.OpError
+		return nil, &Error{Text: short(err.Error()), NotSent: errors.As(err, &failed) && failed.Op == "dial"}, 0
 	}
 	if answer.StatusCode == http.StatusOK {
 		return answer, nil, 0
@@ -242,7 +247,8 @@ func (c *Client) once(ctx context.Context, method, path string, body []byte) (*h
 		found.Error.Message = "no readable reason"
 	}
 	seconds, _ := strconv.Atoi(answer.Header.Get("Retry-After"))
-	return nil, &Error{answer.StatusCode, short(found.Error.Type), short(found.Error.Message)}, time.Duration(max(0, min(seconds, 86400))) * time.Second
+	return nil, &Error{Status: answer.StatusCode, Type: short(found.Error.Type), Text: short(found.Error.Message),
+		NotSent: answer.Header.Get(broker.NotSent) != ""}, time.Duration(max(0, min(seconds, 86400))) * time.Second
 }
 
 func short(text string) string {
