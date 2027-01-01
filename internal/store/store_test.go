@@ -600,6 +600,27 @@ func TestCommitThatComesBackIsTheNewest(t *testing.T) {
 	}
 }
 
+func TestRequestsCountOnlyForTheirBudget(t *testing.T) {
+	for _, one := range []struct {
+		other Order
+		room  bool
+	}{{Order{Repository: 1}, false}, {Order{Repository: 1, Payer: "mole"}, false}, {Order{Repository: 2}, true}, {Order{Repository: 2, Payer: "mole"}, true}} {
+		s, _ := filled(t, 1)
+		mine := claim(t, s, start)
+		one.other.Number, one.other.Head, one.other.Ready = 2, "x", start
+		add(t, s, one.other)
+		other := claim(t, s, start)
+		limits := plain
+		limits.Also = []Budget{{Name: "a/b", Limit: Limit{Dollar, true}, MonthStartsOn: 1, Repository: 1}}
+		if !must[Verdict](t)(s.Request(ctx, other.Lease, 3*Dollar/5, limits, start)).Start {
+			t.Fatal("no room in an empty budget")
+		}
+		if got := must[Verdict](t)(s.Request(ctx, mine.Lease, 3*Dollar/5, limits, start)).Start; got != one.room {
+			t.Errorf("next to a request of %+v: %v", one.other, got)
+		}
+	}
+}
+
 // The windows are kept up to date with every request. They have to be the same as if all spending was read again.
 func TestWindowsFitToTheSpending(t *testing.T) {
 	s, _ := filled(t, 1)
