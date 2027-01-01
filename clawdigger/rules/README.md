@@ -9,8 +9,11 @@ The rules that ClawDiggerTunnelVision gives to the model. They are the default o
 | [`verify.md`](verify.md) | Counter-check: how to refute a finding |
 | [`severity.md`](severity.md) | Levels, and how to word a finding |
 | [`clean-code.md`](clean-code.md) | Clean code rules by the grades of the Clean Code Developer initiative |
-| [`packs`](packs) | Additional rules for special fields, switched off by default: KiCad, VHDL, embedded systems, FreeRTOS, Arduino, automotive |
+| [`requirements.md`](requirements.md) | What the sets for written requirements have in common. Goes with each of them |
+| [`packs`](packs) | Additional rules for special fields, switched off by default: KiCad, VHDL, embedded systems, FreeRTOS, Arduino, automotive, and for written requirements EARS, SOPHIST, INCOSE and ISO/IEC/IEEE 29148 |
 | [`SOURCES.md`](SOURCES.md) | Source of every rule, with its license |
+
+A repository can add [rules of its own](../../docs/installation.md#your-own-rules) without a change here.
 
 Every rule has an ID and at least one source key. `[OWN]` marks a rule or a part of a rule that is our own judgement. The rules are written in our own words. If you add one, do not copy text from a source.
 
@@ -23,3 +26,5 @@ GO-03 to GO-07 and the longer texts of GO-01 and GO-02 are not yet measured eith
 The rules in `packs` are not measured on pull requests yet. A new field needs a file there, a line in `PACKS` in [`settings.py`](../settings.py) and its sources. Repositories switch it on with its name.
 
 The rules for vehicles contain no text and no numbers of MISRA, AUTOSAR or ISO 26262, because these documents are protected. They ask for the defects that such standards want to prevent, and never confirm that code conforms to one.
+
+The sets for written requirements are a selection in our own words, too. Only the INCOSE set names the numbers of its source, because INCOSE allows the use of its summary with attribution. The set for ISO/IEC/IEEE 29148 was written without the protected text of clause 5.

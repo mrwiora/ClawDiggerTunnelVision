@@ -111,8 +111,12 @@ docker compose run --rm --no-deps --entrypoint clawdigger checkers analysers    
 
 ## Settings in a repository
 
-The file `.clawdigger.yml` in a repository changes the review there. It is only read
+The file `.clawdigger.yml` in a repository changes the review there. It can also stand as
+`config.yml` in the folder `.clawdigger`, next to [your own rules](#your-own-rules). Both are only read
 from the target branch, never from the pull request.
+
+If both files exist, only `.clawdigger.yml` counts, and nothing of the other one is added. The guide in the
+pull request and the page of the repository on the web page then say so.
 
 [`clawdigger_default.yml`](../clawdigger/clawdigger_default.yml) contains all settings with their
 defaults. Copy it to `.clawdigger.yml` in your repository, and change or extend what you need. What
@@ -129,7 +133,8 @@ effort: medium
 requirements:
   need_parent: [SYS-*]      # StrictDoc: requirements with these UIDs need a parent
 batch: [outside]            # whose automatic reviews use the Batch API
-rules: []                   # additional rules: kicad, vhdl, embedded, freertos, arduino, automotive
+rules: []                   # additional rules: kicad, vhdl, embedded, freertos, arduino, automotive,
+                            # ears, sophist, incose, iso29148, or your own
 after_push: true            # review the new part after every push
 approve:
   enabled: true             # default: false, see "Approve pull requests"
@@ -144,6 +149,37 @@ once at the first review, such as headings and checks. Until then they are Engli
 pictures of the severities stay so. `review.language` in `clawdigger.yml` has no effect any more.
 
 If the file has an error, no review starts, and `clawdigger status` shows the line.
+
+### Your own rules
+
+Write your rules into Markdown files below `.clawdigger/rules` and name them in the settings:
+
+```yaml
+rules:
+  - embedded                            # comes with ClawDigger
+  - file: .clawdigger/rules/general.md  # with every change
+  - file: .clawdigger/rules/go-api.md   # only if the change contains such files
+    paths: ["api/**/*.go"]
+```
+
+A rule is best a question with an ID of its own. Findings name this ID, so take one that the
+[rules of ClawDigger](../clawdigger/rules) do not use:
+
+```markdown
+# Rules for our API
+
+- **API-01** Does a handler pass internal error texts on to the client?
+- **API-02** Does every new route have an entry in `docs/api.md`? Routes below `/internal` need none.
+```
+
+- **Only from the target branch:** a pull request cannot change the rules for its own review. New rules
+  take effect once they are merged.
+- **In addition:** your rules extend those of ClawDigger and replace none. The counter-check also holds for
+  them. They cannot change limits, models or the approval.
+- **Severity:** breaking a convention is `low`, unless it has worse consequences or your rule names a level.
+- **Length:** all files together can have 20,000 characters. Every review that they fit pays for them.
+- **Errors:** if a file is missing, empty or too long, no review starts, and the check says why. A file in the
+  folder that the settings do not name has no effect.
 
 ### Write into pull requests
 
@@ -258,25 +294,29 @@ decide about it, never the model. All of them must be met:
   left out counts as unread until the command `review deep` has read the whole change.
 - It changes no files that only a person may approve. These are by default the workflows and settings
   of GitHub, the settings of ClawDigger, and changes to databases and infrastructure. `not_files`
-  replaces this list:
+  replaces this list. If yours contains `.clawdigger.yml`, the folder `.clawdigger` always belongs to it:
 
 ```yaml
 approve:
   enabled: true
-  not_files: [.github/**, .clawdigger.yml, "**/migrations/**", "**/*.sql", "**/*.tf"]
+  not_files: [.github/**, .clawdigger.yml, .clawdigger/**, "**/migrations/**", "**/*.sql", "**/*.tf"]
 ```
 
 The patterns are written as in `ignore`, but are stricter: upper and lower case count as the same, and
 a pattern that names a folder always covers everything in it.
 
 A new push takes the approval back within a minute, and so does everything else that breaks a rule,
-such as a conversation that somebody opens again. If you use webhooks, the service can notice a
-check that fails later, or passes when it runs again, only after ten minutes. If you dismiss the
-approval yourself, it does not come back for this commit. If you switch the setting off, approvals
-that stand already stay. Under `review` in `clawdigger.yml`, the same setting is the default for all
-repositories. The log of the service says for every commit why it has no approval.
+such as a conversation that somebody opens again. With webhooks, it usually takes only a few seconds
+after a push, unless the service is just busy with another repository. GitHub can also do it by
+itself at once: switch on *Dismiss stale pull request approvals when new commits are pushed* in the
+ruleset of the branch. This then also applies to the approvals of people. If you use webhooks, the
+service can notice a check that fails later, or passes when it runs again, only after ten minutes.
+If you dismiss the approval yourself, it does not come back for this commit. If you switch the
+setting off, approvals that stand already stay. Under `review` in `clawdigger.yml`, the same setting
+is the default for all repositories. The log of the service says for every commit why it has no
+approval.
 
-**Before you switch it on:** everybody who may change `.clawdigger.yml` on the default branch can do
+**Before you switch it on:** everybody who may change `.clawdigger.yml` or the folder `.clawdigger` on the default branch can do
 so, therefore protect this branch. If a branch needs an approval before a merge, that of the app can
 count and replace the look of a person. The author of a pull request can close the findings
 themselves, if GitHub allows them to close conversations, and then gets the approval without a fix.
@@ -486,7 +526,7 @@ It takes effect within about a minute, without a restart. Pull requests that are
 are only reviewed after a command. The repositories in `clawdigger.yml` stay active as before, the
 page can only pause them. The choice is kept in the volume `control`.
 
-When you activate a repository without a `.clawdigger.yml`, the service opens **one pull request**
+When you activate a repository without a settings file, the service opens **one pull request**
 that adds the file, with the content of [`clawdigger_default.yml`](../clawdigger/clawdigger_default.yml).
 Its values win over `review` in `clawdigger.yml`. If you close it, the service does not
 open another one. For this, the app needs *Contents* and *Pull requests: Read and write*. Without
@@ -742,6 +782,33 @@ expensive, `kicad` and `vhdl` only if the pull request changes such files.
   packages that it does not know.
 - **Automotive:** the rules are no proof of conformity with ISO 26262, MISRA or a UN
   regulation.
+
+### Additional rules for written requirements
+
+Four more names of `rules` check how requirements are written. Each has its own switch, and all
+are switched off by default. To switch one off again, delete its name from the list:
+
+```yaml
+rules: [ears, incose]
+```
+
+| Name | Rules for |
+| --- | --- |
+| `ears` | sentence patterns with While, When, Where, If/then, and missing requirements for unwanted cases |
+| `sophist` | what gets lost in language: hidden actors and processes, generalisations, open conditions; sentence template |
+| `incose` | characteristics and rules of the INCOSE Guide to Writing Requirements, version 4, with their numbers |
+| `iso29148` | qualities of a requirement and of a set, wording, attributes and traces by ISO/IEC/IEEE 29148:2018 |
+
+- They read requirements in every language, in StrictDoc, ReqIF, Doorstop, Sphinx-Needs, Markdown,
+  reStructuredText, AsciiDoc, LaTeX, text and YAML files. Other changes do not become more expensive.
+- Only requirements that the pull request adds or rewrites count. The template, obligation words
+  and glossary of the project win over the sets.
+- A weak wording has the severity low and does not block. Two readings that lead to noticeably
+  different behaviour, contradictions and requirements that nobody can verify are medium. High is only for a wording
+  that endangers people, devices or data.
+- The sets overlap. One or two are enough for most projects, and each one costs a little more.
+- The rules are a selection in our own words. They are no proof of conformity with the standard or
+  the guide.
 
 ### Requirements in StrictDoc
 

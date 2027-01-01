@@ -66,10 +66,12 @@ from clawdigger.review import Finding, readable, review
 from clawdigger.settings import (
     DATA,
     REPO_FILE,
+    REPO_FILES,
     ReviewSettings,
     Settings,
     SettingsError,
     for_repository,
+    with_own_rules,
 )
 from clawdigger.snapshot import Snapshot, SnapshotError
 from clawdigger.store import (
@@ -89,6 +91,9 @@ log = logging.getLogger("clawdigger")
 
 #: Seconds until the next attempt after a failure.
 RETRIES = (300, 1800, 7200, 21600)
+
+#: Answers of GitHub about approvals that another try soon does not change.
+REFUSED = (403, 404, 422)
 
 #: Seconds between two questions whether a batch is finished.
 BATCH_POLL = 30
@@ -281,6 +286,7 @@ class Service:
         self._last_work = 0.0
         self._told_volume = False
         self._decided: dict[tuple[str, int], str] = {}  # what the log has said about approvals
+        self._seen_heads: dict[tuple[str, int], str] = {}  # commits that the early look at approvals is done with
         self._unknown_since: dict[int, float] = {}  # jobs for which GitHub has not told yet whether there is a conflict
         self._checks_at: dict[str, float] = {}
         self._unmarked: dict[int, str] = {}  # texts for withdrawn approvals that GitHub did not take yet
@@ -359,9 +365,12 @@ class Service:
         Only where a person has activated the repository with writing to GitHub. Otherwise the web page has a link.
         """
         before = self._control.setup(repository)
-        if self._platform.file(repository, REPO_FILE) is not None:
-            if before != Setup(exists=True):
-                self._control.keep_setup(repository, Setup(exists=True))
+        if found := [path for path in REPO_FILES if self._platform.file(repository, path) is not None]:
+            setup = Setup(exists=True, file="" if found[0] == REPO_FILE else found[0], overruled="".join(found[1:]))
+            if before != setup:
+                if setup.overruled:
+                    log.warning("%s: %s has no effect, because %s exists, too", repository, setup.overruled, found[0])
+                self._control.keep_setup(repository, setup)
             return
         if before and (before.pull or before.removed):
             return
@@ -417,7 +426,10 @@ class Service:
         """Without ``ask``, only the checks follow the queue. With ``again``, the next look comes at the usual pace."""
         wait_until = self._look_at.pop(repository, None)  # after any failure, the next round asks again
         try:
-            pulls, settled = self._poll(repository) if ask else ([], False)
+            pulls = self._platform.open_pulls(repository) if ask else []
+            if self._repositories.publishes(repository):
+                self._take_back_old(repository, pulls)  # first, because the rest takes long or can fail
+            settled = self._poll(repository, pulls) if ask else False
             if self._repositories.publishes(repository):
                 if ask:
                     self._listen(repository)
@@ -432,9 +444,8 @@ class Service:
         elif settled and not again and self._clock() - self._woken_at.get(repository, -math.inf) < WEBHOOKS_TRUSTED:
             self._look_at[repository] = self._clock() + FALLBACK_POLL
 
-    def _poll(self, repository: str) -> tuple[list[Pull], bool]:
-        """Gives the open pull requests, and whether nothing is left that only another look finds."""
-        pulls = self._platform.open_pulls(repository)
+    def _poll(self, repository: str, pulls: list[Pull]) -> bool:
+        """Gives whether nothing is left that only another look finds."""
         now = self._clock()
         if self._control.begins_anew(repository):
             self._store.forget_repository(repository)
@@ -451,7 +462,7 @@ class Service:
             self._store.add_repository(repository, now)
             self._control.finish_first_look(repository)
             log.info("%s: %d open pull requests are left out", repository, len(pulls))
-            return pulls, True
+            return True
         for job in self._store.drop_waiting(repository, [pull.number for pull in pulls], CLOSED):
             log.info("%s#%d: job %d skipped, %s", repository, job.number, job.id, CLOSED)
         paused = self._control.paused_since(repository) is not None
@@ -477,7 +488,7 @@ class Service:
             # Once per pull request, and not again for every push.
             if reason == PAUSED and added and not (latest and latest.reason == PAUSED):
                 self._tell_pause(added)
-        return pulls, settled
+        return settled
 
     def _follow(self, repository: str, pulls: list[Pull]) -> bool:
         """Writes the list of findings again after somebody has closed or opened a conversation.
@@ -508,6 +519,36 @@ class Service:
                 self._store.renew_post(shown["job"], self._clock())
         return settled
 
+    def _take_back_old(self, repository: str, pulls: list[Pull]) -> None:
+        """Takes back the approvals of earlier commits. GitHub is only asked about a commit that is new here.
+
+        What fails here is left to ``_approve``, which looks at every approval again.
+
+        @relation(REV-011, scope=function)
+        """
+        new = [pull for pull in pulls if self._seen_heads.get((repository, pull.number)) != pull.head]
+        if not new or not self._may_have_approvals(self._last_read(repository)):
+            return
+        for pull in new:
+            try:
+                for item in self._own_approvals(repository, pull.number):
+                    if item.stands and item.commit != pull.head:
+                        self._withdraw(repository, pull.number, item, approval.NEW_PUSH)
+            except PlatformError as error:
+                log.warning("%s#%d: approvals of earlier commits stay for now: %s", repository, pull.number, error)
+                if error.status not in REFUSED:
+                    continue  # the next look tries again
+            self._seen_heads[repository, pull.number] = pull.head
+
+    def _own_approvals(self, repository: str, number: int) -> list[Approval]:
+        own = self._platform.own_name()
+        return [item for item in self._platform.approvals(repository, number) if item.author == own]
+
+    @staticmethod
+    def _may_have_approvals(settings: ReviewSettings | None) -> bool:
+        """Also as long as the settings are not known."""
+        return settings is None or (settings.enabled and settings.approve)
+
     def _approve(self, repository: str, pulls: list[Pull]) -> bool:
         """Approves what needs nothing any more, and takes back approvals that do not hold any more.
 
@@ -519,14 +560,14 @@ class Service:
         if not pulls:
             return True
         settings = self._last_read(repository)
-        if settings and not (settings.enabled and settings.approve):
+        if not self._may_have_approvals(settings):
             return True
         settled = True
         for pull in pulls:
             try:
                 decision = self._approve_one(repository, pull, settings)
             except PlatformError as error:  # the others must not wait, one of them can have an old approval
-                decision = approval.Decision("wait" if error.status not in (403, 404, 422) else "no",
+                decision = approval.Decision("wait" if error.status not in REFUSED else "no",
                                              "GitHub gave no usable answer.", str(error))
             said = " ".join(filter(None, (pull.head[:12], decision.state, decision.reason, decision.detail)))
             if self._decided.get((repository, pull.number)) != said:
@@ -537,8 +578,7 @@ class Service:
 
     def _approve_one(self, repository: str, pull: Pull, settings: ReviewSettings | None) -> approval.Decision:
         """Without settings, only approvals of earlier commits go."""
-        own = self._platform.own_name()
-        mine = [item for item in self._platform.approvals(repository, pull.number) if item.author == own]
+        mine = self._own_approvals(repository, pull.number)
         here = [item for item in mine if item.commit == pull.head]
         # With the other mark, an earlier look was interrupted before it could dismiss it.
         standing = [item for item in here if item.stands and not item.text.startswith(approval.WITHDRAWN_MARK)]
@@ -613,7 +653,8 @@ class Service:
         settings, until = self._read.get(repository, (None, 0.0))
         if self._clock() >= until:
             try:
-                settings = for_repository(self._settings, self._platform.file(repository, REPO_FILE))
+                path, text = _first_file(lambda path: self._platform.file(repository, path))
+                settings = for_repository(self._settings, text, path)
             except (PlatformError, SettingsError) as error:
                 log.warning("%s: language and approvals stay as they are: %s", repository, error)
             self._read[repository] = settings, self._clock() + SETTINGS_AGE
@@ -1415,7 +1456,7 @@ class Service:
 
         An answer that was interrupted begins anew. If it alone needs more than a whole limit, that would never end.
 
-        @relation(REV-105, scope=function)
+        @relation(REV-109, scope=function)
         """
         now = self._clock()
         too_low = any(window.hard and error.lost + error.dollars > window.limit
@@ -1508,7 +1549,7 @@ class Service:
         guides = [post.id for post in self._platform.comments(job.repository, job.number)
                   if post.author == own and post.text.startswith(publish.GUIDE_MARK)]
         self._platform.write_comment(job.repository, job.number,
-                                     publish.guide(data, described, t, shown), guides[0] if guides else None)
+                                     publish.guide(data, described, t, shown, settings.overruled), guides[0] if guides else None)
         if publish.new_findings(data, written) and not any(
                 post.text.startswith(publish.review_mark(job.id)) for post in standing):
             self._write_review(job, name, data, found, written, t)
@@ -1680,7 +1721,7 @@ class Service:
         return provider
 
     def _check_hard_limits(self, job: Job, dollars: float) -> None:
-        """@relation(REV-105, scope=function)"""
+        """@relation(REV-109, scope=function)"""
         if not self._settings.limits.hard or not dollars:
             return
         now = self._clock()
@@ -1843,16 +1884,36 @@ class Service:
         return data["head"] if known else "", found, new
 
     def _settings_of(self, folder: Path, commit: str) -> ReviewSettings:
-        """@relation(REV-018, PROP-006, scope=function)"""
+        """@relation(REV-018, REV-105, REV-106, PROP-006, scope=function)"""
         target = Snapshot.open(folder, commit, commit)
+
+        def read(path: str) -> str | None:
+            try:
+                return target.content(path).decode() if path in target.tree else None
+            except UnicodeDecodeError as error:
+                raise SettingsError(f"{path}: the file is not UTF-8") from error
+
         try:
-            text = target.content(REPO_FILE).decode() if REPO_FILE in target.tree else None
-            settings = for_repository(self._settings, text)
-        except (SettingsError, SnapshotError, UnicodeDecodeError) as error:
+            file, text = _first_file(read)
+            settings = for_repository(self._settings, text, file)
+            if not settings.enabled:
+                raise NotReviewed("skipped", f"switched off in {file}")
+            settings = with_own_rules(settings, read)
+        except (SettingsError, SnapshotError) as error:
             raise NotReviewed("refused", str(error)) from error
-        if not settings.enabled:
-            raise NotReviewed("skipped", f"switched off in {REPO_FILE}")
-        return settings
+        return replace(settings, overruled="".join(path for path in REPO_FILES if path != file and path in target.tree)
+                       if text is not None else "")
+
+
+def _first_file(read: Callable[[str], str | None]) -> tuple[str, str | None]:
+    """Name and text of the settings file that counts.
+
+    @relation(REV-106, scope=function)
+    """
+    for path in REPO_FILES:
+        if (text := read(path)) is not None:
+            return path, text
+    return REPO_FILE, None
 
 
 def _over_budget(dollars: float, left: float) -> str:

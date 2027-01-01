@@ -48,7 +48,7 @@ The list of all findings, which follows every push:
 
 The consumption on the web page, with sample data:
 
-<p align="center"><img src="docs/screenshots/web-consumption-en.png" alt="Web page, consumption: a bar chart with the cost per day, below it tokens and cost for every repository and model" width="800"></p>
+<p align="center"><img src="docs/screenshots/web-consumption-en.png" alt="Web page, consumption: bar charts with the cost per day and per repository, below them tokens and cost for every repository and model" width="800"></p>
 
 </details>
 
@@ -61,7 +61,8 @@ The consumption on the web page, with sample data:
   follows failures, unknown values and effects on other places, the third looks
   for clean code only.
 - **Additional rules for special fields:** KiCad, VHDL, embedded systems, FreeRTOS,
-  Arduino and automotive. They are switched off until a
+  Arduino and automotive, and for written requirements EARS, SOPHIST, INCOSE and
+  ISO/IEC/IEEE 29148. They are switched off until a
   [setting](docs/installation.md#additional-rules-for-hardware-embedded-systems-and-vehicles) names them.
 - **Requirements in StrictDoc:** a fixed check, without the model, finds
   duplicate UIDs, missing parents, circles and requirements that no code names
@@ -89,7 +90,8 @@ The consumption on the web page, with sample data:
 - **Your rules for people and repositories:** you decide whose pull requests are
   reviewed and who may give commands or start a deep review. The file
   [`.clawdigger.yml`](docs/installation.md#settings-in-a-repository) in a repository
-  changes the defaults there. [All settings with their defaults](clawdigger/clawdigger_default.yml).
+  changes the defaults there, and the folder `.clawdigger` can hold
+  [your own review rules](docs/installation.md#your-own-rules). [All settings with their defaults](clawdigger/clawdigger_default.yml).
 - **Any language:** reviews are in English unless the `.clawdigger.yml` of the
   repository names another language.
 - **[Review of a whole repository](docs/installation.md#review-of-a-whole-repository):**

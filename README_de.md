@@ -49,7 +49,7 @@ Die Liste aller Befunde, die jedem Push folgt:
 
 Der Verbrauch auf der Webseite, mit Beispieldaten:
 
-<p align="center"><img src="docs/screenshots/web-consumption-de.png" alt="Webseite, Verbrauch: ein Balkendiagramm mit den Kosten je Tag, darunter Tokens und Kosten je Repository und Modell" width="800"></p>
+<p align="center"><img src="docs/screenshots/web-consumption-de.png" alt="Webseite, Verbrauch: Balkendiagramme mit den Kosten je Tag und je Repository, darunter Tokens und Kosten je Repository und Modell" width="800"></p>
 
 </details>
 
@@ -62,7 +62,8 @@ Der Verbrauch auf der Webseite, mit Beispieldaten:
   zweite verfolgt Fehler, unbekannte Werte und Folgen an anderen Stellen, der
   dritte achtet nur auf Clean Code.
 - **Zusätzliche Regeln für Fachgebiete:** KiCad, VHDL, eingebettete Systeme, FreeRTOS,
-  Arduino und Automotive. Sie sind ausgeschaltet, bis eine
+  Arduino und Automotive, dazu EARS, SOPHIST, INCOSE und ISO/IEC/IEEE 29148 für
+  geschriebene Anforderungen. Sie sind ausgeschaltet, bis eine
   [Einstellung](docs/installation_de.md#zusätzliche-regeln-für-hardware-eingebettete-systeme-und-fahrzeuge) sie nennt.
 - **Anforderungen in StrictDoc:** Eine feste Prüfung ohne Modell findet doppelte
   UIDs, fehlende Parents, Kreise und Anforderungen, die kein Code mehr nennt.
@@ -91,7 +92,8 @@ Der Verbrauch auf der Webseite, mit Beispieldaten:
 - **Eigene Regeln für Personen und Repositories:** Du legst fest, wessen Pull
   Requests geprüft werden und wer Befehle geben oder ein tiefes Review starten darf.
   Die Datei [`.clawdigger.yml`](docs/installation_de.md#einstellungen-im-repository)
-  in einem Repository ändert dort die Vorgaben. [Alle Einstellungen mit ihren Vorgaben](clawdigger/clawdigger_default.yml).
+  in einem Repository ändert dort die Vorgaben, und im Verzeichnis `.clawdigger` können
+  [eigene Prüfregeln](docs/installation_de.md#eigene-regeln) liegen. [Alle Einstellungen mit ihren Vorgaben](clawdigger/clawdigger_default.yml).
 - **Jede Sprache:** Reviews sind auf Englisch, außer die `.clawdigger.yml` des
   Repositorys nennt eine andere Sprache.
 - **[Review eines ganzen Repositorys](docs/installation_de.md#review-eines-ganzen-repositorys):**

@@ -1,6 +1,6 @@
 """The web page: what it shows, and that it changes nothing but pauses and orders.
 
-@relation(REV-040, REV-048, REV-049, REV-052, REV-072, REV-091, REV-092, REV-093, PROP-014, PROP-017, scope=file)
+@relation(REV-040, REV-048, REV-049, REV-052, REV-072, REV-091, REV-092, REV-093, REV-104, PROP-014, PROP-017, scope=file)
 """
 
 from __future__ import annotations
@@ -8,6 +8,7 @@ from __future__ import annotations
 import contextlib
 import http.client
 import os
+import re
 import sqlite3
 import threading
 import time
@@ -33,7 +34,14 @@ from clawdigger.store import Job, Store, StoreError
 NOW = 1_800_000_000.0
 DAY = 24 * 3600
 EVIL = '<script>alert("x")</script>'
+NEW_TAB = 'target="_blank" rel="noopener"'
 OWN_SCRIPT = '<script src="/web.js" defer></script>'
+
+
+def check_tabs(page: str) -> None:
+    """Exactly the links to other sites open in a new tab. @relation(REV-104, scope=function)"""
+    for link in re.findall(r"<a [^>]*>", page):
+        assert ('href="http' in link) == (NEW_TAB in link), link
 
 
 class Site:
@@ -54,7 +62,9 @@ class Site:
         connection.request(method, path, headers={"Host": host, "Accept-Language": language})
         answer = connection.getresponse()
         self.headers = answer.headers
-        return answer.status, answer.read().decode()
+        page = answer.read().decode()
+        check_tabs(page)
+        return answer.status, page
 
     def send(self, body: str, path: str = "/repositories/a/b", **headers: str) -> int:
         own = f"127.0.0.1:{self.server.port}"
@@ -127,8 +137,8 @@ def test_principle_of_a_clean_code_remark(site: Site) -> None:
     """@relation(REV-101, scope=function)"""
     job = site.review(1, finding(kind="clean_code", rule="CC-RED-01", severity="none", title="Twice"))
     page = "https://github.com/the78mole/ClawDiggerTunnelVision/blob/main/docs/clean-code"
-    assert f'<h3><a href="{page}.md#dry">DRY</a>: Twice</h3>' in site.get(f"/jobs/{job.id}")[1]
-    assert f'<h3><a href="{page}_de.md#dry">DRY</a>: Twice</h3>' in site.get(f"/jobs/{job.id}", language="de")[1]
+    assert f'<h3><a href="{page}.md#dry" {NEW_TAB}>DRY</a>: Twice</h3>' in site.get(f"/jobs/{job.id}")[1]
+    assert f'<h3><a href="{page}_de.md#dry" {NEW_TAB}>DRY</a>: Twice</h3>' in site.get(f"/jobs/{job.id}", language="de")[1]
 
 
 def test_consumption(site: Site) -> None:
@@ -139,6 +149,50 @@ def test_consumption(site: Site) -> None:
     assert page.count('class="bar"') == 2
     assert "2,000,000" in page
     assert "4.02 $" in page
+
+
+def spend(site: Site, repository: str, model: str, millions: int) -> None:
+    job = site.store.job(site.store.add_job(repository, 1, f"{model}{millions}", "t", "Title", "", now=NOW, ready_at=NOW) or 0)
+    assert job
+    site.store.spend(job, model, Usage(input=millions * 1_000_000), NOW - 60)
+
+
+def test_cost_per_repository_and_model(site: Site) -> None:
+    """@relation(REV-040, scope=function)"""
+    spend(site, "a/small", "claude-sonnet-5-6", 1)
+    spend(site, "a/large", "claude-opus-5-6", 2)
+    spend(site, "a/large", "claude-sonnet-5-6", 1)
+    spend(site, "a/free", "claude-sonnet-5-6", 0)
+    _, page = site.get("/consumption")
+    assert "<title>a/large: 10.00 $\nclaude-sonnet-5-6: 2.00 $\nclaude-opus-5-6: 8.00 $</title>" in page
+    assert page.index("<title>a/large: ") < page.index("<title>a/small: 2.00 $\nclaude-sonnet-5-6: 2.00 $</title>")
+    assert "<title>a/free" not in page  # It is only in the table.
+    assert page.count('class="part model-0"') == 2
+    assert page.count('class="part model-1"') == 1
+    assert '<i class="key model-1"></i>claude-opus-5-6' in page
+    assert "Kosten je Repository, letzte 30 Tage" in site.get("/consumption", language="de")[1]
+
+
+def test_cost_per_repository_with_one_and_with_many_models(site: Site) -> None:
+    """@relation(REV-040, scope=function)"""
+    spend(site, "a/b", "claude-sonnet-5-6", 1)
+    assert 'class="legend"' not in site.get("/consumption")[1]
+    for model in ("claude-sonnet-5-5", "claude-opus-5-5"):
+        spend(site, "a/b", model, 2)
+    for model in ("claude-opus-5-6", "claude-fable-5-2"):
+        spend(site, "a/b", model, 4)
+    _, page = site.get("/consumption")
+    assert page.count('class="key ') == 4
+    assert "\nOther models: 6.00 $</title>" in page
+
+
+def test_long_names_of_repositories_keep_their_end_in_the_diagram(site: Site) -> None:
+    """@relation(REV-040, scope=function)"""
+    for end in ("backend", "backoffice"):
+        spend(site, f"my-organisation/customer-portal-{end}", "claude-sonnet-5-6", 1)
+    _, page = site.get("/consumption")
+    assert ">my-organisation/c…mer-portal-backend</text>" in page
+    assert ">my-organisation/c…-portal-backoffice</text>" in page
 
 
 def test_empty_database_and_silent_service(site: Site) -> None:
@@ -464,11 +518,11 @@ def test_result_of_a_whole_repository(site: Site) -> None:
     site.store.keep_advisory(job, "", EVIL)
     site.store.finish_post(number, "done")
     _, page = site.get(f"/jobs/{number}")
-    assert '<a href="https://github.com/a/b/issues/12">Issue 12</a>' in page
+    assert '<a href="https://github.com/a/b/issues/12" ' + NEW_TAB + '>Issue 12</a>' in page
     assert "Confidential findings only stand here: " in page
     assert page.count("<script") == page.count(OWN_SCRIPT) == 1
     site.store.keep_advisory(job, "https://github.com/a/b/security/advisories/GHSA-1", "")
-    assert '/advisories/GHSA-1">Draft of a security advisory</a>' in site.get(f"/jobs/{number}")[1]
+    assert '/advisories/GHSA-1" ' + NEW_TAB + '>Draft of a security advisory</a>' in site.get(f"/jobs/{number}")[1]
 
 
 @pytest.mark.parametrize("body", ["action=start-", "action=start-x", "action=start 1", "action=pause&x=1", "action=deep\n",
@@ -538,9 +592,9 @@ def test_links_to_the_project(site: Site) -> None:
     for path in ("/", "/repositories", "/repositories/a/b", "/consumption", "/x"):
         _, page = site.get(path)
         assert f'<a href="{project.REPOSITORY}"' in page
-        assert f'<a href="{project.PAGES}">Pages</a>' in page
+        assert f'<a href="{project.PAGES}" {NEW_TAB}>Pages</a>' in page
         assert "stargazers" not in page  # not known
-    assert '<a href="https://github.com/the78mole/ClawDiggerTunnelVision/stargazers" aria-label="1234 stars">★ 1,234</a>' in (
+    assert '<a href="https://github.com/the78mole/ClawDiggerTunnelVision/stargazers" ' + NEW_TAB + ' aria-label="1234 stars">★ 1,234</a>' in (
         web.Frame("en", stars=1234).html("x", ""))
 
 

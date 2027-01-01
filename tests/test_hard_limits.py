@@ -1,6 +1,6 @@
 """Hard and soft limits. Every answer of the invented model costs 0.20 $, and the estimate of a small review is 0.70 $.
 
-@relation(REV-105, scope=file)
+@relation(REV-109, scope=file)
 """
 
 from __future__ import annotations
@@ -108,7 +108,7 @@ def test_note_names_no_command_that_does_not_help(tmp_path: Path, monkeypatch: p
         monkeypatch.setattr(world.service._repositories, "publishes", lambda _repository: True)
         monkeypatch.setattr(world.github, "own_name", lambda: "digger[bot]", raising=False)
         world.push(1, {"b.py": "a = 1\n"})
-        world.service._poll("a/b")
+        world.service._poll("a/b", world.github.open_pulls("a/b"))
         world.now += 360
         world.service.work()
         assert world.states() == [(1, "refused")]

@@ -6,7 +6,7 @@ activate or pause a repository, order a review of all of it and start a waiting 
 which the service then carries out, and create access tokens for the API. Titles and findings contain text of strangers, so
 everything goes through ``_e`` and the page allows no scripts but the files web.js and copy.js.
 
-@relation(REV-040, REV-048, REV-049, REV-050, REV-052, REV-057, REV-059, REV-072, REV-074, REV-085, REV-086, REV-087, REV-091, REV-092, REV-093, REV-095, REV-098, PROP-014, PROP-017, scope=file)
+@relation(REV-040, REV-048, REV-049, REV-050, REV-052, REV-057, REV-059, REV-072, REV-074, REV-085, REV-086, REV-087, REV-091, REV-092, REV-093, REV-095, REV-098, REV-104, PROP-014, PROP-017, scope=file)
 """
 
 from __future__ import annotations
@@ -55,6 +55,7 @@ from clawdigger.store import (
 
 log = logging.getLogger("clawdigger")
 
+COLOURS = 3  # models with a colour of their own in the diagram of the cost per repository
 PORT = 8080
 PAGE = 30  # jobs on one page
 #: Logo of GitHub, from its Octicons (MIT license, Copyright GitHub Inc.).
@@ -96,6 +97,7 @@ _GERMAN = {
     "First reported by {}.": "Zuerst gemeldet von {}.", "Model": "Modell", "Commit": "Commit",
     "Input tokens": "Tokens Eingabe", "of them from the cache": "davon aus dem Cache",
     "Output tokens": "Tokens Ausgabe", "Cost per day, last {} days": "Kosten je Tag, letzte {} Tage",
+    "Cost per repository, last {} days": "Kosten je Repository, letzte {} Tage", "Other models": "Andere Modelle",
     "Repositories": "Repositories", "active": "aktiv", "paused since {}": "pausiert seit {}", "Paused:": "Pausiert:",
     "Pull requests": "Pull Requests", "Cost, last {} days": "Kosten, letzte {} Tage", "Cost in total": "Kosten gesamt",
     "Details": "Details", "Pause": "Pausieren", "End the pause": "Pause beenden",
@@ -124,6 +126,8 @@ _GERMAN = {
     "Results only stand on this page, nothing is written on GitHub.":
         "Ergebnisse stehen nur auf dieser Seite, auf GitHub wird nichts geschrieben.",
     "Settings of the repository": "Einstellungen des Repositorys", "{} exists.": "{} ist vorhanden.",
+    "This repository has two settings files. Only {} counts, and {} has no effect.":
+        "Dieses Repository hat zwei Dateien mit Einstellungen. Nur {} zählt, {} hat keine Wirkung.",
     "There is no {}, so the defaults hold.": "Es gibt keine {}, darum gelten die Vorgaben.",
     "The service has opened a pull request that adds {}:": "Der Dienst hat einen Pull Request geöffnet, der {} anlegt:",
     "Create the file on GitHub": "Datei auf GitHub anlegen", "Content to copy": "Inhalt zum Kopieren",
@@ -288,10 +292,10 @@ class Frame:
     def _project(self) -> str:
         """Links to the project itself. @relation(REV-059, scope=function)"""
         stars = "" if self._stars is None else (
-            f'<a href="{project.REPOSITORY}/stargazers" aria-label="{self._t("{} stars", self._stars)}">'
+            f'<a {_out(project.REPOSITORY + "/stargazers")} aria-label="{self._t("{} stars", self._stars)}">'
             f'★ {self._number(self._stars)}</a>')
-        links = (f'<a href="{project.REPOSITORY}" aria-label="{self._t("ClawDigger on GitHub")}">{_GITHUB_LOGO}GitHub</a>'
-                 f'{stars}<a href="{project.PAGES}">Pages</a><a href="{project.SPONSOR}">♥ {self._t("Sponsor")}</a>')
+        links = (f'<a {_out(project.REPOSITORY)} aria-label="{self._t("ClawDigger on GitHub")}">{_GITHUB_LOGO}GitHub</a>'
+                 f'{stars}<a {_out(project.PAGES)}>Pages</a><a {_out(project.SPONSOR)}>♥ {self._t("Sponsor")}</a>')
         return f'<div class="project">{links}</div>'
 
     def _number(self, value: float, digits: int = 0) -> str:
@@ -342,7 +346,7 @@ class Page(Frame):
         newer = project.is_newer(self._newest, own)
         shown = f'<span class="quiet">{self._t("Version {}", own)}{"" if newer is not False else " · " + self._t("up to date")}</span>'
         if newer:
-            shown += (f'<a class="update" href="{project.REPOSITORY}/releases/tag/v{self._newest}">'
+            shown += (f'<a class="update" {_out(f"{project.REPOSITORY}/releases/tag/v{self._newest}")}>'
                       f'{self._t("Update to {} available", self._newest)}</a>')
         return f'<div class="version">{shown}</div>'
 
@@ -530,7 +534,7 @@ class Page(Frame):
     def repository(self, name: str, before: int | None) -> str:
         """@relation(REV-048, REV-049, REV-086, scope=function)"""
         active = name in self._repositories.active()
-        parts = [f'<h1>{_e(name)}</h1><p><a href="{_e(self._settings.url)}/{quote(name)}">GitHub</a></p>']
+        parts = [f'<h1>{_e(name)}</h1><p><a {_out(f"{self._settings.url}/{quote(name)}")}>GitHub</a></p>']
         if before is None:
             figures = self._figures(self._store.totals(limits.first_day(self._now)).get(name))
             parts += [self._switch(name) if active else self._inactive(name), self._facts(figures)]
@@ -565,16 +569,19 @@ class Page(Frame):
         if setup is None:
             return f'<p class="quiet">{self._t("The service looks for {} in a moment.", REPO_FILE)}</p>'
         if setup.exists:
-            address = _e(f"{self._settings.url}/{quote(name)}/blob/HEAD/{REPO_FILE}")
-            return f'<p><a href="{address}">{self._t("{} exists.", REPO_FILE)}</a></p>'
+            file = setup.file or REPO_FILE
+            address = f"{self._settings.url}/{quote(name)}/blob/HEAD/{file}"
+            text = self._t("This repository has two settings files. Only {} counts, and {} has no effect.", file, setup.overruled)
+            return (f'<p><a {_out(address)}>{self._t("{} exists.", file)}</a></p>'
+                    + (f'<p class="bad">⚠ {text}</p>' if setup.overruled else ""))
         if setup.pull.startswith("https://"):
             return (f'<p>{self._t("The service has opened a pull request that adds {}:", REPO_FILE)} '
-                    f'<a href="{_e(setup.pull)}">{_e(setup.pull)}</a></p>')
+                    f'<a {_out(setup.pull)}>{_e(setup.pull)}</a></p>')
         refused = (f'<p class="quiet">{self._t("The service could not open a pull request for it: {}", setup.refused)}</p>'
                    if setup.refused else "")
         branch = (self._control.found().branches or {}).get(name, "HEAD")
         return (f'<p>{self._t("There is no {}, so the defaults hold.", REPO_FILE)}</p>{refused}'
-                f'<p><a class="button" href="{_e(starter.link(self._settings.url, name, branch))}">'
+                f'<p><a class="button" {_out(starter.link(self._settings.url, name, branch))}>'
                 f'{self._t("Create the file on GitHub")}</a></p><details><summary>{self._t("Content to copy")}</summary>'
                 f'<div class="wide"><pre>{_e(starter.TEXT)}</pre></div></details>')
 
@@ -728,7 +735,7 @@ class Page(Frame):
         where = f"{self._settings.url}/{quote(job.repository)}"
         if job.number:
             name = f"{_e(job.repository)}#{job.number}"
-            parts = [f'<h1>{_e(job.title)}</h1><p><a href="{_e(where)}/pull/{job.number}">{name}</a></p>']
+            parts = [f'<h1>{_e(job.title)}</h1><p><a {_out(f"{where}/pull/{job.number}")}>{name}</a></p>']
         else:
             name = self._t("{}, whole repository", job.repository)
             parts = [f'<h1>{name}</h1><p><a href="{address_of(job.repository)}">{_e(job.repository)}</a></p>']
@@ -784,10 +791,10 @@ class Page(Frame):
         stands = self._store.whole_result(job)
         links = []
         if stands["issue"]:
-            links.append(f'<a href="{_e(where)}/issues/{stands["issue"]}">{self._t("Issue {}", stands["issue"])}</a>')
+            links.append(f'<a {_out(f"{where}/issues/{stands["issue"]}")}>{self._t("Issue {}", stands["issue"])}</a>')
         for one in (*self._store.continued(job), job):
             if (draft := self._store.whole_result(one)["advisory"]).startswith("https://"):
-                links.append(f'<a href="{_e(draft)}">{self._t("Draft of a security advisory")}</a>')
+                links.append(f'<a {_out(draft)}>{self._t("Draft of a security advisory")}</a>')
         if post["state"] == "waiting":
             links.append(self._t("is being written") + (f": {_e(post['reason'])}" if post["reason"] else ""))
         elif post["state"] != "done":
@@ -802,13 +809,13 @@ class Page(Frame):
 
     def _place(self, found: dict[str, Any], blob: str) -> str:
         path = found["path"].encode("utf-8", "surrogateescape")
-        return (f'<a href="{_e(blob)}/{quote(path)}#L{int(found["line"])}">'
+        return (f'<a {_out(f"{blob}/{quote(path)}#L{int(found["line"])}")}>'
                 f'{_e(found["path"])}:{int(found["line"])}</a>')
 
     def _principle(self, found: dict[str, Any]) -> str:
         """Start of the title of a clean code remark, with a link to the explanation."""
         name = principle(found["kind"], found["rule"])
-        return f'<a href="{_e(principle_page(name, self.language == "de"))}">{name}</a>: ' if name else ""
+        return f'<a {_out(principle_page(name, self.language == "de"))}>{name}</a>: ' if name else ""
 
     def _finding(self, found: dict[str, Any], blob: str, secret: bool = False) -> str:
         level = f"{self._t(found['severity'])}: " if found["kind"] == "defect" else self._principle(found)
@@ -979,7 +986,7 @@ class Page(Frame):
         return self.html(title, "".join([
             f"<h1>{title}</h1>", f"<h2>{self._t('Cost per day, last {} days', DAYS)}</h2>",
             f'<div class="wide">{self._chart(per_day)}</div>',
-            f"<h2>{self._t('Repository')}</h2>",
+            f"<h2>{self._t('Cost per repository, last {} days', DAYS)}</h2>", self._shares(groups),
             self._table(("Repository", "Model", "Input tokens", "Output tokens", "Cost"), rows, right=(2, 3, 4)),
             f"<h2>{self._t('Day')}</h2>" + self._table(("Day", "Cost"), used, right=(1,)) if used else ""]), tab="/consumption")
 
@@ -1014,6 +1021,53 @@ class Page(Frame):
                 parts.append(f'<text x="{x + slot / 2:.1f}" y="{height - 10}" text-anchor="middle">{self._day(day)}</text>')
         return (f'<svg class="chart" viewBox="0 0 {width} {height}" role="img" '
                 f'aria-label="{self._t("Cost per day, last {} days", DAYS)}">{"".join(parts)}</svg>')
+
+    def _shares(self, groups: dict[tuple[str, str], list[float]]) -> str:
+        """One bar per repository, divided by model. The table below has the same numbers."""
+        models: dict[str, float] = {}
+        for (_, model), (*_, dollars) in groups.items():
+            models[model] = models.get(model, 0.0) + dollars
+        # More colours would be hard to tell apart. In the order of their names, the colours stay when the same
+        # models change places by cost. They can only change when a model joins or leaves the named ones.
+        paid = sorted((model for model in models if models[model] > 0), key=lambda model: -models[model])
+        named = sorted(paid[:COLOURS], reverse=True)
+        names = [*named, self._t("Other models")] if len(paid) > COLOURS else named
+        bars: dict[str, list[float]] = {}
+        for (repository, model), (*_, dollars) in groups.items():
+            if dollars > 0:
+                bar = bars.setdefault(repository, [0.0] * len(names))
+                bar[named.index(model) if model in named else COLOURS] += dollars
+        if not bars:
+            return ""
+        width, left, right, row, thick = 960, 264, 88, 32, 16
+        scale = (width - left - right) / max(map(sum, bars.values()))
+        parts = []
+        for number, (repository, bar) in enumerate(sorted(bars.items(), key=lambda b: -sum(b[1]))):
+            top, x, last = 8 + number * row, float(left), max(place for place, dollars in enumerate(bar) if dollars)
+            middle, y, marks = top + row / 2 + 4, top + (row - thick) // 2, ""
+            for place, dollars in enumerate(bar):
+                if not dollars:
+                    continue
+                # A gap of two separates the parts. Even the smallest part stays visible.
+                gap = 0 if place == last else 2
+                wide = max(dollars * scale - gap, 1.0)
+                round_ = min(4.0, wide) if place == last else 0.0
+                marks += (f'<path class="part model-{place}" d="M{x:.1f} {y}h{wide - round_:.1f}q{round_:.1f} 0 {round_:.1f} '
+                          f'{round_:.1f}v{thick - 2 * round_:.1f}q0 {round_:.1f} {-round_:.1f} {round_:.1f}H{x:.1f}z"/>')
+                x += wide + gap
+            short = repository if len(repository) <= 36 else f"{repository[:17]}…{repository[-18:]}"  # Names often differ at the end.
+            told = [f"{repository}: {self._dollars(sum(bar))}",
+                    *(f"{name}: {self._dollars(dollars)}" for name, dollars in zip(names, bar, strict=True) if dollars)]
+            parts.append(f'<g><rect class="hit" x="0" y="{top}" width="{width}" height="{row}"/>'
+                         f'<text x="{left - 12}" y="{middle:.0f}" text-anchor="end">{_e(short)}</text>{marks}'
+                         f'<text class="sum" x="{x + 8:.1f}" y="{middle:.0f}">{self._dollars(sum(bar))}</text>'
+                         f"<title>{_e(chr(10).join(told))}</title></g>")
+        height = 16 + len(bars) * row
+        parts.append(f'<line class="grid" x1="{left - .5}" x2="{left - .5}" y1="8" y2="{height - 8}"/>')
+        legend = "".join(f'<span><i class="key model-{place}"></i>{_e(name)}</span>' for place, name in enumerate(names))
+        return (f'<div class="wide shares">{f"""<p class="legend">{legend}</p>""" if len(names) > 1 else ""}'
+                f'<svg class="chart" viewBox="0 0 {width} {height}" role="img" '
+                f'aria-label="{self._t("Cost per repository, last {} days", DAYS)}">{"".join(parts)}</svg></div>')
 
 
 def _words(text: str) -> str:
@@ -1079,6 +1133,11 @@ def _step(high: float) -> float:
 
 def _e(text: str) -> str:
     return escape(text, quote=True)
+
+
+def _out(address: str) -> str:
+    """Attributes of a link that leaves the web page, for example to GitHub. @relation(REV-104, scope=function)"""
+    return f'href="{_e(address)}" target="_blank" rel="noopener"'
 
 
 def _text(text: str) -> str:
