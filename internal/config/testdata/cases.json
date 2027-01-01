@@ -9616,7 +9616,7 @@
     "batch": [
      "outside"
     ],
-    "check_scope": false,
+    "check_scope": true,
     "check_status": true,
     "clean_code": true,
     "effort": "medium",
@@ -9707,7 +9707,7 @@
     },
     "unknown": []
    },
-   "text": "# Settings for the reviews of this repository by ClawDigger.\n# The service only reads them from the target branch. All keys: docs/installation.md\n\nlanguage: English\n\nrequirements:\n  need_parent: [REV-*, PROP-*, DEL-*]   # user requirements (UR-*) are the top level\n  status:\n    enabled: true   # our status values are the defaults: Proposed, Agreed, Implemented, Verified\n\nbatch: [outside]    # reviews for people from outside may take longer at half the price\nafter_push: true\n\napprove:            # the green tick once everything is done, only the file on main decides about it\n  enabled: true\n"
+   "text": "# Settings for the reviews of this repository by ClawDigger.\n# The service only reads them from the target branch. All keys: docs/installation.md\n\nlanguage: English\n\nrequirements:\n  need_parent: [REV-*, PROP-*, DEL-*]   # user requirements (UR-*) are the top level\n  status:\n    enabled: true   # our status values are the defaults: Proposed, Agreed, Implemented, Verified\n  scope:\n    enabled: true   # the limits in CONTRIBUTING.md are the defaults\n\nbatch: [outside]    # reviews for people from outside may take longer at half the price\nafter_push: true\n\napprove:            # the green tick once everything is done, only the file on main decides about it\n  enabled: true\n"
   },
   {
    "settings": {
