@@ -711,11 +711,40 @@ func TestReviewedCommitIsNotReviewedAgainAfterAWishWasReplaced(t *testing.T) {
 	if err := s.Finish(ctx, claim(t, s, start).Lease, "done", ""); err != nil {
 		t.Fatal(err)
 	}
-	add(t, s, Order{Repository: 1, Number: 1, Head: "h1", Requested: true, Ready: start})
-	add(t, s, Order{Repository: 1, Number: 1, Head: "y", Ready: start})
+	add(t, s, Order{Repository: 1, Number: 1, Head: "h1", Requested: true, Payer: "mole", Ready: start})
+	gone := add(t, s, Order{Repository: 1, Number: 1, Head: "y", Ready: start})
+	other := add(t, s, Order{Repository: 1, Number: 2, Head: "y", Ready: start})
+	if known := must[bool](t)(s.Reviewed(ctx, 1, 1, "new")); known || state(t, s, gone) != "waiting" {
+		t.Error("an unknown commit counts as reviewed")
+	}
+	if known := must[bool](t)(s.Reviewed(ctx, 1, 1, "h1")); !known || state(t, s, gone) != "superseded" || state(t, s, other) != "waiting" {
+		t.Error(known, state(t, s, gone), state(t, s, other))
+	}
 	id, isNew, err := s.Add(ctx, Order{Repository: 1, Number: 1, Head: "h1", Ready: start}, start)
 	if id != 1 || isNew || err != nil || state(t, s, 1) != "done" {
 		t.Error(id, isNew, err, state(t, s, 1))
+	}
+}
+
+// What was spent for an order still counts for the one who pays, also if its commit comes back.
+func TestOrderKeepsItsPayer(t *testing.T) {
+	s, _ := filled(t)
+	ordered := add(t, s, Order{Repository: 1, Number: 1, Head: "x", Requested: true, Payer: "mole", Ready: start})
+	job := claim(t, s, start)
+	if err := s.Spend(ctx, job.Lease, "m", Dollar, start); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Postpone(ctx, job.Lease, start, "later"); err != nil {
+		t.Fatal(err)
+	}
+	add(t, s, Order{Repository: 1, Number: 1, Head: "y", Ready: start})
+	if again := add(t, s, Order{Repository: 1, Number: 1, Head: "x", Ready: start}); again == ordered {
+		t.Error("the order is used again")
+	}
+	limits := plain
+	limits.Also = []Budget{{Name: "mole", Limit: Limit{Dollar, true}, MonthStartsOn: 1, Payer: "mole"}}
+	if all := must[[]Window](t)(s.Windows(ctx, limits, start)); all[len(all)-1].Used != Dollar {
+		t.Error(all)
 	}
 }
 

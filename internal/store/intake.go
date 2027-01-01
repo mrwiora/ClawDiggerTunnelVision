@@ -79,17 +79,6 @@ func latest(ctx context.Context, db querier, repository int64, number int) (*See
 	return found, err
 }
 
-// Reviewed says whether this commit has a job that no newer one has replaced.
-func (s *Store) Reviewed(ctx context.Context, repository int64, number int, head string) (known bool, err error) {
-	var state string
-	err = s.db.QueryRowContext(ctx, "SELECT state FROM jobs WHERE repository = ? AND number = ? AND head = ? ORDER BY queued DESC LIMIT 1",
-		repository, number, head).Scan(&state)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
-	}
-	return err == nil && state != "superseded", err
-}
-
 // Resume lets a job that was skipped wait again. Nothing happens if it is in another state now.
 func (s *Store) Resume(ctx context.Context, job int64, ready time.Time) error {
 	_, err := s.db.ExecContext(ctx, "UPDATE jobs SET state = 'waiting', reason = '', queued = "+nextInQueue+", ready = ? "+

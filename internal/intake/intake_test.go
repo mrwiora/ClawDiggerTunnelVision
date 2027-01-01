@@ -453,6 +453,23 @@ func TestCommitThatComesBackDuringAPause(t *testing.T) {
 	}
 }
 
+// Only a person has ordered a review of this commit, and a push has replaced that wish.
+func TestWishOfAPersonIsNotUsedAgain(t *testing.T) {
+	w := started(t, "")
+	isDraft := func(p *platform.Pull) { p.Draft = true }
+	w.push(1, "x", isDraft)
+	w.say("@digger review deep force", "mole")
+	w.poll()
+	w.push(1, "y")
+	w.poll()
+	w.push(1, "x")
+	w.poll()
+	w.expect(1, "x", "waiting", "")
+	if got := w.latest(1); got.Requested || got.Deep || got.Force {
+		t.Errorf("%+v", got)
+	}
+}
+
 func TestActivatedAgainBeginsAnew(t *testing.T) {
 	w := newWorld(t, "")
 	w.poll()
@@ -474,26 +491,29 @@ func TestActivatedAgainBeginsAnew(t *testing.T) {
 // The name changes hands after the last look that has asked for its number, and there is no open pull request that would
 // tell.
 func TestNameChangesHandsBetweenTwoLooks(t *testing.T) {
-	w := started(t, "")
-	w.push(1, "x")
-	w.poll()
-	w.now = w.now.Add(time.Hour)
-	w.review(1)
-	w.pulls[0].Open = false
-	w.say("@digger help", "mole")
-	w.fail["before WriteComment"] = &github.Error{Status: 502}
-	w.poll()
-	w.wrote("seen")
-	delete(w.fail, "before WriteComment")
-	w.number = 999
-	w.now = w.now.Add(retries[0])
-	w.intake.of(repo).until = w.now.Add(time.Hour)
-	w.say("@digger guide", "mole")
-	w.intake.Poll(ctx)
-	w.intake.WriteNotes(ctx)
-	w.now = w.now.Add(24 * time.Hour)
-	w.intake.WriteNotes(ctx)
-	w.wrote()
+	for _, next := range []func(*world){
+		func(w *world) { w.intake.WriteNotes(ctx) }, // before any look
+		func(w *world) { w.say("@digger guide", "mole"); w.intake.Poll(ctx); w.intake.WriteNotes(ctx) },
+	} {
+		w := started(t, "")
+		w.push(1, "x")
+		w.poll()
+		w.now = w.now.Add(time.Hour)
+		w.review(1)
+		w.pulls[0].Open = false
+		w.say("@digger help", "mole")
+		w.fail["before WriteComment"] = &github.Error{Status: 502}
+		w.poll()
+		w.wrote("seen")
+		delete(w.fail, "before WriteComment")
+		w.number = 999
+		w.now = w.now.Add(retries[0])
+		w.intake.of(repo).until = w.now.Add(time.Hour)
+		next(w)
+		w.now = w.now.Add(24 * time.Hour)
+		w.intake.WriteNotes(ctx)
+		w.wrote()
+	}
 }
 
 // Somebody else has taken over the name. Nothing of the earlier repository may reach it.

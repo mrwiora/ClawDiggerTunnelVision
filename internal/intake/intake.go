@@ -262,12 +262,16 @@ func (i *Intake) verify(ctx context.Context, name string, id int64) error {
 	if err != nil {
 		return err
 	}
-	if now, err := i.identify(ctx, name, number); err != nil {
-		return err
-	} else if now != id {
-		return fmt.Errorf("%s: %w", name, errOther)
+	return i.same(ctx, name, id, number)
+}
+
+// same is an error if the number that the platform has just named is that of another repository.
+func (i *Intake) same(ctx context.Context, name string, id, number int64) error {
+	now, err := i.identify(ctx, name, number)
+	if err == nil && now != id {
+		err = fmt.Errorf("%s: %w", name, errOther)
 	}
-	return nil
+	return err
 }
 
 // find pull requests that need a review. settled: nothing is left that only another look finds.
@@ -347,7 +351,7 @@ func (i *Intake) consider(ctx context.Context, name string, id int64, pull platf
 			return settled, nil
 		}
 	}
-	if pull.Draft {
+	if pull.Draft || latest != nil && latest.Head == pull.Head && latest.State != "superseded" {
 		return settled, nil
 	}
 	if reviewed, err := i.store.Reviewed(ctx, id, pull.Number, pull.Head); reviewed || err != nil {
@@ -613,10 +617,5 @@ func (i *Intake) pull(ctx context.Context, name string, id int64, number int) (p
 	if err != nil {
 		return pull, err
 	}
-	if now, err := i.identify(ctx, name, pull.RepositoryNumber); err != nil {
-		return pull, err
-	} else if now != id {
-		return pull, fmt.Errorf("%s: %w", name, errOther)
-	}
-	return pull, nil
+	return pull, i.same(ctx, name, id, pull.RepositoryNumber)
 }
