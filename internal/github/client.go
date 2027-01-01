@@ -121,13 +121,16 @@ func (c *Client) write(ctx context.Context, name, method, path string, body any)
 	return c.call(ctx, method, "/repos/"+name+path, token, body, nil)
 }
 
+// pageSize is the most that GitHub gives. A shorter page is the last one.
+const pageSize = 100
+
 // pages gives all entries of a list. items reads one page. With complete, too many pages are an error, for decisions that
 // must not overlook an entry.
 func pages[T any](ctx context.Context, c *Client, path, token string, complete bool, items func(json.RawMessage) ([]T, error)) ([]T, error) {
 	found := []T{}
 	for page := 1; page <= maxPages; page++ {
 		var answer json.RawMessage
-		if err := c.call(ctx, http.MethodGet, fmt.Sprintf("%sper_page=100&page=%d", path, page), token, nil, &answer); err != nil {
+		if err := c.call(ctx, http.MethodGet, fmt.Sprintf("%sper_page=%d&page=%d", path, pageSize, page), token, nil, &answer); err != nil {
 			return nil, err
 		}
 		more, err := items(answer)
@@ -135,7 +138,7 @@ func pages[T any](ctx context.Context, c *Client, path, token string, complete b
 			return nil, unusable("a list")
 		}
 		found = append(found, more...)
-		if len(more) < 100 {
+		if len(more) < pageSize {
 			return found, nil
 		}
 	}
@@ -430,6 +433,19 @@ func (c *Client) Remarks(ctx context.Context, name string, number int) ([]platfo
 	})
 }
 
+type graphError struct{ Type, Message string }
+
+// graphErrors come with the status 200.
+type graphErrors []graphError
+
+// String is the first one, to go on with another text.
+func (e graphErrors) String() string {
+	if len(e) == 0 {
+		return ""
+	}
+	return fmt.Sprintf(": %.300s", e[0].Type+" "+e[0].Message)
+}
+
 // Conversations on lines, by the ID of their first comment.
 func (c *Client) Conversations(ctx context.Context, name string, number int) (map[int64]platform.Conversation, error) {
 	owner, short, _ := strings.Cut(name, "/")
@@ -441,7 +457,8 @@ func (c *Client) Conversations(ctx context.Context, name string, number int) (ma
 			return nil, err
 		}
 		var answer struct {
-			Data struct {
+			Errors graphErrors
+			Data   struct {
 				Repository struct {
 					PullRequest struct {
 						ReviewThreads *struct {
@@ -469,7 +486,7 @@ func (c *Client) Conversations(ctx context.Context, name string, number int) (ma
 		}
 		threads := answer.Data.Repository.PullRequest.ReviewThreads
 		if threads == nil || threads.PageInfo == nil {
-			return nil, unusable("conversations")
+			return nil, &Error{Text: unusable("conversations").Error() + answer.Errors.String()}
 		}
 		for _, thread := range threads.Nodes {
 			if len(thread.Comments.Nodes) == 0 {
@@ -499,9 +516,7 @@ func (c *Client) CloseConversation(ctx context.Context, name, conversation strin
 	if err != nil {
 		return err
 	}
-	var answer struct {
-		Errors []struct{ Type, Message string }
-	}
+	var answer struct{ Errors graphErrors }
 	if err := ask(ctx, c.http, http.MethodPost, c.graphql, token, map[string]any{"query": resolve,
 		"variables": map[string]any{"id": conversation}}, &answer); err != nil {
 		return err
@@ -510,10 +525,10 @@ func (c *Client) CloseConversation(ctx context.Context, name, conversation strin
 		return nil
 	}
 	status := http.StatusForbidden
-	if slices.ContainsFunc(answer.Errors, func(one struct{ Type, Message string }) bool { return one.Type == "RATE_LIMITED" }) {
+	if slices.ContainsFunc(answer.Errors, func(one graphError) bool { return one.Type == "RATE_LIMITED" }) {
 		status = http.StatusTooManyRequests
 	}
-	return &Error{status, fmt.Sprintf("the conversation stays open: %.300s", answer.Errors[0].Type+" "+answer.Errors[0].Message)}
+	return &Error{status, "the conversation stays open" + answer.Errors.String()}
 }
 
 var hunk = regexp.MustCompile(`^@@ -[0-9]+(?:,[0-9]+)? \+([0-9]+)(?:,[0-9]+)? @@`)

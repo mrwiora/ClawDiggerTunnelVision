@@ -263,3 +263,12 @@ func TestStrangersCannotMakeAPageTooLong(t *testing.T) {
 		t.Error(len(found), err)
 	}
 }
+
+func TestErrorsOfGraphQLAreNamed(t *testing.T) {
+	hub := &invented{t: t, answers: []json.RawMessage{json.RawMessage(`{"data": null, "errors": [{"type": "RATE_LIMITED", "message": "slow down"}]}`)}}
+	c := NewClient("https://git.example.com", 42, hub)
+	c.http.Transport = hub
+	if _, err := c.Conversations(context.Background(), "Mole/dig.it", 3); err == nil || !strings.Contains(err.Error(), "RATE_LIMITED slow down") {
+		t.Error(err)
+	}
+}
