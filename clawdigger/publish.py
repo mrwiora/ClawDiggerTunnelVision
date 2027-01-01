@@ -18,6 +18,7 @@ from typing import Any
 from urllib.parse import quote
 
 from clawdigger import analysers
+from clawdigger.openssf import NAMES, NOTES, STATES, first_files
 from clawdigger.platform import Check, Conversation, Placed, Remark
 from clawdigger.review import SEVERITIES
 from clawdigger.settings import (
@@ -346,6 +347,9 @@ def file_remarks(data: Mapping[str, Any], job: int, visible: Mapping[str, set[in
         path, line, mark = found["path"], found["line"], _finding_mark(found, job, number)
         if _stands(found, written) or mark in there or path not in visible or line in visible[path]:
             continue
+        if not line:  # It is about the whole file, and GitHub shows its name.
+            remarks.append(Remark(path, 0, f"{mark}\n{_shown(Entry(found, 'new'), t)}"))
+            continue
         place = f"{repository}/blob/{data['head']}/{quote(path)}#L{line}"
         remarks.append(Remark(path, 0, f"{mark}\n[{t('line {}', line)}]({place}), "
                               f"{t('not in the part of the change that GitHub shows')}\n\n{_shown(Entry(found, 'new'), t)}"))
@@ -483,7 +487,7 @@ def overview(data: Mapping[str, Any], found: Iterable[Entry], pull: str, t: Text
              and (entry.found["path"], entry.found["line"], remark(entry, t)) not in on_lines]
     if alone:
         lines += ["", f"#### {t('Without a comment of its own')}", ""]
-        lines += _fitting([f"{_code(entry.found['path'])}, {t('line {}', entry.found['line'])}\n\n{_shown(entry, t)}\n"
+        lines += _fitting([f"{_code(entry.found['path'])}{f', {t('line {}', entry.found['line'])}' if entry.found['line'] else ''}\n\n{_shown(entry, t)}\n"
                            for entry in alone], MAX_BODY - 40_000, t)
     return "\n".join(lines)
 
@@ -602,7 +606,30 @@ def whole_issue(data: Mapping[str, Any], mark: str, advisories: Sequence[str], r
         lines += ["", f"{t('Not reviewed, too large')}: {paths}{more}"]
     blocks = [block for title, chosen in ((t("Findings"), defects), (t("Clean code"), remarks)) if chosen
               for block in (f"\n### {title}\n", *(_placed(found, data["head"], repository, t) for found in chosen))]
+    if data.get("criteria"):
+        # In front, because a long list of findings can cut off the end.
+        blocks.insert(0, _criteria(data["criteria"], t))
     return _filled(lines, blocks, _footer(data, None, t), t)
+
+
+_STATE_SIGNS = {"met": "✅", "missing": "❌", "unknown": "❔"}
+
+
+def _criteria(criteria: Iterable[Mapping[str, Any]], t: Texts) -> str:
+    """The table with the criteria of the OpenSSF.
+
+    @relation(REV-135, scope=function)
+    """
+    rows = []
+    for one in criteria:
+        first, others = first_files(one["files"])
+        files = ", ".join(_code(_readable(path)).replace("|", "\\|") for path in first)
+        more = f", {t('{} more', others)}" if others else ""
+        note = " ".join(filter(None, [t(NOTES[one["note"]]) if one["note"] else "", files + more]))
+        rows.append(f"| {t(NAMES[one['name']])} | {_STATE_SIGNS[one['state']]} {t(STATES[one['state']])} | {note} |")
+    return "\n".join([f"\n### {t('Criteria of the OpenSSF')}\n", t("Only the files of the repository were compared. This is not the "
+                      "score of the OpenSSF Scorecard."), "",
+                      f"| {t('Criterion')} | {t('State')} | {t('Note')} |", "| --- | --- | --- |", *rows])
 
 
 def confidential_key(found: Mapping[str, Any]) -> tuple[str, int, str]:

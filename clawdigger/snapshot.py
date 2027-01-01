@@ -97,6 +97,17 @@ class Snapshot:
             raise SnapshotError(f"no such file: {path}")
         return self._git("cat-file", "blob", f"{self.head}:{path}")
 
+    def beginning(self, path: str, count: int) -> bytes:
+        """The first bytes of a regular file, without reading a large one as a whole."""
+        with subprocess.Popen(["git", "-C", str(self.repo), "cat-file", "blob", f"{self.head}:{path}"],
+                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as process:
+            assert process.stdout is not None
+            data = process.stdout.read(count)
+            process.kill()
+        if len(data) < min(count, self.tree[path].size):
+            raise SnapshotError(f"cannot read {path}")
+        return data
+
     def contents(self, paths: list[str]) -> dict[str, bytes]:
         """Several regular files at once."""
         names = [path for path in paths if self.tree[path].regular and "\n" not in path]
