@@ -127,6 +127,15 @@ func containsFold(names []string, name string) bool {
 	return slices.ContainsFunc(names, func(other string) bool { return strings.EqualFold(other, name) })
 }
 
+// ScopeLimits say from when on a marker that links code to a requirement covers too much or too little.
+type ScopeLimits struct {
+	MaxUIDs      int `json:"max_uids"`      // at one function, or for a whole file
+	MaxPlaces    int `json:"max_places"`    // in the code for one requirement, without tests
+	LongFunction int `json:"long_function"` // lines up to which a block in a function makes no sense
+	MinBlock     int `json:"min_block"`     // lines
+	MinShare     int `json:"min_share"`     // percent of the functions of a class or file that serve the requirement
+}
+
 // Review is what a repository can change.
 type Review struct {
 	Enabled     bool       `json:"enabled"`
@@ -147,6 +156,8 @@ type Review struct {
 
 	CheckStatus bool        `json:"check_status"` // whether the status of requirements has to fit the change
 	StatusNames StatusNames `json:"status_names"`
+	CheckScope  bool        `json:"check_scope"` // whether markers have to cover a sensible amount of code
+	ScopeLimits ScopeLimits `json:"scope_limits"`
 
 	OnlyPeopleApprove bool      `json:"only_people_approve"` // an unknown entry may forbid approvals, whatever Approve says
 	Unknown           []Unknown `json:"unknown"`             // entries that were left out
@@ -221,7 +232,7 @@ type Settings struct {
 func reviewDefaults() Review {
 	return Review{Enabled: true, Language: "English", Model: "claude-sonnet-5-6", Effort: "medium", CleanCode: true,
 		Principles: Principles, Ignore: Generated, Batch: []string{"outside"}, AfterPush: true, Rules: []string{},
-		OwnRules: []OwnRules{}, NotApproved: NotApproved, Unknown: []Unknown{},
+		OwnRules: []OwnRules{}, NotApproved: NotApproved, Unknown: []Unknown{}, ScopeLimits: ScopeLimits{3, 5, 40, 5, 80},
 		StatusNames: StatusNames{[]string{"Proposed", "Draft"}, []string{"Agreed", "Approved", "Accepted"}, []string{"Implemented"},
 			[]string{"Verified"}}}
 }
@@ -237,7 +248,9 @@ var (
 		{"effort", choice(model.Efforts...)},
 		{"clean_code", mapping([]setting{{"enabled", truth}, {"principles", list[string](choice(Principles...), 1)}})},
 		{"ignore", list[string](glob, 0)},
-		{"requirements", mapping([]setting{{"need_parent", list[string](pattern(`\S+`, "a pattern of UIDs, such as SYS-*"), 0)}, {"status", status}})},
+		{"requirements", mapping([]setting{{"need_parent", list[string](pattern(`\S+`, "a pattern of UIDs, such as SYS-*"), 0)}, {"status", status},
+			{"scope", mapping([]setting{{"enabled", truth}, {"max_uids", integer(1, 100)}, {"max_places", integer(1, 1000)},
+				{"long_function", integer(1, 10_000)}, {"min_block", integer(1, 1000)}, {"min_share", integer(1, 100)}})}})},
 		{"batch", anyGroup},
 		{"after_push", truth},
 		{"rules", list[string](packs, 0)},
@@ -374,6 +387,13 @@ func (r Review) with(found block) Review {
 		set(&r.CheckStatus, status, "enabled")
 		r.StatusNames = r.StatusNames.with(status)
 	}
+	scope := found.in("requirements").in("scope")
+	set(&r.CheckScope, scope, "enabled")
+	set(&r.ScopeLimits.MaxUIDs, scope, "max_uids")
+	set(&r.ScopeLimits.MaxPlaces, scope, "max_places")
+	set(&r.ScopeLimits.LongFunction, scope, "long_function")
+	set(&r.ScopeLimits.MinBlock, scope, "min_block")
+	set(&r.ScopeLimits.MinShare, scope, "min_share")
 	set(&r.Batch, found, "batch")
 	set(&r.AfterPush, found, "after_push")
 	set(&r.Rules, found, "rules")

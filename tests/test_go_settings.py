@@ -91,6 +91,8 @@ REPOSITORIES = [
     "rules: [{server: a, file: .clawdigger/rules/a.md}]\n", "clean_code: {colour: red}\n", "clean_code: {principles: [XY]}\n", "effort: huge\n",
     "approve: {never: true}\n", "approve: {enabled: true, until: {a: 1}}\n", "approval: false\n", "batch: [friends]\n", "batch: [friends, outside]\n",
     "? {a: b}\n: 1\n", "a b\\nc: 1\n", f"{'n' * 100}: 1\n", "x: 1\ny: 2\nz: [\n", "x: 1\nenabled: 7\n", "rules: [openssf]\n",
+    "requirements: {scope: {}}\n", "requirements: {scope: {enabled: true, max_uids: 9, max_places: 1, long_function: 10000, min_block: 7, min_share: 100}}\n",
+    "requirements: {scope: {min_share: 101}}\n", "requirements: {scope: {max_uids: 0}}\n", "requirements: {scope: {depth: 1, min_block: 2}}\n",
     "requirements: {status: {}}\n", "requirements: {status: {enabled: true}}\n", "requirements: {status: {agreed: [draft, Ready]}}\n",
     "requirements: {status: {proposed: [], verified: [Done]}}\n", "requirements: {status: {proposed: [a], agreed: [A]}}\n",
     "requirements: {status: {proposed: [a, A]}}\n", "requirements: {status: {later: [x], enabled: true}}\n", "requirements: {status: true}\n",
