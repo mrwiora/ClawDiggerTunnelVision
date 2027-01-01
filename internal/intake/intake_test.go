@@ -350,7 +350,6 @@ func (w *world) CI(context.Context, string, string) (map[string]string, error) {
 
 // Finding pull requests --------------------------------------------------
 
-//
 // @relation(REV-001, REV-128, scope=function)
 func TestOnlyWhatIsNewIsReviewed(t *testing.T) {
 	w := newWorld(t, "")
@@ -689,7 +688,6 @@ func TestNoteThatStaysDoesNotStartLooks(t *testing.T) {
 
 // Commands ------------------------------------------------------------------
 
-//
 // @relation(REV-009, scope=function)
 func TestReviewOnCommand(t *testing.T) {
 	w := started(t, "")
