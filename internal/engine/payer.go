@@ -28,6 +28,8 @@ type Pause struct {
 	Until  time.Time // zero: never
 	Reason string
 	API    bool // the API has a problem, which may not go away
+	Limit  bool // has no room
+	Hard   bool // is the limit, so no command helps
 }
 
 func (p *Pause) Error() string { return "the review pauses: " + p.Reason }
@@ -126,7 +128,7 @@ func (p *Payer) reserve(ctx context.Context, most money.Money) error {
 		return err
 	}
 	if !verdict.Start {
-		return &Pause{Until: verdict.Ready, Reason: verdict.Reason}
+		return &Pause{Until: verdict.Ready, Reason: verdict.Reason, Limit: true, Hard: verdict.Hard}
 	}
 	return nil
 }

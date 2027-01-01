@@ -17,7 +17,66 @@ type Review struct {
 	Base     string   // from which commit on it has seen the change
 	Unread   []string // files of the change that it does not read
 	Findings int
+	Model    string
+	Lines    int
 	Data     []byte
+	Text     string // for people
+}
+
+// Earlier review of the same pull request.
+type Earlier struct {
+	Job    int64
+	Unread []string
+	Data   []byte
+}
+
+// Before gives the last review of the same pull request before this job, or nil.
+func (s *Store) Before(ctx context.Context, job *Job) (*Earlier, error) {
+	found, unread := &Earlier{}, sql.NullString{}
+	err := s.db.QueryRowContext(ctx, "SELECT job, unread, data FROM reviews JOIN jobs ON jobs.id = job WHERE repository = ? AND number = ? "+
+		"AND jobs.id < ? ORDER BY jobs.id DESC LIMIT 1", job.Repository, job.Number, job.Job).Scan(&found.Job, &unread, &found.Data)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil //nolint:nilnil // described above
+	}
+	if err == nil && unread.Valid {
+		err = json.Unmarshal([]byte(unread.String), &found.Unread)
+	}
+	return found, err
+}
+
+// Size and cost of a finished review.
+type Size struct {
+	Lines int
+	Cost  Money
+}
+
+// Sizes of the last reviews with a model, without the cheaper batches.
+func (s *Store) Sizes(ctx context.Context, model string) (found []Size, err error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT lines, (SELECT COALESCE(SUM(cost), 0) FROM spending WHERE spending.job = reviews.job) "+
+		"FROM reviews JOIN jobs ON jobs.id = job WHERE reviews.model = ? AND batched = 0 AND number > 0 ORDER BY at DESC, job DESC LIMIT 20", model)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var one Size
+		if err := rows.Scan(&one.Lines, &one.Cost); err != nil {
+			return nil, err
+		}
+		found = append(found, one)
+	}
+	return found, rows.Err()
+}
+
+// TellOnce says whether a pull request has not been told this yet.
+func (s *Store) TellOnce(ctx context.Context, repository int64, number int, text string) (bool, error) {
+	result, err := s.db.ExecContext(ctx, "INSERT INTO told (repository, number, text) VALUES (?, ?, ?) ON CONFLICT DO NOTHING", repository, number, text)
+	if err := changed(result, err, ErrUnknown); errors.Is(err, ErrUnknown) {
+		return false, nil
+	} else if err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // KeepReview ends the job with its result, which then waits to be written to the platform if publish is set.
@@ -32,8 +91,13 @@ func (s *Store) KeepReview(ctx context.Context, lease Lease, review Review, publ
 		if err := changed(result, err, ErrLeaseLost); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, "INSERT INTO reviews (job, findings, data) VALUES (?, ?, ?)", lease.Job, review.Findings,
-			review.Data); err != nil || !publish {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO reviews (job, findings, model, lines, at, data, text) VALUES (?, ?, ?, ?, ?, ?, ?)",
+			lease.Job, review.Findings, review.Model, review.Lines, millis(now), review.Data, review.Text); err != nil {
+			return err
+		}
+		// The limits had room, so the next wait for them is news.
+		if _, err := tx.ExecContext(ctx, "DELETE FROM told WHERE (repository, number) = (SELECT repository, number FROM jobs WHERE id = ?)",
+			lease.Job); err != nil || !publish {
 			return err
 		}
 		_, err = tx.ExecContext(ctx, "INSERT INTO posts (job, ready) VALUES (?, ?)", lease.Job, millis(now))

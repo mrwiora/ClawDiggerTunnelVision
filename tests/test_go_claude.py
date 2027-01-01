@@ -16,6 +16,7 @@ import anthropic
 import httpx2
 from test_go_github import INTERNAL, check
 
+from clawdigger import limits
 from clawdigger.engine import AskingProvider
 from clawdigger.provider import (
     BATCH_SHARE,
@@ -94,6 +95,16 @@ def test_costs_are_up_to_date() -> None:
             found += [{"model": model, "usage": counted(usage), "batched": batched, "dollars": whole * (BATCH_SHARE if batched else 1)}
                       for batched in (False, True)]
     check(INTERNAL / "model" / "testdata" / "costs.json", found, short=True)
+
+
+def test_estimates_are_up_to_date() -> None:
+    dice, found = random.Random(8), []  # noqa: S311 (the same numbers every time)
+    for model in PRICES:
+        for count in (0, 2, 3, 6, 20):
+            earlier = [(dice.randint(0, 9000), dice.choice([0, round(dice.uniform(0.05, 9), 6)])) for _ in range(count)]
+            lines = dice.choice([0, 1, 250, 12_000])
+            found.append({"model": model, "lines": lines, "earlier": earlier, "dollars": limits.estimate(model, lines, earlier)})
+    check(INTERNAL / "model" / "testdata" / "estimates.json", found, short=True)
 
 
 class Listener:
