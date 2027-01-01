@@ -161,7 +161,7 @@ def test_own_file_of_this_repository() -> None:
     assert (own.enabled, own.language, own.need_parent) == (True, "English", ("REV-*", "PROP-*", "DEL-*"))
     assert (own.approve, own.not_approved) == (True, NOT_APPROVED)
     assert (own.check_status, own.status_names) == (True, StatusNames())
-    assert (own.check_scope, own.scope_limits) == (True, ScopeLimits())
+    assert (own.check_scope, own.scope_limits) == (True, ScopeLimits(max_places=15))
 
 
 def _possible(setting: str = "") -> set[str]:
