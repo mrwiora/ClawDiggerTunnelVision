@@ -8,7 +8,7 @@
 #   deploy/install.sh check    check the keys and the repositories, costs nothing
 #
 # The keys only go into deploy/secrets, which git ignores and only the user of the containers can read.
-# The scripts in single quotes run in a container.
+# It also has to work with Bash 3.2 and the tools of macOS. The scripts in single quotes run in a container.
 # shellcheck disable=SC2016
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -58,7 +58,10 @@ repositories() { sed -n 's/^repositories: \[\(.*\)\]$/\1/p' clawdigger.yml | tr 
 
 set_app() {  # set_app ID
     grep -q '^github: {app_id: [0-9]*, ' clawdigger.yml || fail "enter app_id: $1 into deploy/clawdigger.yml"
-    sed -i "s/^github: {app_id: [0-9]*, /github: {app_id: $1, /" clawdigger.yml
+    # Not "sed -i", which works in another way on macOS. The file keeps its rights, so the containers can still read it.
+    local changed
+    changed=$(sed "s/^github: {app_id: [0-9]*, /github: {app_id: $1, /" clawdigger.yml)
+    printf '%s\n' "$changed" > clawdigger.yml
 }
 
 create_app() {
@@ -78,7 +81,7 @@ create_app() {
         echo "The key is in deploy/secrets. You can delete $pem."
         return
     fi
-    [ "$(wc -l <<< "$owners")" = 1 ] || fail "the repositories belong to several accounts. An app that is not public can only work for one"
+    [ "$(wc -l <<< "$owners")" -eq 1 ] || fail "the repositories belong to several accounts. An app that is not public can only work for one"
     echo "May ClawDigger also close its conversations once a finding is fixed? GitHub only allows this to apps"
     ask found "that may write code. Without it, you close them yourself. (y/n)" "[yn]"
     [ "$found" = n ] || closes=(-close)
@@ -92,7 +95,7 @@ create_app() {
     repositories | sed 's/^/    /'
     found=$(docker run --rm --init --read-only --cap-drop ALL --security-opt no-new-privileges \
         --publish "127.0.0.1:$setup_port:8090" --volume "$PWD/secrets:/secrets" "$setup_image" \
-        -address 0.0.0.0:8090 -self "http://127.0.0.1:$setup_port" -owner "$owners" "${closes[@]}" < /dev/null) \
+        -address 0.0.0.0:8090 -self "http://127.0.0.1:$setup_port" -owner "$owners" ${closes[@]+"${closes[@]}"} < /dev/null) \
         || fail "the app was not created"
     as_root 'chmod 500 /secrets' < /dev/null
     read -r id slug <<< "$found"
