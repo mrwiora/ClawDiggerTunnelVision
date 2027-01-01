@@ -25,7 +25,6 @@ from clawdigger import (
     output,
     service,
     web,
-    webhook,
 )
 from clawdigger.analysers import NotInstalledError, OutputError
 from clawdigger.github import GitHub
@@ -113,11 +112,6 @@ def _add_service_commands(commands: argparse._SubParsersAction) -> None:
     programs = add("api", _api, "answer programs (REST) and language models (MCP) that have an access token")
     programs.add_argument("--address", default="127.0.0.1", help="IP address to listen on (default: %(default)s)")
     programs.add_argument("--port", type=int, default=8082, help="port to listen on (default: %(default)s)")
-    receiver = add("webhook", _webhook, "receive webhooks of GitHub and tell the service where to look")
-    receiver.add_argument("--address", default="127.0.0.1", help="IP address to listen on (default: %(default)s)")
-    receiver.add_argument("--port", type=int, default=webhook.PORT, help="port to listen on (default: %(default)s)")
-    receiver.add_argument("--secret-file", type=Path, default=Path("/run/secrets/webhook-secret"),
-                          help="file with the secret of the webhook (default: %(default)s)")
     add("status", _status, "show limits and the last jobs").add_argument(
         "--healthy", action="store_true", help="only tell by the exit code whether the service is alive")
     add("show", _show, "show the review of a job").add_argument("job", type=int)
@@ -190,14 +184,6 @@ def _api(args: argparse.Namespace) -> int:
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", stream=sys.stdout)
     api.serve(_settings(args), args.address, args.port)
-    return 0
-
-
-def _webhook(args: argparse.Namespace) -> int:
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", stream=sys.stdout)
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
-    secret = args.secret_file.read_text(encoding="utf-8").strip()
-    webhook.server(_settings(args), secret, (args.address, args.port)).serve_forever()
     return 0
 
 

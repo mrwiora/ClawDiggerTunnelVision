@@ -30,9 +30,10 @@ class Wake:
 
     def drop_others(self, repositories: Collection[str]) -> None:
         """Takes away the notes of repositories in which the service is not active. The receiver does not know which."""
+        active = {name.lower() for name in repositories}
         for note in self._folder.glob("*"):
-            if unquote(note.name) not in repositories:
+            if unquote(note.name) not in active:
                 note.unlink(missing_ok=True)
 
     def _note(self, repository: str) -> Path:
-        return self._folder / quote(repository, safe="")
+        return self._folder / quote(repository.lower(), safe="")
