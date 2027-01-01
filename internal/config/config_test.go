@@ -5,11 +5,13 @@ package config
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 const good = "github: {app_id: 7, private_key_file: /k}\nanthropic: {api_key_file: /m}\nrepositories: [a/b, c/D]\n"
@@ -127,6 +129,27 @@ func TestFilesThatPythonNeverSees(t *testing.T) {
 	}
 	if _, err := Load(path); err == nil || !strings.HasPrefix(err.Error(), path+", line 1: ") {
 		t.Error(err)
+	}
+}
+
+func TestLongListsDoNotTakeLong(t *testing.T) {
+	base, _ := Parse(good)
+	var file strings.Builder
+	file.WriteString("ignore: [")
+	for i := range 14_000 {
+		fmt.Fprintf(&file, "p%d,", i)
+	}
+	file.WriteString("x]\n")
+	for i := range maxUnknown {
+		fmt.Fprintf(&file, "u%d: 1\n", i)
+	}
+	before := time.Now()
+	found, err := base.ForRepository(Files[0], file.String())
+	if err != nil || len(found.Ignore) != len(Generated)+14_001 || len(found.Unknown) != maxUnknown {
+		t.Fatal(len(found.Ignore), len(found.Unknown), err)
+	}
+	if took := time.Since(before); took > 5*time.Second {
+		t.Error(took)
 	}
 }
 

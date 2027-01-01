@@ -87,7 +87,7 @@ REPOSITORIES = [
     *(f"rules: [{{file: {path}}}]\n" for path in (
         "rules/a.md", ".clawdigger/rules/../a.md", ".clawdigger/rules/./a.md", ".clawdigger/rules/b/../a.md", ".clawdigger/rules/.md", ".clawdigger/rules/a.txt",
         ".clawdigger/rules/..a.md", ".clawdigger/rules/a..md", ".clawdigger/rules/x/.md", ".clawdigger/rules//a.md", "/etc/passwd.md", "1")),
-    "rules: [cobol]\n", "rules: [cobol, kicad, fortran]\n", "rules: [{server: company}]\n", "rules: [{server: company, paths: [a]}, ears]\n",
+    "\"\": 1\n", "clean_code: {'': 1}\n", "rules: ['', kicad]\n", "rules: [cobol]\n", "rules: [cobol, kicad, fortran]\n", "rules: [{server: company}]\n", "rules: [{server: company, paths: [a]}, ears]\n",
     "rules: [{server: a, file: .clawdigger/rules/a.md}]\n", "clean_code: {colour: red}\n", "clean_code: {principles: [XY]}\n", "effort: huge\n",
     "approve: {never: true}\n", "approve: {enabled: true, until: {a: 1}}\n", "approval: false\n", "batch: [friends]\n", "batch: [friends, outside]\n",
     "? {a: b}\n: 1\n", "a b\\nc: 1\n", f"{'n' * 100}: 1\n", "x: 1\ny: 2\nz: [\n", "x: 1\nenabled: 7\n", "rules: [openssf]\n",
