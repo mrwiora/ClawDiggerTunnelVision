@@ -18,6 +18,14 @@ const begun = "EXISTS (SELECT 1 FROM answers WHERE job = jobs.id)"
 
 const nextInQueue = "(SELECT COALESCE(MAX(queued), 0) + 1 FROM jobs)"
 
+// Reasons of jobs that end without a review. The intake decides by them whether a job can wait again.
+const (
+	Closed = "the pull request is closed"
+	Paused = "the repository is paused"
+	Draft  = "the pull request is a draft"
+	Moved  = "the pull request has another commit now"
+)
+
 // Order is a wish for a review.
 type Order struct {
 	Repository int64
@@ -50,7 +58,7 @@ type Job struct {
 	Crashes  int
 	Attempts int    // that have failed
 	Reason   string // why it has waited
-	Begun    bool   // with the review, so it costs money already
+	Begun    bool   // answers of the model are paid already
 	Kept
 }
 
@@ -160,7 +168,7 @@ WHERE id = (
         AND other.id != next.id AND other.state = 'running' AND other.lease_until > ?)
     ORDER BY force DESC, number = 0, queued LIMIT 1)
 RETURNING id, lease, repository, number, head, target, title, body, author_group, comment, requested, force, deep, payer,
-    created, ready, crashes, attempts, reason, estimate > 0, model, marker, batched`,
+    created, ready, crashes, attempts, reason, `+begun+`, model, marker, batched`,
 			millis(now.Add(lease)), at, at, at).Scan(&job.Job, &job.number, &job.Repository, &job.Number, &job.Head, &job.Target,
 			&job.Title, &job.Body, &job.Group, &job.Comment, &job.Requested, &job.Force, &job.Deep, &job.Payer, &created, &ready, &job.Crashes,
 			&job.Attempts, &job.Reason, &job.Begun, &job.Model, &job.Marker, &batched)
@@ -214,6 +222,11 @@ func (s *Store) Retry(ctx context.Context, lease Lease, ready time.Time, reason 
 		}
 		return postpone(ctx, tx, lease, ready, reason)
 	})
+}
+
+// Forgive forgets the failures so far, before a wait that can take days. Errors on different days do not add up.
+func (s *Store) Forgive(ctx context.Context, lease Lease) error {
+	return s.held(ctx, lease, "attempts = 0")
 }
 
 // Renew brings a job up to date that has waited.

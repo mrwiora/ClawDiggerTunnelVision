@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"time"
@@ -105,8 +106,8 @@ func (w *Worker) Next(ctx context.Context, socket string) (bool, error) {
 	within, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	go w.stayAlive(within, cancel, job.Lease)
-	about := &review{worker: w, job: job, name: fmt.Sprintf("repository %d", job.Repository), socket: socket}
-	failed := about.run(within)
+	about := &review{worker: w, job: job, label: fmt.Sprintf("repository %d", job.Repository), socket: socket}
+	failed := about.safely(within)
 	if cause := context.Cause(within); cause != nil && ctx.Err() == nil {
 		failed = cause
 	}
@@ -114,6 +115,17 @@ func (w *Worker) Next(ctx context.Context, socket string) (bool, error) {
 	last, done := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer done()
 	return true, about.end(last, ctx.Err() != nil, failed)
+}
+
+// safely lets the other reviews go on, whatever one job does.
+func (r *review) safely(ctx context.Context) (failed error) {
+	defer func() {
+		if problem := recover(); problem != nil {
+			slog.Error("a bug", "job", r.job.Job, "problem", problem, "stack", string(debug.Stack()))
+			failed = errors.New("a bug in the worker, the log of the service says where")
+		}
+	}()
+	return r.run(ctx)
 }
 
 // stayAlive ends the work if another worker has the job.
@@ -148,7 +160,7 @@ func refused(reason string) error { return &notReviewed{state: "refused", reason
 
 // end writes down how it went. stopped: the service ends, which is no failure.
 func (r *review) end(ctx context.Context, stopped bool, failed error) error {
-	w, job, log := r.worker, r.job, slog.With("job", r.job.Job, "name", r.name)
+	w, job, log := r.worker, r.job, slog.With("job", r.job.Job, "name", r.label)
 	var decision *notReviewed
 	var pause *engine.Pause
 	switch {
@@ -161,6 +173,14 @@ func (r *review) end(ctx context.Context, stopped bool, failed error) error {
 		log.Info("no review", "state", decision.state, "reason", decision.reason)
 		if err := r.finish(ctx, decision); err != nil {
 			return err
+		}
+		if decision.reason == store.Paused {
+			// Only automatic reviews are made up for. The others can belong to a closed pull request.
+			if job.Requested {
+				return r.tell(ctx, false, false, "ClawDigger is paused for this repository and has not carried out the command. "+
+					"Write it again when the pause ends.")
+			}
+			return r.tell(ctx, false, false, "ClawDigger is paused for this repository. When the pause ends, it looks at this pull request by itself.")
 		}
 		if job.Requested || decision.state == "refused" {
 			return r.tell(ctx, decision.limit, decision.hard, "No review: {}.", decision.reason)
@@ -197,10 +217,15 @@ func (r *review) pause(ctx context.Context, pause *engine.Pause) error {
 		}
 		return r.tell(ctx, true, true, "No review: {}.", pause.Reason)
 	}
-	slog.Info("waits", "job", job.Job, "name", r.name, "reason", pause.Reason, "until", pause.Until)
+	slog.Info("waits", "job", job.Job, "name", r.label, "reason", pause.Reason, "until", pause.Until)
 	reason := pause.Reason
 	if pause.Limit {
 		reason = limitMark + reason
+	}
+	if reason == conflict {
+		if err := w.Store.Forgive(ctx, job.Lease); err != nil {
+			return err
+		}
 	}
 	if err := w.Store.Postpone(ctx, job.Lease, pause.Until, reason); err != nil {
 		return err
@@ -218,13 +243,8 @@ func (r *review) pause(ctx context.Context, pause *engine.Pause) error {
 // @relation(REV-051, scope=function)
 func (r *review) tell(ctx context.Context, limit, hard bool, text string, values ...any) error {
 	w, job := r.worker, r.job
-	if r.place == "" || job.Number == 0 || !w.repositories().Publishes(r.place) {
+	if r.repository == "" || job.Number == 0 || !w.repositories().Publishes(r.repository) {
 		return nil
-	}
-	if limit {
-		if news, err := w.Store.TellOnce(ctx, job.Repository, job.Number, text); err != nil || !news && !job.Requested {
-			return err
-		}
 	}
 	language := r.language
 	if language == "" {
@@ -248,6 +268,9 @@ func (r *review) tell(ctx context.Context, limit, hard bool, text string, values
 		}
 		order := command.Command{Name: "review", Deep: job.Deep, Force: true}
 		answer += " " + t.Say("`{}` starts it all the same.", "@"+strings.TrimSuffix(own, "[bot]")+" "+order.String())
+	}
+	if limit {
+		return w.Store.AddNoteOnce(ctx, job.Repository, job.Number, text, answer, job.Requested, w.Now())
 	}
 	return w.Store.AddNote(ctx, job.Repository, job.Number, answer, w.Now())
 }

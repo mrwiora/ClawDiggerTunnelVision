@@ -68,15 +68,18 @@ func (s *Store) Sizes(ctx context.Context, model string) (found []Size, err erro
 	return found, rows.Err()
 }
 
-// TellOnce says whether a pull request has not been told this yet.
-func (s *Store) TellOnce(ctx context.Context, repository int64, number int, text string) (bool, error) {
-	result, err := s.db.ExecContext(ctx, "INSERT INTO told (repository, number, text) VALUES (?, ?, ?) ON CONFLICT DO NOTHING", repository, number, text)
-	if err := changed(result, err, ErrUnknown); errors.Is(err, ErrUnknown) {
-		return false, nil
-	} else if err != nil {
-		return false, err
-	}
-	return true, nil
+// AddNoteOnce adds a note of this kind, except if the pull request was told that already since its last review. always: it
+// gets the note in any case, and the next one is no news.
+func (s *Store) AddNoteOnce(ctx context.Context, repository int64, number int, kind, text string, always bool, now time.Time) error {
+	return s.write(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		result, err := tx.ExecContext(ctx, "INSERT INTO told (repository, number, text) VALUES (?, ?, ?) ON CONFLICT DO NOTHING", repository, number, kind)
+		if err := changed(result, err, ErrUnknown); errors.Is(err, ErrUnknown) && !always {
+			return nil
+		} else if err != nil && !errors.Is(err, ErrUnknown) {
+			return err
+		}
+		return addNote(ctx, tx, repository, number, text, now)
+	})
 }
 
 // KeepReview ends the job with its result, which then waits to be written to the platform if publish is set.

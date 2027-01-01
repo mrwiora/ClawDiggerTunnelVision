@@ -425,7 +425,7 @@ func TestHardLimits(t *testing.T) {
 	if verdict := must[Verdict](t)(s.Begin(ctx, job.Lease, 5*Dollar, hard, start)); !verdict.Start {
 		t.Fatal(verdict)
 	}
-	if err := s.Spend(ctx, job.Lease, "m", 5*Dollar+Dollar/2, start); err != nil {
+	if err := s.Paid(ctx, job.Lease, "", "m", 5*Dollar+Dollar/2, Place{}, []byte("x"), start); err != nil {
 		t.Fatal(err)
 	}
 	// A review that has begun goes on, until a request could exceed the limit.
@@ -517,8 +517,10 @@ func TestReviewsThatHaveBegunDoNotHoldUpEachOther(t *testing.T) {
 			t.Fatal("no room for the estimate")
 		}
 	}
-	if err := s.Spend(ctx, jobs[0].Lease, "m", Dollar/2, start); err != nil {
-		t.Fatal(err)
+	for i, cost := range []Money{Dollar / 2, 0} {
+		if err := s.Paid(ctx, jobs[i].Lease, "", "m", cost, Place{}, []byte("x"), start); err != nil {
+			t.Fatal(err)
+		}
 	}
 	for _, job := range jobs {
 		if verdict := must[Verdict](t)(s.Begin(ctx, job.Lease, 3*Dollar/2, hard, start)); !verdict.Start {
@@ -912,14 +914,37 @@ func TestWhatAReviewKeeps(t *testing.T) {
 func TestSizesAndTold(t *testing.T) {
 	s, _ := filled(t, 1)
 	ctx, job := t.Context(), claim(t, s, start)
-	tell := func(want bool) {
+	tell := func(always bool, want int) {
 		t.Helper()
-		if news, err := s.TellOnce(ctx, job.Repository, job.Number, "limit"); news != want || err != nil {
-			t.Error(news, err)
+		if err := s.AddNoteOnce(ctx, job.Repository, job.Number, "limit", "text", always, start); err != nil {
+			t.Error(err)
+		}
+		found := 0
+		for {
+			note, err := s.NextNote(ctx, "https://github.com", start)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if note == nil {
+				break
+			}
+			if found++; always {
+				err = s.GiveUpNote(ctx, *note) // nobody has read it
+			} else {
+				err = s.RemoveNote(ctx, note.ID)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		if found != want {
+			t.Errorf("%d notes instead of %d", found, want)
 		}
 	}
-	tell(true)
-	tell(false)
+	tell(false, 1)
+	tell(false, 0)
+	tell(true, 1)
+	tell(false, 1)
 	if before, err := s.Before(ctx, job); before != nil || err != nil {
 		t.Error(before, err)
 	}
@@ -929,7 +954,7 @@ func TestSizesAndTold(t *testing.T) {
 	if err := s.KeepReview(ctx, job.Lease, Review{Base: "b", Unread: []string{"x"}, Model: "m", Lines: 9, Data: []byte("{}"), Text: "T"}, false, start); err != nil {
 		t.Fatal(err)
 	}
-	tell(true) // after a review, the next wait is news
+	tell(false, 1) // after a review, the next wait is news
 	if sizes, err := s.Sizes(ctx, "m"); err != nil || len(sizes) != 1 || sizes[0] != (Size{9, 7}) {
 		t.Error(sizes, err)
 	}

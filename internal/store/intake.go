@@ -224,6 +224,17 @@ func (s *Store) RemoveNote(ctx context.Context, note int64) error {
 	return err
 }
 
+// GiveUpNote that could not be written. Nobody has read it, so the next one about a limit is news again.
+func (s *Store) GiveUpNote(ctx context.Context, note Note) error {
+	return s.write(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM notes WHERE id = ?", note.ID); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, "DELETE FROM told WHERE repository = ? AND number = ?", note.RepositoryID, note.Number)
+		return err
+	})
+}
+
 // Texts are the translations into a language that are known.
 func (s *Store) Texts(ctx context.Context, language string) (map[string]string, error) {
 	rows, err := s.db.QueryContext(ctx, "SELECT text, translation FROM texts WHERE language = ?", language)

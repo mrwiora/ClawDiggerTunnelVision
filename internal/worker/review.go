@@ -25,10 +25,6 @@ import (
 
 // Reasons of jobs that wait or end without a review.
 const (
-	closed   = "the pull request is closed"
-	paused   = "the repository is paused"
-	draft    = "the pull request is a draft"
-	moved    = "the pull request has another commit now"
 	inactive = "the repository is not active any more"
 	conflict = "merge conflict with the target branch"
 )
@@ -44,12 +40,12 @@ const (
 
 // review is the work on one job. It is also the host of the engine.
 type review struct {
-	worker   *Worker
-	job      *store.Job
-	socket   string
-	name     string // for the log
-	place    string // name of the repository, once it is known
-	language string
+	worker     *Worker
+	job        *store.Job
+	socket     string
+	label      string // for the log
+	repository string // its name, once it is known
+	language   string
 
 	pull     *platform.Pull // nil: the review has begun, or a person wants it all the same
 	settings config.Review
@@ -76,7 +72,7 @@ func (r *review) run(ctx context.Context) error {
 	} else if err != nil {
 		return err
 	}
-	r.place, r.name = name, fmt.Sprintf("%s#%d", name, job.Number)
+	r.repository, r.label = name, fmt.Sprintf("%s#%d", name, job.Number)
 	if !r.begun {
 		if err := r.look(ctx, number); err != nil {
 			return err
@@ -106,15 +102,15 @@ func (r *review) run(ctx context.Context) error {
 // look asks the platform again, because the job can have waited for a long time. What has begun is finished in any case.
 func (r *review) look(ctx context.Context, number int64) error {
 	w, job := r.worker, r.job
-	if w.repositories().Access(r.place) != control.Full {
+	if w.repositories().Access(r.repository) != control.Full {
 		return skipped(inactive)
 	}
-	if _, isPaused, err := control.Folder(w.Settings.Control).PausedSince(r.place); err != nil {
+	if _, isPaused, err := control.Folder(w.Settings.Control).PausedSince(r.repository); err != nil {
 		return err
 	} else if isPaused {
-		return skipped(paused)
+		return skipped(store.Paused)
 	}
-	pull, err := w.Platform.Pull(ctx, r.place, job.Number)
+	pull, err := w.Platform.Pull(ctx, r.repository, job.Number)
 	if err != nil {
 		return err
 	}
@@ -126,14 +122,14 @@ func (r *review) look(ctx context.Context, number int64) error {
 	}
 	switch {
 	case !pull.Open:
-		return skipped(closed)
+		return skipped(store.Closed)
 	case pull.Head != job.Head:
-		return skipped(moved)
+		return skipped(store.Moved)
 	case pull.Draft:
-		return skipped(draft)
+		return skipped(store.Draft)
 	}
 	r.pull = &pull
-	target, err := w.Platform.NewestCommit(ctx, r.place, pull.BaseBranch) // it can have gone on, or be another one now
+	target, err := w.Platform.NewestCommit(ctx, r.repository, pull.BaseBranch) // it can have gone on, or be another one now
 	if err != nil {
 		return err
 	}
@@ -331,10 +327,10 @@ func (r *review) lead(ctx context.Context, repository *mirror.Repository, task e
 		return skipped(result.Skip)
 	}
 	if err := w.Store.KeepReview(ctx, job.Lease, store.Review{Base: r.base, Unread: r.plan.Unread, Findings: result.Findings, Model: r.kept.Model,
-		Lines: result.Lines, Data: result.Review, Text: result.Text}, w.repositories().Publishes(r.place), w.Now()); err != nil {
+		Lines: result.Lines, Data: result.Review, Text: result.Text}, w.repositories().Publishes(r.repository), w.Now()); err != nil {
 		return err
 	}
-	slog.Info("reviewed", "job", job.Job, "name", r.name, "findings", result.Findings)
+	slog.Info("reviewed", "job", job.Job, "name", r.label, "findings", result.Findings)
 	return nil
 }
 
@@ -376,7 +372,7 @@ func (r *review) Plan(ctx context.Context, plan engine.Plan) error {
 	if r.begun {
 		return nil
 	}
-	slog.Info("a review starts", "job", job.Job, "name", r.name, "model", r.kept.Model, "batches", r.batched(), "lines", plan.Lines, "estimate", dollars)
+	slog.Info("a review starts", "job", job.Job, "name", r.label, "model", r.kept.Model, "batches", r.batched(), "lines", plan.Lines, "estimate", dollars)
 	return w.Store.Keep(ctx, job.Lease, r.kept)
 }
 
@@ -391,7 +387,7 @@ func (r *review) estimate(ctx context.Context, lines int) (money.Money, error) {
 	}
 	dollars, err := model.Estimate(r.kept.Model, lines, earlier)
 	if r.batched() {
-		dollars = (dollars + 1) / 2
+		dollars = model.InBatch(dollars)
 	}
 	return dollars, err
 }

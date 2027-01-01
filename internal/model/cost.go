@@ -50,9 +50,16 @@ func Cost(name string, used Usage, batched bool) (money.Money, error) {
 	// In quarters of a cent per million tokens, so that all of it stays exact.
 	sum := 4*(used.Input*cost.input+used.Output*cost.output+used.Read*cost.read) + 5*(used.Write-used.WriteHour)*cost.input +
 		8*used.WriteHour*cost.input
-	share := int64(400)
 	if batched {
-		share *= 2
+		return money.Money(up(sum, 400*batchShare)), nil
 	}
-	return money.Money((sum + share - 1) / share), nil
+	return money.Money(up(sum, 400)), nil
 }
+
+const batchShare = 2 // a batch costs the whole price divided by this
+
+// InBatch gives what a batch costs instead of this.
+func InBatch(whole money.Money) money.Money { return money.Money(up(int64(whole), batchShare)) }
+
+// up divides and rounds up.
+func up(sum, by int64) int64 { return (sum + by - 1) / by }

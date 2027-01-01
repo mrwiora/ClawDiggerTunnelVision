@@ -145,11 +145,7 @@ func (p Policy) Read(raw json.RawMessage) (*Request, error) {
 		worst.WriteHour = size
 	}
 	most, err := model.Cost(p.Model, worst, false)
-	if err != nil {
-		return nil, err
-	}
-	batched, err := model.Cost(p.Model, worst, true)
-	return &Request{clean, most, batched}, err
+	return &Request{clean, most, model.InBatch(most)}, err
 }
 
 func (p Policy) cache(found *cache) error {

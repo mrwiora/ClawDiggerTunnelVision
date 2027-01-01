@@ -83,8 +83,8 @@ func TestSession(t *testing.T) {
 	list := `{"ask":"list","name":"rustsec"}`
 	with := &host{}
 	result, err, answers := play(t, with, planned, `{"tell":"progress","progress":{"steps":["a"],"done":1,"found":[],"dropped":[],"decided":false}}`, message, check, list,
-		`{"result":{"review":{"x":1},"text":"T","lines":7,"findings":2}}`)
-	if err != nil || result.Text != "T" || result.Lines != 7 || result.Findings != 2 || string(result.Review) != `{"x":1}` {
+		`{"result":{"review":{"findings":[{},{"a":1}]},"text":"T","lines":7,"findings":2}}`)
+	if err != nil || result.Text != "T" || result.Lines != 7 || result.Findings != 2 || string(result.Review) != `{"findings":[{},{"a":1}]}` {
 		t.Fatal(result, err)
 	}
 	if want := []string{"plan {Unread:[a] Same:false Free:false Skip: Lines:7}", "progress 1", "message", "check {3 map[a.py:eA==]}", "list rustsec"}; !reflect.DeepEqual(with.seen, want) {
@@ -121,7 +121,9 @@ func TestHostileEngine(t *testing.T) {
 	for name, lines := range map[string][]string{
 		"nothing": {}, "no JSON": {"x"}, "unknown": {"{}"}, "unknown question": {planned, `{"ask":"key"}`}, "before the plan": {message},
 		"two plans": {planned, planned}, "no plan": {`{"result":{"skip":"x"}}`}, "no review": {planned, `{"result":{"text":"x"}}`},
-		"negative": {planned, `{"result":{"review":{},"findings":-1}}`}, "goes on": {planned, `{"result":{"skip":"x"}}`, message},
+		"no finding": {planned, `{"result":{"review":{"findings":[null]},"findings":1}}`}, "other findings": {planned, `{"result":{"review":{"findings":[{}]},"findings":2}}`},
+		"findings of another kind": {planned, `{"result":{"review":{"findings":{}},"findings":0}}`},
+		"negative":                 {planned, `{"result":{"review":{},"findings":-1}}`}, "goes on": {planned, `{"result":{"skip":"x"}}`, message},
 		"negative plan": {`{"ask":"plan","lines":-1}`}, "no analyser": {planned, `{"ask":"check"}`}, "bad analyser": {planned, `{"ask":"check","job":{"number":-1}}`},
 		"bad request": {planned, `{"ask":"message","request":{"tools":[{"type":"web_fetch_20260318"}]}}`}, "only a result": {planned, `{"result":null}`}, "many": many,
 	} {

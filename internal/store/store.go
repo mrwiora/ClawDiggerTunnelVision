@@ -62,7 +62,7 @@ CREATE TABLE jobs (
     lease_until INTEGER NOT NULL DEFAULT 0,
     crashes INTEGER NOT NULL DEFAULT 0,
     attempts INTEGER NOT NULL DEFAULT 0, -- that have failed one after the other
-    estimate INTEGER NOT NULL DEFAULT 0 CHECK (estimate >= 0), -- of the whole review, 0: it has not begun
+    estimate INTEGER NOT NULL DEFAULT 0 CHECK (estimate >= 0), -- of the whole review, 0: nothing is reserved
     -- What stays the same from the beginning to the end of a review, also if the settings change. Otherwise its answers so
     -- far would not fit any more. "marker" separates text of strangers in the requests, and "batched" is when it has begun
     -- with batches, 0: without.

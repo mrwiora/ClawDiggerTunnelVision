@@ -299,9 +299,9 @@ func TestReasonsAgainstAReview(t *testing.T) {
 		state, reason string
 		note          string
 	}{
-		"closed":           {func(w *world) { w.pull.Open = false }, "skipped", closed, ""},
-		"draft":            {func(w *world) { w.pull.Draft = true }, "skipped", draft, ""},
-		"moved":            {func(w *world) { w.pull.Head = strings.Repeat("1", 40) }, "skipped", moved, ""},
+		"closed":           {func(w *world) { w.pull.Open = false }, "skipped", store.Closed, ""},
+		"draft":            {func(w *world) { w.pull.Draft = true }, "skipped", store.Draft, ""},
+		"moved":            {func(w *world) { w.pull.Head = strings.Repeat("1", 40) }, "skipped", store.Moved, ""},
 		"other repository": {func(w *world) { w.pull.RepositoryNumber = 1 }, "waiting", "another repository", ""},
 		"unknown number":   {func(w *world) { w.pull.RepositoryNumber = 0 }, "waiting", "another repository", ""},
 		"not active":       {func(w *world) { w.Settings.Repositories = nil }, "skipped", inactive, ""},
@@ -457,4 +457,56 @@ func TestSeveralAtOnce(t *testing.T) {
 	if most != 2 || len(w.tasks) != 4 {
 		t.Error(most, len(w.tasks))
 	}
+}
+
+func TestWithoutAnAnswerNothingHasBegun(t *testing.T) {
+	w := begin(t, "")
+	w.script = w.reviewed
+	w.add(nil)
+	w.next() // the first request already fails
+	w.state("waiting", "busy", "")
+	w.now = w.now.Add(retries[0])
+	if err := os.WriteFile(filepath.Join(w.Settings.Control, "pause-a%2Fb"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	asked := len(w.asked)
+	w.next()
+	w.state("skipped", store.Paused, "When the pause ends, it looks at this pull request by itself.")
+	if len(w.asked) != asked {
+		t.Error("a paused repository costs money")
+	}
+	w.add(func(order *store.Order) { order.Requested = true })
+	w.next()
+	w.state("skipped", store.Paused, "Write it again when the pause ends.")
+}
+
+func TestErrorsOnDifferentDaysDoNotAddUp(t *testing.T) {
+	w := begin(t, "")
+	w.script = w.reviewed
+	w.add(nil)
+	yes, no := true, false
+	for range len(retries) + 2 {
+		w.pull.Conflict = &no
+		w.next()
+		w.state("waiting", "busy", "")
+		w.now = w.now.Add(retries[0])
+		w.pull.Conflict = &yes
+		w.next()
+		w.state("waiting", conflict, "")
+		w.now = w.now.Add(conflictPoll)
+	}
+}
+
+func TestABugEndsOnlyOneReview(t *testing.T) {
+	w := begin(t, "")
+	w.script = w.reviewed
+	w.Lists = nil
+	w.script = func(_ map[string]any, say func(string) string) string {
+		say(plan)
+		say(`{"ask":"list","name":"rustsec"}`)
+		return `{"result":{"skip":"x"}}`
+	}
+	w.add(nil)
+	w.next()
+	w.state("waiting", "a bug in the worker", "")
 }
