@@ -104,10 +104,10 @@ RETURNING id, lease, repository, number, head, requested, force, deep, payer, cr
 		job.Created, job.Ready = time.UnixMilli(created), time.UnixMilli(ready)
 		found = job
 		// An earlier worker of this pull request gave no sign of life. If it was only slow, it has to stop now.
-		_, err = tx.ExecContext(ctx, "UPDATE jobs SET lease = lease + 1, crashes = crashes + 1, "+
-			"state = IIF(queued < (SELECT queued FROM jobs WHERE id = ?1), 'superseded', 'waiting'), reason = IIF(queued < (SELECT queued FROM jobs WHERE id = ?1), 'a newer job replaced it', ''), "+
-			"estimate = IIF(queued < (SELECT queued FROM jobs WHERE id = ?1), 0, estimate) WHERE repository = ?2 AND number = ?3 AND id != ?1 AND state = 'running'",
-			job.Job, job.Repository, job.Number)
+		_, err = tx.ExecContext(ctx, "UPDATE jobs SET lease = lease + 1, crashes = crashes + 1, (state, reason, estimate) = "+
+			"(SELECT IIF(older, 'superseded', 'waiting'), IIF(older, 'a newer job replaced it', ''), IIF(older, 0, jobs.estimate) "+
+			"FROM (SELECT jobs.queued < (SELECT queued FROM jobs WHERE id = ?1) AS older)) "+
+			"WHERE repository = ?2 AND number = ?3 AND id <> ?1 AND state = 'running'", job.Job, job.Repository, job.Number)
 		return err
 	})
 	if err != nil {
