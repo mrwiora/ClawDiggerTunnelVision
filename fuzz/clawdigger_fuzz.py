@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import re
 import sys
-from pathlib import Path
 from types import SimpleNamespace
 
 import atheris
@@ -32,7 +31,7 @@ with atheris.instrument_imports(include=["clawdigger"]):
     )
     from clawdigger.snapshot import split_lines
 
-SETTINGS = settings.Settings(app_id=1, private_key_file=Path("key.pem"), repositories=("owner/name",))
+SETTINGS = settings.Settings(app_id=1, repositories=("owner/name",))
 #: Between the state before and after the change.
 BORDER = b"\n=====\n"
 
