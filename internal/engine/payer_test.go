@@ -334,15 +334,22 @@ func TestBatchesCountUntilTheirCostIsKnown(t *testing.T) {
 }
 
 func TestBatchThatMayExist(t *testing.T) {
-	for status, cost := range map[int]money.Money{0: store.Dollar / 2, 500: store.Dollar / 2, 502: store.Dollar / 2, 529: 0, 429: 0, 400: 0} {
+	for _, one := range []struct {
+		claude.Error
+		cost money.Money
+	}{
+		{claude.Error{}, store.Dollar / 2}, {claude.Error{Status: 500}, store.Dollar / 2}, {claude.Error{Status: 502}, store.Dollar / 2},
+		{claude.Error{Status: 529}, 0}, {claude.Error{Status: 429}, 0}, {claude.Error{Status: 400}, 0},
+		{claude.Error{NotSent: true}, 0}, {claude.Error{Status: 502, NotSent: true}, 0}, // an outage must not fill the limits
+	} {
 		w := begin(t)
-		w.api.problem = &claude.Error{Status: status}
+		w.api.problem = &one.Error
 		payer := w.payer()
 		payer.Batch = true
 		if _, err := payer.Message(t.Context(), ask("1")); err == nil {
-			t.Error(status, "is an answer")
+			t.Error(one, "is an answer")
 		}
-		w.spent(cost)
+		w.spent(one.cost)
 	}
 }
 
