@@ -99,6 +99,9 @@
       "**/pnpm-lock.yaml",
       "**/go.sum",
       "**/gradle.lockfile",
+      "**/.terraform.lock.hcl",
+      "**/packages.lock.json",
+      "**/Package.resolved",
       "**/*.min.js",
       "**/*.min.css",
       "**/*.map"
@@ -108,6 +111,8 @@
      "need_parent": null,
      "not_approved": [
       ".github/**",
+      "CODEOWNERS",
+      "docs/CODEOWNERS",
       ".clawdigger.yml",
       ".clawdigger/**",
       "**/migrations/**",
@@ -140,7 +145,9 @@
       "YAGNI",
       "COMP"
      ],
-     "rules": [],
+     "rules": [
+      "openssf"
+     ],
      "scope_limits": {
       "long_function": 40,
       "max_places": 5,
@@ -255,6 +262,9 @@
       "**/pnpm-lock.yaml",
       "**/go.sum",
       "**/gradle.lockfile",
+      "**/.terraform.lock.hcl",
+      "**/packages.lock.json",
+      "**/Package.resolved",
       "**/*.min.js",
       "**/*.min.css",
       "**/*.map"
@@ -264,6 +274,8 @@
      "need_parent": null,
      "not_approved": [
       ".github/**",
+      "CODEOWNERS",
+      "docs/CODEOWNERS",
       ".clawdigger.yml",
       ".clawdigger/**",
       "**/migrations/**",
@@ -296,7 +308,9 @@
       "YAGNI",
       "COMP"
      ],
-     "rules": [],
+     "rules": [
+      "openssf"
+     ],
      "scope_limits": {
       "long_function": 40,
       "max_places": 5,
@@ -403,6 +417,9 @@
       "**/pnpm-lock.yaml",
       "**/go.sum",
       "**/gradle.lockfile",
+      "**/.terraform.lock.hcl",
+      "**/packages.lock.json",
+      "**/Package.resolved",
       "**/*.min.js",
       "**/*.min.css",
       "**/*.map"
@@ -412,6 +429,8 @@
      "need_parent": null,
      "not_approved": [
       ".github/**",
+      "CODEOWNERS",
+      "docs/CODEOWNERS",
       ".clawdigger.yml",
       ".clawdigger/**",
       "**/migrations/**",
@@ -444,7 +463,9 @@
       "YAGNI",
       "COMP"
      ],
-     "rules": [],
+     "rules": [
+      "openssf"
+     ],
      "scope_limits": {
       "long_function": 40,
       "max_places": 5,
@@ -479,7 +500,7 @@
     "web_names": [],
     "whole_start": "04:00"
    },
-   "text": "# Settings of this installation. Copy the file to clawdigger.yml and adapt it.\n# Lines that begin with \"#\" show the defaults or an example.\n\ngithub:\n  # Your own GitHub App, see docs/installation.md.\n  app_id: 123456\n  private_key_file: /run/secrets/github-app.pem\n  # Only for a self-hosted GitHub Enterprise Server. Without this line: github.com.\n  # url: https://github.example.com\n\nanthropic:\n  api_key_file: /run/secrets/anthropic-api-key\n\n# These repositories are reviewed. The app must be installed there. Others in which it is\n# installed can be activated on the web page.\nrepositories:\n  - owner/name\n\n# In these repositories the service writes a guide and a review into the pull request.\n# The app needs the permission \"Pull requests: Read and write\" there. Without this\n# line, the results only stand in the database. A review of a whole repository becomes an\n# issue there, see the installation guide.\n# publish: []\n\n# Model that describes the change in the guide. It costs about a cent.\n# guide:\n#   model: claude-haiku-5-5\n\n# Model of \"@clawdigger review deep\". It reads the whole change again and costs more.\n# deep:\n#   model: claude-opus-5-6\n\n# The web page answers under the IP address and under these names. How to switch it on:\n# docs/installation.md. It refuses all other names, so that no foreign web page can read it.\n# web:\n#   names: []\n#   # The page only starts with a sign-in: GitHub, a password or both, see docs/installation.md.\n#   # \"open_to_everyone: true\" in its place lets everybody who reaches the page read all findings,\n#   # change what is reviewed and spend money up to the limits.\n#   # address: https://clawdigger.example.com   # as in the browser, needed for GitHub.\n#   #                                         # A waiting check on GitHub links to it\n#   # sign_in:\n#   #   github:\n#   #     client_id: Iv23...                    # of your GitHub App\n#   #     client_secret_file: /run/web-secrets/github-client-secret\n#   #     accounts: [your-name]                 # only these GitHub accounts\n#   #   password:\n#   #     name: admin\n#   #     hash: v1:...                          # docker compose run --rm --no-deps web password\n\n# Names under which the API and the MCP server answer, besides the IP address. They need the sign-in\n# of the web page, see docs/installation.md.\n# api:\n#   names: []\n\n# Whose pull requests are reviewed: maintainers, collaborators, outside.\n# Single accounts by their name on GitHub or by their number, which never changes:\n# gh api users/NAME --jq .id   A name that only consists of digits needs quotes.\n# people:\n#   authors: [maintainers]\n#   allow: []\n#   block: []\n#   commands: [maintainers]   # who may write commands such as \"@clawdigger review\" in comments\n#   deep: [maintainers]       # who may also start a review with the better model\n\n# Dollars. A review only starts if its estimate fits. With a soft limit it is then always finished, and\n# \"@clawdigger review force\" goes beyond it. Nothing goes beyond a hard limit: the service checks it before every\n# request to Claude, and a review that runs waits until there is room again.\n# limits:\n#   five_hours: 6\n#   week: 23\n#   month: 100\n#   month_starts_on: 1\n#   hard: []          # which ones are hard, for example [month] or [five_hours, week, month]\n\n# Models that a repository can choose in its .clawdigger.yml.\n# models: [claude-sonnet-5-6]\n\n# Defaults for all repositories. A repository can change them in .clawdigger.yml.\n# Only there it can also choose another language than English.\n# review:\n#   model: claude-sonnet-5-6\n#   effort: medium\n#   clean_code:\n#     enabled: true\n#     principles: [DRY, KISS, BOO, FCOI, IOSP, RCA, SLA, SRP, SOC, SCC, ISP, DIP,\n#                  LSP, POLA, IHP, OCP, TDA, LOD, IRD, YAGNI, COMP]\n#   ignore: []\n#   # Requirements in StrictDoc: patterns of the UIDs that need a parent. Without this\n#   # line, the other requirements of the same document decide.\n#   # requirements:\n#   #   need_parent: [SYS-*]\n#   #   # Check whether the status of a requirement fits the change. The names of the stages\n#   #   # stand in clawdigger_default.yml.\n#   #   status: {enabled: false}\n#   #   # Check whether @relation markers cover a sensible amount of code.\n#   #   scope: {enabled: false}\n#   # Additional rules, all switched off by default. Better switch them on in the\n#   # .clawdigger.yml of the repositories that need them.\n#   # Possible: kicad, vhdl, embedded, freertos, arduino, automotive,\n#   # for written requirements: ears, sophist, incose, iso29148,\n#   # and for the criteria of the OpenSSF: openssf\n#   rules: []\n#   # Whose automatic reviews use the Batch API: half the price, but the result\n#   # comes after hours. \"batch: []\" switches it off. Requested reviews never wait.\n#   batch: [outside]\n#   # After a review, every further push starts a review of the new part. It costs less\n#   # than the first one, but still about half a dollar.\n#   after_push: true\n#   # Approve pull requests once every finding is done and the checks are green. An approval can\n#   # count for the rules of a branch. Read docs/installation.md first. Better switch it on in the\n#   # .clawdigger.yml of single repositories. Changes to \"not_files\" are left to a person.\n#   approve:\n#     enabled: false\n#     not_files: [.github/**, .clawdigger.yml, .clawdigger/**, \"**/migrations/**\", \"**/*.sql\", \"**/*.tf\"]\n\n# Seconds between two questions to GitHub, and minutes without a push before a review.\n# poll_seconds: 60\n# quiet_minutes: 5\n# Shorter, once every open finding of the last review has a reply or is closed.\n# quiet_minutes_answered: 1\n\n# Time that the web page suggests for \"Start scheduled\", in the time zone of the container (TZ).\n# whole_repository:\n#   start_at: \"04:00\"\n\n# Fits to compose.yml.\ndata: /data\ncheckers: /run/clawdigger/checkers.sock\n"
+   "text": "# Settings of this installation. Copy the file to clawdigger.yml and adapt it.\n# Lines that begin with \"#\" show the defaults or an example.\n\ngithub:\n  # Your own GitHub App, see docs/installation.md.\n  app_id: 123456\n  private_key_file: /run/secrets/github-app.pem\n  # Only for a self-hosted GitHub Enterprise Server. Without this line: github.com.\n  # url: https://github.example.com\n\nanthropic:\n  api_key_file: /run/secrets/anthropic-api-key\n\n# These repositories are reviewed. The app must be installed there. Others in which it is\n# installed can be activated on the web page.\nrepositories:\n  - owner/name\n\n# In these repositories the service writes a guide and a review into the pull request.\n# The app needs the permission \"Pull requests: Read and write\" there. Without this\n# line, the results only stand in the database. A review of a whole repository becomes an\n# issue there, see the installation guide.\n# publish: []\n\n# Model that describes the change in the guide. It costs about a cent.\n# guide:\n#   model: claude-haiku-5-5\n\n# Model of \"@clawdigger review deep\". It reads the whole change again and costs more.\n# deep:\n#   model: claude-opus-5-6\n\n# The web page answers under the IP address and under these names. How to switch it on:\n# docs/installation.md. It refuses all other names, so that no foreign web page can read it.\n# web:\n#   names: []\n#   # The page only starts with a sign-in: GitHub, a password or both, see docs/installation.md.\n#   # \"open_to_everyone: true\" in its place lets everybody who reaches the page read all findings,\n#   # change what is reviewed and spend money up to the limits.\n#   # address: https://clawdigger.example.com   # as in the browser, needed for GitHub.\n#   #                                         # A waiting check on GitHub links to it\n#   # sign_in:\n#   #   github:\n#   #     client_id: Iv23...                    # of your GitHub App\n#   #     client_secret_file: /run/web-secrets/github-client-secret\n#   #     accounts: [your-name]                 # only these GitHub accounts\n#   #   password:\n#   #     name: admin\n#   #     hash: v1:...                          # docker compose run --rm --no-deps web password\n\n# Names under which the API and the MCP server answer, besides the IP address. They need the sign-in\n# of the web page, see docs/installation.md.\n# api:\n#   names: []\n\n# Whose pull requests are reviewed: maintainers, collaborators, outside.\n# Single accounts by their name on GitHub or by their number, which never changes:\n# gh api users/NAME --jq .id   A name that only consists of digits needs quotes.\n# people:\n#   authors: [maintainers]\n#   allow: []\n#   block: []\n#   commands: [maintainers]   # who may write commands such as \"@clawdigger review\" in comments\n#   deep: [maintainers]       # who may also start a review with the better model\n\n# Dollars. A review only starts if its estimate fits. With a soft limit it is then always finished, and\n# \"@clawdigger review force\" goes beyond it. Nothing goes beyond a hard limit: the service checks it before every\n# request to Claude, and a review that runs waits until there is room again.\n# limits:\n#   five_hours: 6\n#   week: 23\n#   month: 100\n#   month_starts_on: 1\n#   hard: []          # which ones are hard, for example [month] or [five_hours, week, month]\n\n# Models that a repository can choose in its .clawdigger.yml.\n# models: [claude-sonnet-5-6]\n\n# Defaults for all repositories. A repository can change them in .clawdigger.yml.\n# Only there it can also choose another language than English.\n# review:\n#   model: claude-sonnet-5-6\n#   effort: medium\n#   clean_code:\n#     enabled: true\n#     principles: [DRY, KISS, BOO, FCOI, IOSP, RCA, SLA, SRP, SOC, SCC, ISP, DIP,\n#                  LSP, POLA, IHP, OCP, TDA, LOD, IRD, YAGNI, COMP]\n#   ignore: []\n#   # Requirements in StrictDoc: patterns of the UIDs that need a parent. Without this\n#   # line, the other requirements of the same document decide.\n#   # requirements:\n#   #   need_parent: [SYS-*]\n#   #   # Check whether the status of a requirement fits the change. The names of the stages\n#   #   # stand in clawdigger_default.yml.\n#   #   status: {enabled: false}\n#   #   # Check whether @relation markers cover a sensible amount of code.\n#   #   scope: {enabled: false}\n#   # Additional rules. By default, only those for the criteria of the OpenSSF are switched on. Better switch\n#   # on others in the .clawdigger.yml of the repositories that need them. A list there replaces this one.\n#   # Possible: kicad, vhdl, embedded, freertos, arduino, automotive,\n#   # for written requirements: ears, sophist, incose, iso29148,\n#   # and for the criteria of the OpenSSF: openssf\n#   rules: [openssf]\n#   # Whose automatic reviews use the Batch API: half the price, but the result\n#   # comes after hours. \"batch: []\" switches it off. Requested reviews never wait.\n#   batch: [outside]\n#   # After a review, every further push starts a review of the new part. It costs less\n#   # than the first one, but still about half a dollar.\n#   after_push: true\n#   # Approve pull requests once every finding is done and the checks are green. An approval can\n#   # count for the rules of a branch. Read docs/installation.md first. Better switch it on in the\n#   # .clawdigger.yml of single repositories. Changes to \"not_files\" are left to a person.\n#   approve:\n#     enabled: false\n#     not_files: [.github/**, CODEOWNERS, docs/CODEOWNERS, .clawdigger.yml, .clawdigger/**, \"**/migrations/**\", \"**/*.sql\", \"**/*.tf\"]\n\n# Seconds between two questions to GitHub, and minutes without a push before a review.\n# poll_seconds: 60\n# quiet_minutes: 5\n# Shorter, once every open finding of the last review has a reply or is closed.\n# quiet_minutes_answered: 1\n\n# Time that the web page suggests for \"Start scheduled\", in the time zone of the container (TZ).\n# whole_repository:\n#   start_at: \"04:00\"\n\n# Fits to compose.yml.\ndata: /data\ncheckers: /run/clawdigger/checkers.sock\n"
   },
   {
    "error": "line 1: expected a whole number from 1 to 1000000000000",
@@ -551,6 +572,9 @@
       "**/pnpm-lock.yaml",
       "**/go.sum",
       "**/gradle.lockfile",
+      "**/.terraform.lock.hcl",
+      "**/packages.lock.json",
+      "**/Package.resolved",
       "**/*.min.js",
       "**/*.min.css",
       "**/*.map"
@@ -560,6 +584,8 @@
      "need_parent": null,
      "not_approved": [
       ".github/**",
+      "CODEOWNERS",
+      "docs/CODEOWNERS",
       ".clawdigger.yml",
       ".clawdigger/**",
       "**/migrations/**",
@@ -592,7 +618,9 @@
       "YAGNI",
       "COMP"
      ],
-     "rules": [],
+     "rules": [
+      "openssf"
+     ],
      "scope_limits": {
       "long_function": 40,
       "max_places": 5,
@@ -711,6 +739,9 @@
       "**/pnpm-lock.yaml",
       "**/go.sum",
       "**/gradle.lockfile",
+      "**/.terraform.lock.hcl",
+      "**/packages.lock.json",
+      "**/Package.resolved",
       "**/*.min.js",
       "**/*.min.css",
       "**/*.map"
@@ -720,6 +751,8 @@
      "need_parent": null,
      "not_approved": [
       ".github/**",
+      "CODEOWNERS",
+      "docs/CODEOWNERS",
       ".clawdigger.yml",
       ".clawdigger/**",
       "**/migrations/**",
@@ -752,7 +785,9 @@
       "YAGNI",
       "COMP"
      ],
-     "rules": [],
+     "rules": [
+      "openssf"
+     ],
      "scope_limits": {
       "long_function": 40,
       "max_places": 5,
@@ -863,6 +898,9 @@
       "**/pnpm-lock.yaml",
       "**/go.sum",
       "**/gradle.lockfile",
+      "**/.terraform.lock.hcl",
+      "**/packages.lock.json",
+      "**/Package.resolved",
       "**/*.min.js",
       "**/*.min.css",
       "**/*.map"
@@ -872,6 +910,8 @@
      "need_parent": null,
      "not_approved": [
       ".github/**",
+      "CODEOWNERS",
+      "docs/CODEOWNERS",
       ".clawdigger.yml",
       ".clawdigger/**",
       "**/migrations/**",
@@ -904,7 +944,9 @@
       "YAGNI",
       "COMP"
      ],
-     "rules": [],
+     "rules": [
+      "openssf"
+     ],
      "scope_limits": {
       "long_function": 40,
       "max_places": 5,
@@ -1003,6 +1045,9 @@
       "**/pnpm-lock.yaml",
       "**/go.sum",
       "**/gradle.lockfile",
+      "**/.terraform.lock.hcl",
+      "**/packages.lock.json",
+      "**/Package.resolved",
       "**/*.min.js",
       "**/*.min.css",
       "**/*.map"
@@ -1012,6 +1057,8 @@
      "need_parent": null,
      "not_approved": [
       ".github/**",
+      "CODEOWNERS",
+      "docs/CODEOWNERS",
       ".clawdigger.yml",
       ".clawdigger/**",
       "**/migrations/**",
@@ -1044,7 +1091,9 @@
       "YAGNI",
       "COMP"
      ],
-     "rules": [],
+     "rules": [
+      "openssf"
+     ],
      "scope_limits": {
       "long_function": 40,
       "max_places": 5,
@@ -1194,6 +1243,9 @@
       "**/pnpm-lock.yaml",
       "**/go.sum",
       "**/gradle.lockfile",
+      "**/.terraform.lock.hcl",
+      "**/packages.lock.json",
+      "**/Package.resolved",
       "**/*.min.js",
       "**/*.min.css",
       "**/*.map"
@@ -1203,6 +1255,8 @@
      "need_parent": null,
      "not_approved": [
       ".github/**",
+      "CODEOWNERS",
+      "docs/CODEOWNERS",
       ".clawdigger.yml",
       ".clawdigger/**",
       "**/migrations/**",
@@ -1235,7 +1289,9 @@
       "YAGNI",
       "COMP"
      ],
-     "rules": [],
+     "rules": [
+      "openssf"
+     ],
      "scope_limits": {
       "long_function": 40,
       "max_places": 5,
@@ -1346,6 +1402,9 @@
       "**/pnpm-lock.yaml",
       "**/go.sum",
       "**/gradle.lockfile",
+      "**/.terraform.lock.hcl",
+      "**/packages.lock.json",
+      "**/Package.resolved",
       "**/*.min.js",
       "**/*.min.css",
       "**/*.map"
@@ -1355,6 +1414,8 @@
      "need_parent": null,
      "not_approved": [
       ".github/**",
+      "CODEOWNERS",
+      "docs/CODEOWNERS",
       ".clawdigger.yml",
       ".clawdigger/**",
       "**/migrations/**",
@@ -1387,7 +1448,9 @@
       "YAGNI",
       "COMP"
      ],
-     "rules": [],
+     "rules": [
+      "openssf"
+     ],
      "scope_limits": {
       "long_function": 40,
       "max_places": 5,
@@ -1492,6 +1555,9 @@
       "**/pnpm-lock.yaml",
       "**/go.sum",
       "**/gradle.lockfile",
+      "**/.terraform.lock.hcl",
+      "**/packages.lock.json",
+      "**/Package.resolved",
       "**/*.min.js",
       "**/*.min.css",
       "**/*.map"
@@ -1501,6 +1567,8 @@
      "need_parent": null,
      "not_approved": [
       ".github/**",
+      "CODEOWNERS",
+      "docs/CODEOWNERS",
       ".clawdigger.yml",
       ".clawdigger/**",
       "**/migrations/**",
@@ -1533,7 +1601,9 @@
       "YAGNI",
       "COMP"
      ],
-     "rules": [],
+     "rules": [
+      "openssf"
+     ],
      "scope_limits": {
       "long_function": 40,
       "max_places": 5,
@@ -1640,6 +1710,9 @@
       "**/pnpm-lock.yaml",
       "**/go.sum",
       "**/gradle.lockfile",
+      "**/.terraform.lock.hcl",
+      "**/packages.lock.json",
+      "**/Package.resolved",
       "**/*.min.js",
       "**/*.min.css",
       "**/*.map"
@@ -1649,6 +1722,8 @@
      "need_parent": null,
      "not_approved": [
       ".github/**",
+      "CODEOWNERS",
+      "docs/CODEOWNERS",
       ".clawdigger.yml",
       ".clawdigger/**",
       "**/migrations/**",
@@ -1681,7 +1756,9 @@
       "YAGNI",
       "COMP"
      ],
-     "rules": [],
+     "rules": [
+      "openssf"
+     ],
      "scope_limits": {
       "long_function": 40,
       "max_places": 5,
@@ -1780,6 +1857,9 @@
       "**/pnpm-lock.yaml",
       "**/go.sum",
       "**/gradle.lockfile",
+      "**/.terraform.lock.hcl",
+      "**/packages.lock.json",
+      "**/Package.resolved",
       "**/*.min.js",
       "**/*.min.css",
       "**/*.map"
@@ -1789,6 +1869,8 @@
      "need_parent": null,
      "not_approved": [
       ".github/**",
+      "CODEOWNERS",
+      "docs/CODEOWNERS",
       ".clawdigger.yml",
       ".clawdigger/**",
       "**/migrations/**",
@@ -1821,7 +1903,9 @@
       "YAGNI",
       "COMP"
      ],
-     "rules": [],
+     "rules": [
+      "openssf"
+     ],
      "scope_limits": {
       "long_function": 40,
       "max_places": 5,
@@ -1920,6 +2004,9 @@
       "**/pnpm-lock.yaml",
       "**/go.sum",
       "**/gradle.lockfile",
+      "**/.terraform.lock.hcl",
+      "**/packages.lock.json",
+      "**/Package.resolved",
       "**/*.min.js",
       "**/*.min.css",
       "**/*.map"
@@ -1929,6 +2016,8 @@
      "need_parent": null,
      "not_approved": [
       ".github/**",
+      "CODEOWNERS",
+      "docs/CODEOWNERS",
       ".clawdigger.yml",
       ".clawdigger/**",
       "**/migrations/**",
@@ -1961,7 +2050,9 @@
       "YAGNI",
       "COMP"
      ],
-     "rules": [],
+     "rules": [
+      "openssf"
+     ],
      "scope_limits": {
       "long_function": 40,
       "max_places": 5,
@@ -2060,6 +2151,9 @@
       "**/pnpm-lock.yaml",
       "**/go.sum",
       "**/gradle.lockfile",
+      "**/.terraform.lock.hcl",
+      "**/packages.lock.json",
+      "**/Package.resolved",
       "**/*.min.js",
       "**/*.min.css",
       "**/*.map"
@@ -2069,6 +2163,8 @@
      "need_parent": null,
      "not_approved": [
       ".github/**",
+      "CODEOWNERS",
+      "docs/CODEOWNERS",
       ".clawdigger.yml",
       ".clawdigger/**",
       "**/migrations/**",
@@ -2101,7 +2197,9 @@
       "YAGNI",
       "COMP"
      ],
-     "rules": [],
+     "rules": [
+      "openssf"
+     ],
      "scope_limits": {
       "long_function": 40,
       "max_places": 5,
@@ -2205,6 +2303,9 @@
       "**/pnpm-lock.yaml",
       "**/go.sum",
       "**/gradle.lockfile",
+      "**/.terraform.lock.hcl",
+      "**/packages.lock.json",
+      "**/Package.resolved",
       "**/*.min.js",
       "**/*.min.css",
       "**/*.map"
@@ -2214,6 +2315,8 @@
      "need_parent": null,
      "not_approved": [
       ".github/**",
+      "CODEOWNERS",
+      "docs/CODEOWNERS",
       ".clawdigger.yml",
       ".clawdigger/**",
       "**/migrations/**",
@@ -2246,7 +2349,9 @@
       "YAGNI",
       "COMP"
      ],
-     "rules": [],
+     "rules": [
+      "openssf"
+     ],
      "scope_limits": {
       "long_function": 40,
       "max_places": 5,
@@ -2345,6 +2450,9 @@
       "**/pnpm-lock.yaml",
       "**/go.sum",
       "**/gradle.lockfile",
+      "**/.terraform.lock.hcl",
+      "**/packages.lock.json",
+      "**/Package.resolved",
       "**/*.min.js",
       "**/*.min.css",
       "**/*.map"
@@ -2354,6 +2462,8 @@
      "need_parent": null,
      "not_approved": [
       ".github/**",
+      "CODEOWNERS",
+      "docs/CODEOWNERS",
       ".clawdigger.yml",
       ".clawdigger/**",
       "**/migrations/**",
@@ -2386,7 +2496,9 @@
       "YAGNI",
       "COMP"
      ],
-     "rules": [],
+     "rules": [
+      "openssf"
+     ],
      "scope_limits": {
       "long_function": 40,
       "max_places": 5,
@@ -2490,6 +2602,9 @@
       "**/pnpm-lock.yaml",
       "**/go.sum",
       "**/gradle.lockfile",
+      "**/.terraform.lock.hcl",
+      "**/packages.lock.json",
+      "**/Package.resolved",
       "**/*.min.js",
       "**/*.min.css",
       "**/*.map"
@@ -2499,6 +2614,8 @@
      "need_parent": null,
      "not_approved": [
       ".github/**",
+      "CODEOWNERS",
+      "docs/CODEOWNERS",
       ".clawdigger.yml",
       ".clawdigger/**",
       "**/migrations/**",
@@ -2531,7 +2648,9 @@
       "YAGNI",
       "COMP"
      ],
-     "rules": [],
+     "rules": [
+      "openssf"
+     ],
      "scope_limits": {
       "long_function": 40,
       "max_places": 5,
@@ -2630,6 +2749,9 @@
       "**/pnpm-lock.yaml",
       "**/go.sum",
       "**/gradle.lockfile",
+      "**/.terraform.lock.hcl",
+      "**/packages.lock.json",
+      "**/Package.resolved",
       "**/*.min.js",
       "**/*.min.css",
       "**/*.map"
@@ -2639,6 +2761,8 @@
      "need_parent": null,
      "not_approved": [
       ".github/**",
+      "CODEOWNERS",
+      "docs/CODEOWNERS",
       ".clawdigger.yml",
       ".clawdigger/**",
       "**/migrations/**",
@@ -2671,7 +2795,9 @@
       "YAGNI",
       "COMP"
      ],
-     "rules": [],
+     "rules": [
+      "openssf"
+     ],
      "scope_limits": {
       "long_function": 40,
       "max_places": 5,
@@ -2774,6 +2900,9 @@
       "**/pnpm-lock.yaml",
       "**/go.sum",
       "**/gradle.lockfile",
+      "**/.terraform.lock.hcl",
+      "**/packages.lock.json",
+      "**/Package.resolved",
       "**/*.min.js",
       "**/*.min.css",
       "**/*.map"
@@ -2783,6 +2912,8 @@
      "need_parent": null,
      "not_approved": [
       ".github/**",
+      "CODEOWNERS",
+      "docs/CODEOWNERS",
       ".clawdigger.yml",
       ".clawdigger/**",
       "**/migrations/**",
@@ -2815,7 +2946,9 @@
       "YAGNI",
       "COMP"
      ],
-     "rules": [],
+     "rules": [
+      "openssf"
+     ],
      "scope_limits": {
       "long_function": 40,
       "max_places": 5,
@@ -2922,6 +3055,9 @@
       "**/pnpm-lock.yaml",
       "**/go.sum",
       "**/gradle.lockfile",
+      "**/.terraform.lock.hcl",
+      "**/packages.lock.json",
+      "**/Package.resolved",
       "**/*.min.js",
       "**/*.min.css",
       "**/*.map"
@@ -2931,6 +3067,8 @@
      "need_parent": null,
      "not_approved": [
       ".github/**",
+      "CODEOWNERS",
+      "docs/CODEOWNERS",
       ".clawdigger.yml",
       ".clawdigger/**",
       "**/migrations/**",
@@ -2963,7 +3101,9 @@
       "YAGNI",
       "COMP"
      ],
-     "rules": [],
+     "rules": [
+      "openssf"
+     ],
      "scope_limits": {
       "long_function": 40,
       "max_places": 5,
@@ -3066,6 +3206,9 @@
       "**/pnpm-lock.yaml",
       "**/go.sum",
       "**/gradle.lockfile",
+      "**/.terraform.lock.hcl",
+      "**/packages.lock.json",
+      "**/Package.resolved",
       "**/*.min.js",
       "**/*.min.css",
       "**/*.map"
@@ -3075,6 +3218,8 @@
      "need_parent": null,
      "not_approved": [
       ".github/**",
+      "CODEOWNERS",
+      "docs/CODEOWNERS",
       ".clawdigger.yml",
       ".clawdigger/**",
       "**/migrations/**",
@@ -3107,7 +3252,9 @@
       "YAGNI",
       "COMP"
      ],
-     "rules": [],
+     "rules": [
+      "openssf"
+     ],
      "scope_limits": {
       "long_function": 40,
       "max_places": 5,
@@ -3206,6 +3353,9 @@
       "**/pnpm-lock.yaml",
       "**/go.sum",
       "**/gradle.lockfile",
+      "**/.terraform.lock.hcl",
+      "**/packages.lock.json",
+      "**/Package.resolved",
       "**/*.min.js",
       "**/*.min.css",
       "**/*.map"
@@ -3215,6 +3365,8 @@
      "need_parent": null,
      "not_approved": [
       ".github/**",
+      "CODEOWNERS",
+      "docs/CODEOWNERS",
       ".clawdigger.yml",
       ".clawdigger/**",
       "**/migrations/**",
@@ -3247,7 +3399,9 @@
       "YAGNI",
       "COMP"
      ],
-     "rules": [],
+     "rules": [
+      "openssf"
+     ],
      "scope_limits": {
       "long_function": 40,
       "max_places": 5,
@@ -3346,6 +3500,9 @@
       "**/pnpm-lock.yaml",
       "**/go.sum",
       "**/gradle.lockfile",
+      "**/.terraform.lock.hcl",
+      "**/packages.lock.json",
+      "**/Package.resolved",
       "**/*.min.js",
       "**/*.min.css",
       "**/*.map"
@@ -3355,6 +3512,8 @@
      "need_parent": null,
      "not_approved": [
       ".github/**",
+      "CODEOWNERS",
+      "docs/CODEOWNERS",
       ".clawdigger.yml",
       ".clawdigger/**",
       "**/migrations/**",
@@ -3387,7 +3546,9 @@
       "YAGNI",
       "COMP"
      ],
-     "rules": [],
+     "rules": [
+      "openssf"
+     ],
      "scope_limits": {
       "long_function": 40,
       "max_places": 5,
@@ -3515,6 +3676,9 @@
       "**/pnpm-lock.yaml",
       "**/go.sum",
       "**/gradle.lockfile",
+      "**/.terraform.lock.hcl",
+      "**/packages.lock.json",
+      "**/Package.resolved",
       "**/*.min.js",
       "**/*.min.css",
       "**/*.map"
@@ -3524,6 +3688,8 @@
      "need_parent": null,
      "not_approved": [
       ".github/**",
+      "CODEOWNERS",
+      "docs/CODEOWNERS",
       ".clawdigger.yml",
       ".clawdigger/**",
       "**/migrations/**",
@@ -3556,7 +3722,9 @@
       "YAGNI",
       "COMP"
      ],
-     "rules": [],
+     "rules": [
+      "openssf"
+     ],
      "scope_limits": {
       "long_function": 40,
       "max_places": 5,
@@ -3671,6 +3839,9 @@
       "**/pnpm-lock.yaml",
       "**/go.sum",
       "**/gradle.lockfile",
+      "**/.terraform.lock.hcl",
+      "**/packages.lock.json",
+      "**/Package.resolved",
       "**/*.min.js",
       "**/*.min.css",
       "**/*.map"
@@ -3680,6 +3851,8 @@
      "need_parent": null,
      "not_approved": [
       ".github/**",
+      "CODEOWNERS",
+      "docs/CODEOWNERS",
       ".clawdigger.yml",
       ".clawdigger/**",
       "**/migrations/**",
@@ -3712,7 +3885,9 @@
       "YAGNI",
       "COMP"
      ],
-     "rules": [],
+     "rules": [
+      "openssf"
+     ],
      "scope_limits": {
       "long_function": 40,
       "max_places": 5,
@@ -3828,6 +4003,9 @@
       "**/pnpm-lock.yaml",
       "**/go.sum",
       "**/gradle.lockfile",
+      "**/.terraform.lock.hcl",
+      "**/packages.lock.json",
+      "**/Package.resolved",
       "**/*.min.js",
       "**/*.min.css",
       "**/*.map"
@@ -3837,6 +4015,8 @@
      "need_parent": null,
      "not_approved": [
       ".github/**",
+      "CODEOWNERS",
+      "docs/CODEOWNERS",
       ".clawdigger.yml",
       ".clawdigger/**",
       "**/migrations/**",
@@ -3869,7 +4049,9 @@
       "YAGNI",
       "COMP"
      ],
-     "rules": [],
+     "rules": [
+      "openssf"
+     ],
      "scope_limits": {
       "long_function": 40,
       "max_places": 5,
@@ -3972,6 +4154,9 @@
       "**/pnpm-lock.yaml",
       "**/go.sum",
       "**/gradle.lockfile",
+      "**/.terraform.lock.hcl",
+      "**/packages.lock.json",
+      "**/Package.resolved",
       "**/*.min.js",
       "**/*.min.css",
       "**/*.map"
@@ -3981,6 +4166,8 @@
      "need_parent": null,
      "not_approved": [
       ".github/**",
+      "CODEOWNERS",
+      "docs/CODEOWNERS",
       ".clawdigger.yml",
       ".clawdigger/**",
       "**/migrations/**",
@@ -4013,7 +4200,9 @@
       "YAGNI",
       "COMP"
      ],
-     "rules": [],
+     "rules": [
+      "openssf"
+     ],
      "scope_limits": {
       "long_function": 40,
       "max_places": 5,
@@ -4115,6 +4304,9 @@
       "**/pnpm-lock.yaml",
       "**/go.sum",
       "**/gradle.lockfile",
+      "**/.terraform.lock.hcl",
+      "**/packages.lock.json",
+      "**/Package.resolved",
       "**/*.min.js",
       "**/*.min.css",
       "**/*.map"
@@ -4124,6 +4316,8 @@
      "need_parent": null,
      "not_approved": [
       ".github/**",
+      "CODEOWNERS",
+      "docs/CODEOWNERS",
       ".clawdigger.yml",
       ".clawdigger/**",
       "**/migrations/**",
@@ -4156,7 +4350,9 @@
       "YAGNI",
       "COMP"
      ],
-     "rules": [],
+     "rules": [
+      "openssf"
+     ],
      "scope_limits": {
       "long_function": 40,
       "max_places": 5,
@@ -4255,6 +4451,9 @@
       "**/pnpm-lock.yaml",
       "**/go.sum",
       "**/gradle.lockfile",
+      "**/.terraform.lock.hcl",
+      "**/packages.lock.json",
+      "**/Package.resolved",
       "**/*.min.js",
       "**/*.min.css",
       "**/*.map"
@@ -4264,6 +4463,8 @@
      "need_parent": null,
      "not_approved": [
       ".github/**",
+      "CODEOWNERS",
+      "docs/CODEOWNERS",
       ".clawdigger.yml",
       ".clawdigger/**",
       "**/migrations/**",
@@ -4296,7 +4497,9 @@
       "YAGNI",
       "COMP"
      ],
-     "rules": [],
+     "rules": [
+      "openssf"
+     ],
      "scope_limits": {
       "long_function": 40,
       "max_places": 5,
@@ -4411,6 +4614,9 @@
       "**/pnpm-lock.yaml",
       "**/go.sum",
       "**/gradle.lockfile",
+      "**/.terraform.lock.hcl",
+      "**/packages.lock.json",
+      "**/Package.resolved",
       "**/*.min.js",
       "**/*.min.css",
       "**/*.map"
@@ -4420,6 +4626,8 @@
      "need_parent": null,
      "not_approved": [
       ".github/**",
+      "CODEOWNERS",
+      "docs/CODEOWNERS",
       ".clawdigger.yml",
       ".clawdigger/**",
       "**/migrations/**",
@@ -4452,7 +4660,9 @@
       "YAGNI",
       "COMP"
      ],
-     "rules": [],
+     "rules": [
+      "openssf"
+     ],
      "scope_limits": {
       "long_function": 40,
       "max_places": 5,
@@ -4555,6 +4765,9 @@
       "**/pnpm-lock.yaml",
       "**/go.sum",
       "**/gradle.lockfile",
+      "**/.terraform.lock.hcl",
+      "**/packages.lock.json",
+      "**/Package.resolved",
       "**/*.min.js",
       "**/*.min.css",
       "**/*.map"
@@ -4564,6 +4777,8 @@
      "need_parent": null,
      "not_approved": [
       ".github/**",
+      "CODEOWNERS",
+      "docs/CODEOWNERS",
       ".clawdigger.yml",
       ".clawdigger/**",
       "**/migrations/**",
@@ -4596,7 +4811,9 @@
       "YAGNI",
       "COMP"
      ],
-     "rules": [],
+     "rules": [
+      "openssf"
+     ],
      "scope_limits": {
       "long_function": 40,
       "max_places": 5,
@@ -4695,6 +4912,9 @@
       "**/pnpm-lock.yaml",
       "**/go.sum",
       "**/gradle.lockfile",
+      "**/.terraform.lock.hcl",
+      "**/packages.lock.json",
+      "**/Package.resolved",
       "**/*.min.js",
       "**/*.min.css",
       "**/*.map"
@@ -4704,6 +4924,8 @@
      "need_parent": null,
      "not_approved": [
       ".github/**",
+      "CODEOWNERS",
+      "docs/CODEOWNERS",
       ".clawdigger.yml",
       ".clawdigger/**",
       "**/migrations/**",
@@ -4736,7 +4958,9 @@
       "YAGNI",
       "COMP"
      ],
-     "rules": [],
+     "rules": [
+      "openssf"
+     ],
      "scope_limits": {
       "long_function": 40,
       "max_places": 5,
@@ -4875,6 +5099,9 @@
       "**/pnpm-lock.yaml",
       "**/go.sum",
       "**/gradle.lockfile",
+      "**/.terraform.lock.hcl",
+      "**/packages.lock.json",
+      "**/Package.resolved",
       "**/*.min.js",
       "**/*.min.css",
       "**/*.map"
@@ -4884,6 +5111,8 @@
      "need_parent": null,
      "not_approved": [
       ".github/**",
+      "CODEOWNERS",
+      "docs/CODEOWNERS",
       ".clawdigger.yml",
       ".clawdigger/**",
       "**/migrations/**",
@@ -4916,7 +5145,9 @@
       "YAGNI",
       "COMP"
      ],
-     "rules": [],
+     "rules": [
+      "openssf"
+     ],
      "scope_limits": {
       "long_function": 40,
       "max_places": 5,
@@ -5015,6 +5246,9 @@
       "**/pnpm-lock.yaml",
       "**/go.sum",
       "**/gradle.lockfile",
+      "**/.terraform.lock.hcl",
+      "**/packages.lock.json",
+      "**/Package.resolved",
       "**/*.min.js",
       "**/*.min.css",
       "**/*.map"
@@ -5024,6 +5258,8 @@
      "need_parent": null,
      "not_approved": [
       ".github/**",
+      "CODEOWNERS",
+      "docs/CODEOWNERS",
       ".clawdigger.yml",
       ".clawdigger/**",
       "**/migrations/**",
@@ -5056,7 +5292,9 @@
       "YAGNI",
       "COMP"
      ],
-     "rules": [],
+     "rules": [
+      "openssf"
+     ],
      "scope_limits": {
       "long_function": 40,
       "max_places": 5,
@@ -5160,6 +5398,9 @@
       "**/pnpm-lock.yaml",
       "**/go.sum",
       "**/gradle.lockfile",
+      "**/.terraform.lock.hcl",
+      "**/packages.lock.json",
+      "**/Package.resolved",
       "**/*.min.js",
       "**/*.min.css",
       "**/*.map"
@@ -5169,6 +5410,8 @@
      "need_parent": null,
      "not_approved": [
       ".github/**",
+      "CODEOWNERS",
+      "docs/CODEOWNERS",
       ".clawdigger.yml",
       ".clawdigger/**",
       "**/migrations/**",
@@ -5201,7 +5444,9 @@
       "YAGNI",
       "COMP"
      ],
-     "rules": [],
+     "rules": [
+      "openssf"
+     ],
      "scope_limits": {
       "long_function": 40,
       "max_places": 5,
@@ -5309,6 +5554,9 @@
       "**/pnpm-lock.yaml",
       "**/go.sum",
       "**/gradle.lockfile",
+      "**/.terraform.lock.hcl",
+      "**/packages.lock.json",
+      "**/Package.resolved",
       "**/*.min.js",
       "**/*.min.css",
       "**/*.map"
@@ -5318,6 +5566,8 @@
      "need_parent": null,
      "not_approved": [
       ".github/**",
+      "CODEOWNERS",
+      "docs/CODEOWNERS",
       ".clawdigger.yml",
       ".clawdigger/**",
       "**/migrations/**",
@@ -5350,7 +5600,9 @@
       "YAGNI",
       "COMP"
      ],
-     "rules": [],
+     "rules": [
+      "openssf"
+     ],
      "scope_limits": {
       "long_function": 40,
       "max_places": 5,
@@ -5455,6 +5707,9 @@
       "**/pnpm-lock.yaml",
       "**/go.sum",
       "**/gradle.lockfile",
+      "**/.terraform.lock.hcl",
+      "**/packages.lock.json",
+      "**/Package.resolved",
       "**/*.min.js",
       "**/*.min.css",
       "**/*.map"
@@ -5464,6 +5719,8 @@
      "need_parent": null,
      "not_approved": [
       ".github/**",
+      "CODEOWNERS",
+      "docs/CODEOWNERS",
       ".clawdigger.yml",
       ".clawdigger/**",
       "**/migrations/**",
@@ -5496,7 +5753,9 @@
       "YAGNI",
       "COMP"
      ],
-     "rules": [],
+     "rules": [
+      "openssf"
+     ],
      "scope_limits": {
       "long_function": 40,
       "max_places": 5,
@@ -5599,6 +5858,9 @@
       "**/pnpm-lock.yaml",
       "**/go.sum",
       "**/gradle.lockfile",
+      "**/.terraform.lock.hcl",
+      "**/packages.lock.json",
+      "**/Package.resolved",
       "**/*.min.js",
       "**/*.min.css",
       "**/*.map"
@@ -5608,6 +5870,8 @@
      "need_parent": null,
      "not_approved": [
       ".github/**",
+      "CODEOWNERS",
+      "docs/CODEOWNERS",
       ".clawdigger.yml",
       ".clawdigger/**",
       "**/migrations/**",
@@ -5640,7 +5904,9 @@
       "YAGNI",
       "COMP"
      ],
-     "rules": [],
+     "rules": [
+      "openssf"
+     ],
      "scope_limits": {
       "long_function": 40,
       "max_places": 5,
@@ -5741,6 +6007,9 @@
       "**/pnpm-lock.yaml",
       "**/go.sum",
       "**/gradle.lockfile",
+      "**/.terraform.lock.hcl",
+      "**/packages.lock.json",
+      "**/Package.resolved",
       "**/*.min.js",
       "**/*.min.css",
       "**/*.map"
@@ -5750,6 +6019,8 @@
      "need_parent": null,
      "not_approved": [
       ".github/**",
+      "CODEOWNERS",
+      "docs/CODEOWNERS",
       ".clawdigger.yml",
       ".clawdigger/**",
       "**/migrations/**",
@@ -5782,7 +6053,9 @@
       "YAGNI",
       "COMP"
      ],
-     "rules": [],
+     "rules": [
+      "openssf"
+     ],
      "scope_limits": {
       "long_function": 40,
       "max_places": 5,
@@ -5908,6 +6181,9 @@
       "**/pnpm-lock.yaml",
       "**/go.sum",
       "**/gradle.lockfile",
+      "**/.terraform.lock.hcl",
+      "**/packages.lock.json",
+      "**/Package.resolved",
       "**/*.min.js",
       "**/*.min.css",
       "**/*.map"
@@ -5917,6 +6193,8 @@
      "need_parent": null,
      "not_approved": [
       ".github/**",
+      "CODEOWNERS",
+      "docs/CODEOWNERS",
       ".clawdigger.yml",
       ".clawdigger/**",
       "**/migrations/**",
@@ -5949,7 +6227,9 @@
       "YAGNI",
       "COMP"
      ],
-     "rules": [],
+     "rules": [
+      "openssf"
+     ],
      "scope_limits": {
       "long_function": 40,
       "max_places": 5,
@@ -6048,6 +6328,9 @@
       "**/pnpm-lock.yaml",
       "**/go.sum",
       "**/gradle.lockfile",
+      "**/.terraform.lock.hcl",
+      "**/packages.lock.json",
+      "**/Package.resolved",
       "**/*.min.js",
       "**/*.min.css",
       "**/*.map"
@@ -6057,6 +6340,8 @@
      "need_parent": null,
      "not_approved": [
       ".github/**",
+      "CODEOWNERS",
+      "docs/CODEOWNERS",
       ".clawdigger.yml",
       ".clawdigger/**",
       "**/migrations/**",
@@ -6089,7 +6374,9 @@
       "YAGNI",
       "COMP"
      ],
-     "rules": [],
+     "rules": [
+      "openssf"
+     ],
      "scope_limits": {
       "long_function": 40,
       "max_places": 5,
@@ -6195,6 +6482,9 @@
       "**/pnpm-lock.yaml",
       "**/go.sum",
       "**/gradle.lockfile",
+      "**/.terraform.lock.hcl",
+      "**/packages.lock.json",
+      "**/Package.resolved",
       "**/*.min.js",
       "**/*.min.css",
       "**/*.map"
@@ -6204,6 +6494,8 @@
      "need_parent": null,
      "not_approved": [
       ".github/**",
+      "CODEOWNERS",
+      "docs/CODEOWNERS",
       ".clawdigger.yml",
       ".clawdigger/**",
       "**/migrations/**",
@@ -6236,7 +6528,9 @@
       "YAGNI",
       "COMP"
      ],
-     "rules": [],
+     "rules": [
+      "openssf"
+     ],
      "scope_limits": {
       "long_function": 40,
       "max_places": 5,
@@ -6362,6 +6656,9 @@
       "**/pnpm-lock.yaml",
       "**/go.sum",
       "**/gradle.lockfile",
+      "**/.terraform.lock.hcl",
+      "**/packages.lock.json",
+      "**/Package.resolved",
       "**/*.min.js",
       "**/*.min.css",
       "**/*.map"
@@ -6371,6 +6668,8 @@
      "need_parent": null,
      "not_approved": [
       ".github/**",
+      "CODEOWNERS",
+      "docs/CODEOWNERS",
       ".clawdigger.yml",
       ".clawdigger/**",
       "**/migrations/**",
@@ -6403,7 +6702,9 @@
       "YAGNI",
       "COMP"
      ],
-     "rules": [],
+     "rules": [
+      "openssf"
+     ],
      "scope_limits": {
       "long_function": 40,
       "max_places": 5,
@@ -6512,6 +6813,9 @@
       "**/pnpm-lock.yaml",
       "**/go.sum",
       "**/gradle.lockfile",
+      "**/.terraform.lock.hcl",
+      "**/packages.lock.json",
+      "**/Package.resolved",
       "**/*.min.js",
       "**/*.min.css",
       "**/*.map"
@@ -6521,6 +6825,8 @@
      "need_parent": null,
      "not_approved": [
       ".github/**",
+      "CODEOWNERS",
+      "docs/CODEOWNERS",
       ".clawdigger.yml",
       ".clawdigger/**",
       "**/migrations/**",
@@ -6553,7 +6859,9 @@
       "YAGNI",
       "COMP"
      ],
-     "rules": [],
+     "rules": [
+      "openssf"
+     ],
      "scope_limits": {
       "long_function": 40,
       "max_places": 5,
@@ -6657,6 +6965,9 @@
       "**/pnpm-lock.yaml",
       "**/go.sum",
       "**/gradle.lockfile",
+      "**/.terraform.lock.hcl",
+      "**/packages.lock.json",
+      "**/Package.resolved",
       "**/*.min.js",
       "**/*.min.css",
       "**/*.map"
@@ -6666,6 +6977,8 @@
      "need_parent": null,
      "not_approved": [
       ".github/**",
+      "CODEOWNERS",
+      "docs/CODEOWNERS",
       ".clawdigger.yml",
       ".clawdigger/**",
       "**/migrations/**",
@@ -6698,7 +7011,9 @@
       "YAGNI",
       "COMP"
      ],
-     "rules": [],
+     "rules": [
+      "openssf"
+     ],
      "scope_limits": {
       "long_function": 40,
       "max_places": 5,
@@ -6810,6 +7125,9 @@
       "**/pnpm-lock.yaml",
       "**/go.sum",
       "**/gradle.lockfile",
+      "**/.terraform.lock.hcl",
+      "**/packages.lock.json",
+      "**/Package.resolved",
       "**/*.min.js",
       "**/*.min.css",
       "**/*.map"
@@ -6819,6 +7137,8 @@
      "need_parent": null,
      "not_approved": [
       ".github/**",
+      "CODEOWNERS",
+      "docs/CODEOWNERS",
       ".clawdigger.yml",
       ".clawdigger/**",
       "**/migrations/**",
@@ -6851,7 +7171,9 @@
       "YAGNI",
       "COMP"
      ],
-     "rules": [],
+     "rules": [
+      "openssf"
+     ],
      "scope_limits": {
       "long_function": 40,
       "max_places": 5,
@@ -6955,6 +7277,9 @@
       "**/pnpm-lock.yaml",
       "**/go.sum",
       "**/gradle.lockfile",
+      "**/.terraform.lock.hcl",
+      "**/packages.lock.json",
+      "**/Package.resolved",
       "**/*.min.js",
       "**/*.min.css",
       "**/*.map"
@@ -6964,6 +7289,8 @@
      "need_parent": null,
      "not_approved": [
       ".github/**",
+      "CODEOWNERS",
+      "docs/CODEOWNERS",
       ".clawdigger.yml",
       ".clawdigger/**",
       "**/migrations/**",
@@ -6996,7 +7323,9 @@
       "YAGNI",
       "COMP"
      ],
-     "rules": [],
+     "rules": [
+      "openssf"
+     ],
      "scope_limits": {
       "long_function": 40,
       "max_places": 5,
@@ -7100,6 +7429,9 @@
       "**/pnpm-lock.yaml",
       "**/go.sum",
       "**/gradle.lockfile",
+      "**/.terraform.lock.hcl",
+      "**/packages.lock.json",
+      "**/Package.resolved",
       "**/*.min.js",
       "**/*.min.css",
       "**/*.map"
@@ -7109,6 +7441,8 @@
      "need_parent": null,
      "not_approved": [
       ".github/**",
+      "CODEOWNERS",
+      "docs/CODEOWNERS",
       ".clawdigger.yml",
       ".clawdigger/**",
       "**/migrations/**",
@@ -7141,7 +7475,9 @@
       "YAGNI",
       "COMP"
      ],
-     "rules": [],
+     "rules": [
+      "openssf"
+     ],
      "scope_limits": {
       "long_function": 40,
       "max_places": 5,
@@ -7245,6 +7581,9 @@
       "**/pnpm-lock.yaml",
       "**/go.sum",
       "**/gradle.lockfile",
+      "**/.terraform.lock.hcl",
+      "**/packages.lock.json",
+      "**/Package.resolved",
       "**/*.min.js",
       "**/*.min.css",
       "**/*.map"
@@ -7254,6 +7593,8 @@
      "need_parent": null,
      "not_approved": [
       ".github/**",
+      "CODEOWNERS",
+      "docs/CODEOWNERS",
       ".clawdigger.yml",
       ".clawdigger/**",
       "**/migrations/**",
@@ -7286,7 +7627,9 @@
       "YAGNI",
       "COMP"
      ],
-     "rules": [],
+     "rules": [
+      "openssf"
+     ],
      "scope_limits": {
       "long_function": 40,
       "max_places": 5,
@@ -7390,6 +7733,9 @@
       "**/pnpm-lock.yaml",
       "**/go.sum",
       "**/gradle.lockfile",
+      "**/.terraform.lock.hcl",
+      "**/packages.lock.json",
+      "**/Package.resolved",
       "**/*.min.js",
       "**/*.min.css",
       "**/*.map"
@@ -7399,6 +7745,8 @@
      "need_parent": null,
      "not_approved": [
       ".github/**",
+      "CODEOWNERS",
+      "docs/CODEOWNERS",
       ".clawdigger.yml",
       ".clawdigger/**",
       "**/migrations/**",
@@ -7431,7 +7779,9 @@
       "YAGNI",
       "COMP"
      ],
-     "rules": [],
+     "rules": [
+      "openssf"
+     ],
      "scope_limits": {
       "long_function": 40,
       "max_places": 5,
@@ -7539,6 +7889,9 @@
       "**/pnpm-lock.yaml",
       "**/go.sum",
       "**/gradle.lockfile",
+      "**/.terraform.lock.hcl",
+      "**/packages.lock.json",
+      "**/Package.resolved",
       "**/*.min.js",
       "**/*.min.css",
       "**/*.map"
@@ -7548,6 +7901,8 @@
      "need_parent": null,
      "not_approved": [
       ".github/**",
+      "CODEOWNERS",
+      "docs/CODEOWNERS",
       ".clawdigger.yml",
       ".clawdigger/**",
       "**/migrations/**",
@@ -7580,7 +7935,9 @@
       "YAGNI",
       "COMP"
      ],
-     "rules": [],
+     "rules": [
+      "openssf"
+     ],
      "scope_limits": {
       "long_function": 40,
       "max_places": 5,
@@ -7688,6 +8045,9 @@
       "**/pnpm-lock.yaml",
       "**/go.sum",
       "**/gradle.lockfile",
+      "**/.terraform.lock.hcl",
+      "**/packages.lock.json",
+      "**/Package.resolved",
       "**/*.min.js",
       "**/*.min.css",
       "**/*.map"
@@ -7697,6 +8057,8 @@
      "need_parent": null,
      "not_approved": [
       ".github/**",
+      "CODEOWNERS",
+      "docs/CODEOWNERS",
       ".clawdigger.yml",
       ".clawdigger/**",
       "**/migrations/**",
@@ -7729,7 +8091,9 @@
       "YAGNI",
       "COMP"
      ],
-     "rules": [],
+     "rules": [
+      "openssf"
+     ],
      "scope_limits": {
       "long_function": 40,
       "max_places": 5,
@@ -7833,6 +8197,9 @@
       "**/pnpm-lock.yaml",
       "**/go.sum",
       "**/gradle.lockfile",
+      "**/.terraform.lock.hcl",
+      "**/packages.lock.json",
+      "**/Package.resolved",
       "**/*.min.js",
       "**/*.min.css",
       "**/*.map"
@@ -7842,6 +8209,8 @@
      "need_parent": null,
      "not_approved": [
       ".github/**",
+      "CODEOWNERS",
+      "docs/CODEOWNERS",
       ".clawdigger.yml",
       ".clawdigger/**",
       "**/migrations/**",
@@ -7874,7 +8243,9 @@
       "YAGNI",
       "COMP"
      ],
-     "rules": [],
+     "rules": [
+      "openssf"
+     ],
      "scope_limits": {
       "long_function": 40,
       "max_places": 5,
@@ -7978,6 +8349,9 @@
       "**/pnpm-lock.yaml",
       "**/go.sum",
       "**/gradle.lockfile",
+      "**/.terraform.lock.hcl",
+      "**/packages.lock.json",
+      "**/Package.resolved",
       "**/*.min.js",
       "**/*.min.css",
       "**/*.map"
@@ -7987,6 +8361,8 @@
      "need_parent": null,
      "not_approved": [
       ".github/**",
+      "CODEOWNERS",
+      "docs/CODEOWNERS",
       ".clawdigger.yml",
       ".clawdigger/**",
       "**/migrations/**",
@@ -8145,6 +8521,9 @@
       "**/pnpm-lock.yaml",
       "**/go.sum",
       "**/gradle.lockfile",
+      "**/.terraform.lock.hcl",
+      "**/packages.lock.json",
+      "**/Package.resolved",
       "**/*.min.js",
       "**/*.min.css",
       "**/*.map"
@@ -8154,6 +8533,8 @@
      "need_parent": null,
      "not_approved": [
       ".github/**",
+      "CODEOWNERS",
+      "docs/CODEOWNERS",
       ".clawdigger.yml",
       ".clawdigger/**",
       "**/migrations/**",
@@ -8186,7 +8567,9 @@
       "YAGNI",
       "COMP"
      ],
-     "rules": [],
+     "rules": [
+      "openssf"
+     ],
      "scope_limits": {
       "long_function": 40,
       "max_places": 5,
@@ -8449,6 +8832,9 @@
      "**/pnpm-lock.yaml",
      "**/go.sum",
      "**/gradle.lockfile",
+     "**/.terraform.lock.hcl",
+     "**/packages.lock.json",
+     "**/Package.resolved",
      "**/*.min.js",
      "**/*.min.css",
      "**/*.map"
@@ -8458,6 +8844,8 @@
     "need_parent": null,
     "not_approved": [
      ".github/**",
+     "CODEOWNERS",
+     "docs/CODEOWNERS",
      ".clawdigger.yml",
      ".clawdigger/**",
      "**/migrations/**",
@@ -8490,7 +8878,9 @@
      "YAGNI",
      "COMP"
     ],
-    "rules": [],
+    "rules": [
+     "openssf"
+    ],
     "scope_limits": {
      "long_function": 40,
      "max_places": 5,
@@ -8538,6 +8928,9 @@
      "**/pnpm-lock.yaml",
      "**/go.sum",
      "**/gradle.lockfile",
+     "**/.terraform.lock.hcl",
+     "**/packages.lock.json",
+     "**/Package.resolved",
      "**/*.min.js",
      "**/*.min.css",
      "**/*.map"
@@ -8547,6 +8940,8 @@
     "need_parent": null,
     "not_approved": [
      ".github/**",
+     "CODEOWNERS",
+     "docs/CODEOWNERS",
      ".clawdigger.yml",
      ".clawdigger/**",
      "**/migrations/**",
@@ -8579,7 +8974,9 @@
      "YAGNI",
      "COMP"
     ],
-    "rules": [],
+    "rules": [
+     "openssf"
+    ],
     "scope_limits": {
      "long_function": 40,
      "max_places": 5,
@@ -8627,6 +9024,9 @@
      "**/pnpm-lock.yaml",
      "**/go.sum",
      "**/gradle.lockfile",
+     "**/.terraform.lock.hcl",
+     "**/packages.lock.json",
+     "**/Package.resolved",
      "**/*.min.js",
      "**/*.min.css",
      "**/*.map"
@@ -8636,6 +9036,8 @@
     "need_parent": null,
     "not_approved": [
      ".github/**",
+     "CODEOWNERS",
+     "docs/CODEOWNERS",
      ".clawdigger.yml",
      ".clawdigger/**",
      "**/migrations/**",
@@ -8668,7 +9070,9 @@
      "YAGNI",
      "COMP"
     ],
-    "rules": [],
+    "rules": [
+     "openssf"
+    ],
     "scope_limits": {
      "long_function": 40,
      "max_places": 5,
@@ -8724,6 +9128,9 @@
      "**/pnpm-lock.yaml",
      "**/go.sum",
      "**/gradle.lockfile",
+     "**/.terraform.lock.hcl",
+     "**/packages.lock.json",
+     "**/Package.resolved",
      "**/*.min.js",
      "**/*.min.css",
      "**/*.map"
@@ -8733,6 +9140,8 @@
     "need_parent": null,
     "not_approved": [
      ".github/**",
+     "CODEOWNERS",
+     "docs/CODEOWNERS",
      ".clawdigger.yml",
      ".clawdigger/**",
      "**/migrations/**",
@@ -8765,7 +9174,9 @@
      "YAGNI",
      "COMP"
     ],
-    "rules": [],
+    "rules": [
+     "openssf"
+    ],
     "scope_limits": {
      "long_function": 40,
      "max_places": 5,
@@ -8825,6 +9236,9 @@
      "**/pnpm-lock.yaml",
      "**/go.sum",
      "**/gradle.lockfile",
+     "**/.terraform.lock.hcl",
+     "**/packages.lock.json",
+     "**/Package.resolved",
      "**/*.min.js",
      "**/*.min.css",
      "**/*.map"
@@ -8834,6 +9248,8 @@
     "need_parent": null,
     "not_approved": [
      ".github/**",
+     "CODEOWNERS",
+     "docs/CODEOWNERS",
      ".clawdigger.yml",
      ".clawdigger/**",
      "**/migrations/**",
@@ -8866,7 +9282,9 @@
      "YAGNI",
      "COMP"
     ],
-    "rules": [],
+    "rules": [
+     "openssf"
+    ],
     "scope_limits": {
      "long_function": 40,
      "max_places": 5,
@@ -8914,6 +9332,9 @@
      "**/pnpm-lock.yaml",
      "**/go.sum",
      "**/gradle.lockfile",
+     "**/.terraform.lock.hcl",
+     "**/packages.lock.json",
+     "**/Package.resolved",
      "**/*.min.js",
      "**/*.min.css",
      "**/*.map"
@@ -8923,6 +9344,8 @@
     "need_parent": null,
     "not_approved": [
      ".github/**",
+     "CODEOWNERS",
+     "docs/CODEOWNERS",
      ".clawdigger.yml",
      ".clawdigger/**",
      "**/migrations/**",
@@ -8955,7 +9378,9 @@
      "YAGNI",
      "COMP"
     ],
-    "rules": [],
+    "rules": [
+     "openssf"
+    ],
     "scope_limits": {
      "long_function": 40,
      "max_places": 5,
@@ -9011,6 +9436,9 @@
      "**/pnpm-lock.yaml",
      "**/go.sum",
      "**/gradle.lockfile",
+     "**/.terraform.lock.hcl",
+     "**/packages.lock.json",
+     "**/Package.resolved",
      "**/*.min.js",
      "**/*.min.css",
      "**/*.map"
@@ -9020,6 +9448,8 @@
     "need_parent": null,
     "not_approved": [
      ".github/**",
+     "CODEOWNERS",
+     "docs/CODEOWNERS",
      ".clawdigger.yml",
      ".clawdigger/**",
      "**/migrations/**",
@@ -9052,7 +9482,9 @@
      "YAGNI",
      "COMP"
     ],
-    "rules": [],
+    "rules": [
+     "openssf"
+    ],
     "scope_limits": {
      "long_function": 40,
      "max_places": 5,
@@ -9079,7 +9511,7 @@
     },
     "unknown": []
    },
-   "text": "# Settings of ClawDigger for this repository, all with their defaults.\n# Save the file as .clawdigger.yml or .clawdigger/config.yml in your repository, and change or\n# extend what you need. If both exist, only .clawdigger.yml counts.\n# It is only read from the target branch. Its values win over those of the installation.\n# Delete a line to use the value of the installation again.\n# Guide: https://github.com/the78mole/ClawDiggerTunnelVision/blob/main/docs/installation.md#settings-in-a-repository\n\n# false: no reviews in this repository.\nenabled: true\n\n# Language of the reviews, by its English name, such as German.\nlanguage: English\n\n# Only a model that the installation allows, otherwise no review starts.\n#model: claude-sonnet-5-6\n\n# How thoroughly the model thinks: low, medium, high, xhigh or max. More costs more.\neffort: medium\n\n# Clean code remarks never block. Delete the principles that you do not want.\n# What they mean: https://github.com/the78mole/ClawDiggerTunnelVision/blob/main/docs/clean-code.md\nclean_code:\n  enabled: true\n  principles: [DRY, KISS, BOO, FCOI, IOSP, RCA, SLA, SRP, SOC, SCC, ISP, DIP,\n               LSP, POLA, IHP, OCP, TDA, LOD, IRD, YAGNI, COMP]\n\n# Files without a review. Add your own. The generated files listed here\n# stay excluded even if you delete them from the list.\nignore:\n  - \"**/*.lock\"\n  - \"**/package-lock.json\"\n  - \"**/npm-shrinkwrap.json\"\n  - \"**/pnpm-lock.yaml\"\n  - \"**/go.sum\"\n  - \"**/gradle.lockfile\"\n  - \"**/*.min.js\"\n  - \"**/*.min.css\"\n  - \"**/*.map\"\n\n# Additional rules. Possible: kicad, vhdl, embedded, freertos, arduino, automotive\n# For written requirements: ears, sophist, incose, iso29148\n# For the criteria of the OpenSSF: openssf\n# You can add files with your own rules, for all changes or only for some files:\n#   - file: .clawdigger/rules/api.md\n#     paths: [\"api/**\"]\nrules: []\n\n# Whose automatic reviews use the Batch API, at half the price but hours later.\n# Possible: maintainers, collaborators, outside\nbatch: [outside]\n\n# Review the new part after every push.\nafter_push: true\n\n# true: approve pull requests by fixed rules. Read \"Approve pull requests\" in the guide first.\n# Only a person approves changes to not_files. Your list replaces this one, so keep what should stay.\napprove:\n  enabled: false\n  not_files:\n    - \".github/**\"\n    - \".clawdigger.yml\"\n    - \".clawdigger/**\"\n    - \"**/migrations/**\"\n    - \"**/*.sql\"\n    - \"**/*.tf\"\n\n# Requirements in StrictDoc.\nrequirements:\n  # Patterns of the UIDs that need a parent. Without this line, the other requirements\n  # of the same document decide. An empty list means that none needs one.\n  #need_parent: [SYS-*]\n  # Whether the status of a requirement has to fit the change: code without an approval,\n  # or a status that should now be implemented or verified. The lists say what your\n  # project calls these stages. A status that is not listed is not judged.\n  status:\n    enabled: false\n    proposed: [Proposed, Draft]\n    agreed: [Agreed, Approved, Accepted]\n    implemented: [Implemented]\n    verified: [Verified]\n  # Whether @relation markers in the code cover a sensible amount of it, mostly one function.\n  scope:\n    enabled: false\n    max_uids: 3        # at one function, or for a whole file\n    max_places: 5      # in the code for one requirement, without tests\n    long_function: 40  # lines, only in longer functions a marker for a block makes sense\n    min_block: 5       # lines\n    min_share: 80      # percent of the functions of a class or file that serve the requirement\n"
+   "text": "# Settings of ClawDigger for this repository, all with their defaults.\n# Save the file as .clawdigger.yml or .clawdigger/config.yml in your repository, and change or\n# extend what you need. If both exist, only .clawdigger.yml counts.\n# It is only read from the target branch. Its values win over those of the installation.\n# Delete a line to use the value of the installation again.\n# Guide: https://github.com/the78mole/ClawDiggerTunnelVision/blob/main/docs/installation.md#settings-in-a-repository\n\n# false: no reviews in this repository.\nenabled: true\n\n# Language of the reviews, by its English name, such as German.\nlanguage: English\n\n# Only a model that the installation allows, otherwise no review starts.\n#model: claude-sonnet-5-6\n\n# How thoroughly the model thinks: low, medium, high, xhigh or max. More costs more.\neffort: medium\n\n# Clean code remarks never block. Delete the principles that you do not want.\n# What they mean: https://github.com/the78mole/ClawDiggerTunnelVision/blob/main/docs/clean-code.md\nclean_code:\n  enabled: true\n  principles: [DRY, KISS, BOO, FCOI, IOSP, RCA, SLA, SRP, SOC, SCC, ISP, DIP,\n               LSP, POLA, IHP, OCP, TDA, LOD, IRD, YAGNI, COMP]\n\n# Files without a review. Add your own. The generated files listed here\n# stay excluded even if you delete them from the list.\nignore:\n  - \"**/*.lock\"\n  - \"**/package-lock.json\"\n  - \"**/npm-shrinkwrap.json\"\n  - \"**/pnpm-lock.yaml\"\n  - \"**/go.sum\"\n  - \"**/gradle.lockfile\"\n  - \"**/.terraform.lock.hcl\"\n  - \"**/packages.lock.json\"\n  - \"**/Package.resolved\"\n  - \"**/*.min.js\"\n  - \"**/*.min.css\"\n  - \"**/*.map\"\n\n# Additional rules. Possible: kicad, vhdl, embedded, freertos, arduino, automotive\n# For written requirements: ears, sophist, incose, iso29148\n# For the criteria of the OpenSSF: openssf\n# Your list replaces this one, so keep what should stay. An empty list switches all of them off.\n# You can add files with your own rules, for all changes or only for some files:\n#   - file: .clawdigger/rules/api.md\n#     paths: [\"api/**\"]\nrules: [openssf]\n\n# Whose automatic reviews use the Batch API, at half the price but hours later.\n# Possible: maintainers, collaborators, outside\nbatch: [outside]\n\n# Review the new part after every push.\nafter_push: true\n\n# true: approve pull requests by fixed rules. Read \"Approve pull requests\" in the guide first.\n# Only a person approves changes to not_files. Your list replaces this one, so keep what should stay.\napprove:\n  enabled: false\n  not_files:\n    - \".github/**\"\n    - \"CODEOWNERS\"\n    - \"docs/CODEOWNERS\"\n    - \".clawdigger.yml\"\n    - \".clawdigger/**\"\n    - \"**/migrations/**\"\n    - \"**/*.sql\"\n    - \"**/*.tf\"\n\n# Requirements in StrictDoc.\nrequirements:\n  # Patterns of the UIDs that need a parent. Without this line, the other requirements\n  # of the same document decide. An empty list means that none needs one.\n  #need_parent: [SYS-*]\n  # Whether the status of a requirement has to fit the change: code without an approval,\n  # or a status that should now be implemented or verified. The lists say what your\n  # project calls these stages. A status that is not listed is not judged.\n  status:\n    enabled: false\n    proposed: [Proposed, Draft]\n    agreed: [Agreed, Approved, Accepted]\n    implemented: [Implemented]\n    verified: [Verified]\n  # Whether @relation markers in the code cover a sensible amount of it, mostly one function.\n  scope:\n    enabled: false\n    max_uids: 3        # at one function, or for a whole file\n    max_places: 5      # in the code for one requirement, without tests\n    long_function: 40  # lines, only in longer functions a marker for a block makes sense\n    min_block: 5       # lines\n    min_share: 80      # percent of the functions of a class or file that serve the requirement\n"
   },
   {
    "settings": {
@@ -9100,6 +9532,9 @@
      "**/pnpm-lock.yaml",
      "**/go.sum",
      "**/gradle.lockfile",
+     "**/.terraform.lock.hcl",
+     "**/packages.lock.json",
+     "**/Package.resolved",
      "**/*.min.js",
      "**/*.min.css",
      "**/*.map"
@@ -9109,6 +9544,8 @@
     "need_parent": null,
     "not_approved": [
      ".github/**",
+     "CODEOWNERS",
+     "docs/CODEOWNERS",
      ".clawdigger.yml",
      ".clawdigger/**",
      "**/migrations/**",
@@ -9141,7 +9578,9 @@
      "YAGNI",
      "COMP"
     ],
-    "rules": [],
+    "rules": [
+     "openssf"
+    ],
     "scope_limits": {
      "long_function": 40,
      "max_places": 5,
@@ -9168,7 +9607,7 @@
     },
     "unknown": []
    },
-   "text": "# Settings of ClawDigger for this repository, all with their defaults.\n# Save the file as .clawdigger.yml or .clawdigger/config.yml in your repository, and change or\n# extend what you need. If both exist, only .clawdigger.yml counts.\n# It is only read from the target branch. Its values win over those of the installation.\n# Delete a line to use the value of the installation again.\n# Guide: https://github.com/the78mole/ClawDiggerTunnelVision/blob/main/docs/installation.md#settings-in-a-repository\n\n# false: no reviews in this repository.\nenabled: true\n\n# Language of the reviews, by its English name, such as German.\nlanguage: English\n\n# Only a model that the installation allows, otherwise no review starts.\nmodel: claude-sonnet-5-6\n\n# How thoroughly the model thinks: low, medium, high, xhigh or max. More costs more.\neffort: medium\n\n# Clean code remarks never block. Delete the principles that you do not want.\n# What they mean: https://github.com/the78mole/ClawDiggerTunnelVision/blob/main/docs/clean-code.md\nclean_code:\n  enabled: true\n  principles: [DRY, KISS, BOO, FCOI, IOSP, RCA, SLA, SRP, SOC, SCC, ISP, DIP,\n               LSP, POLA, IHP, OCP, TDA, LOD, IRD, YAGNI, COMP]\n\n# Files without a review. Add your own. The generated files listed here\n# stay excluded even if you delete them from the list.\nignore:\n  - \"**/*.lock\"\n  - \"**/package-lock.json\"\n  - \"**/npm-shrinkwrap.json\"\n  - \"**/pnpm-lock.yaml\"\n  - \"**/go.sum\"\n  - \"**/gradle.lockfile\"\n  - \"**/*.min.js\"\n  - \"**/*.min.css\"\n  - \"**/*.map\"\n\n# Additional rules. Possible: kicad, vhdl, embedded, freertos, arduino, automotive\n# For written requirements: ears, sophist, incose, iso29148\n# For the criteria of the OpenSSF: openssf\n# You can add files with your own rules, for all changes or only for some files:\n#   - file: .clawdigger/rules/api.md\n#     paths: [\"api/**\"]\nrules: []\n\n# Whose automatic reviews use the Batch API, at half the price but hours later.\n# Possible: maintainers, collaborators, outside\nbatch: [outside]\n\n# Review the new part after every push.\nafter_push: true\n\n# true: approve pull requests by fixed rules. Read \"Approve pull requests\" in the guide first.\n# Only a person approves changes to not_files. Your list replaces this one, so keep what should stay.\napprove:\n  enabled: false\n  not_files:\n    - \".github/**\"\n    - \".clawdigger.yml\"\n    - \".clawdigger/**\"\n    - \"**/migrations/**\"\n    - \"**/*.sql\"\n    - \"**/*.tf\"\n\n# Requirements in StrictDoc.\nrequirements:\n  # Patterns of the UIDs that need a parent. Without this line, the other requirements\n  # of the same document decide. An empty list means that none needs one.\n  #need_parent: [SYS-*]\n  # Whether the status of a requirement has to fit the change: code without an approval,\n  # or a status that should now be implemented or verified. The lists say what your\n  # project calls these stages. A status that is not listed is not judged.\n  status:\n    enabled: false\n    proposed: [Proposed, Draft]\n    agreed: [Agreed, Approved, Accepted]\n    implemented: [Implemented]\n    verified: [Verified]\n  # Whether @relation markers in the code cover a sensible amount of it, mostly one function.\n  scope:\n    enabled: false\n    max_uids: 3        # at one function, or for a whole file\n    max_places: 5      # in the code for one requirement, without tests\n    long_function: 40  # lines, only in longer functions a marker for a block makes sense\n    min_block: 5       # lines\n    min_share: 80      # percent of the functions of a class or file that serve the requirement\n"
+   "text": "# Settings of ClawDigger for this repository, all with their defaults.\n# Save the file as .clawdigger.yml or .clawdigger/config.yml in your repository, and change or\n# extend what you need. If both exist, only .clawdigger.yml counts.\n# It is only read from the target branch. Its values win over those of the installation.\n# Delete a line to use the value of the installation again.\n# Guide: https://github.com/the78mole/ClawDiggerTunnelVision/blob/main/docs/installation.md#settings-in-a-repository\n\n# false: no reviews in this repository.\nenabled: true\n\n# Language of the reviews, by its English name, such as German.\nlanguage: English\n\n# Only a model that the installation allows, otherwise no review starts.\nmodel: claude-sonnet-5-6\n\n# How thoroughly the model thinks: low, medium, high, xhigh or max. More costs more.\neffort: medium\n\n# Clean code remarks never block. Delete the principles that you do not want.\n# What they mean: https://github.com/the78mole/ClawDiggerTunnelVision/blob/main/docs/clean-code.md\nclean_code:\n  enabled: true\n  principles: [DRY, KISS, BOO, FCOI, IOSP, RCA, SLA, SRP, SOC, SCC, ISP, DIP,\n               LSP, POLA, IHP, OCP, TDA, LOD, IRD, YAGNI, COMP]\n\n# Files without a review. Add your own. The generated files listed here\n# stay excluded even if you delete them from the list.\nignore:\n  - \"**/*.lock\"\n  - \"**/package-lock.json\"\n  - \"**/npm-shrinkwrap.json\"\n  - \"**/pnpm-lock.yaml\"\n  - \"**/go.sum\"\n  - \"**/gradle.lockfile\"\n  - \"**/.terraform.lock.hcl\"\n  - \"**/packages.lock.json\"\n  - \"**/Package.resolved\"\n  - \"**/*.min.js\"\n  - \"**/*.min.css\"\n  - \"**/*.map\"\n\n# Additional rules. Possible: kicad, vhdl, embedded, freertos, arduino, automotive\n# For written requirements: ears, sophist, incose, iso29148\n# For the criteria of the OpenSSF: openssf\n# Your list replaces this one, so keep what should stay. An empty list switches all of them off.\n# You can add files with your own rules, for all changes or only for some files:\n#   - file: .clawdigger/rules/api.md\n#     paths: [\"api/**\"]\nrules: [openssf]\n\n# Whose automatic reviews use the Batch API, at half the price but hours later.\n# Possible: maintainers, collaborators, outside\nbatch: [outside]\n\n# Review the new part after every push.\nafter_push: true\n\n# true: approve pull requests by fixed rules. Read \"Approve pull requests\" in the guide first.\n# Only a person approves changes to not_files. Your list replaces this one, so keep what should stay.\napprove:\n  enabled: false\n  not_files:\n    - \".github/**\"\n    - \"CODEOWNERS\"\n    - \"docs/CODEOWNERS\"\n    - \".clawdigger.yml\"\n    - \".clawdigger/**\"\n    - \"**/migrations/**\"\n    - \"**/*.sql\"\n    - \"**/*.tf\"\n\n# Requirements in StrictDoc.\nrequirements:\n  # Patterns of the UIDs that need a parent. Without this line, the other requirements\n  # of the same document decide. An empty list means that none needs one.\n  #need_parent: [SYS-*]\n  # Whether the status of a requirement has to fit the change: code without an approval,\n  # or a status that should now be implemented or verified. The lists say what your\n  # project calls these stages. A status that is not listed is not judged.\n  status:\n    enabled: false\n    proposed: [Proposed, Draft]\n    agreed: [Agreed, Approved, Accepted]\n    implemented: [Implemented]\n    verified: [Verified]\n  # Whether @relation markers in the code cover a sensible amount of it, mostly one function.\n  scope:\n    enabled: false\n    max_uids: 3        # at one function, or for a whole file\n    max_places: 5      # in the code for one requirement, without tests\n    long_function: 40  # lines, only in longer functions a marker for a block makes sense\n    min_block: 5       # lines\n    min_share: 80      # percent of the functions of a class or file that serve the requirement\n"
   },
   {
    "settings": {
@@ -9189,6 +9628,9 @@
      "**/pnpm-lock.yaml",
      "**/go.sum",
      "**/gradle.lockfile",
+     "**/.terraform.lock.hcl",
+     "**/packages.lock.json",
+     "**/Package.resolved",
      "**/*.min.js",
      "**/*.min.css",
      "**/*.map"
@@ -9202,6 +9644,8 @@
     ],
     "not_approved": [
      ".github/**",
+     "CODEOWNERS",
+     "docs/CODEOWNERS",
      ".clawdigger.yml",
      ".clawdigger/**",
      "**/migrations/**",
@@ -9234,7 +9678,9 @@
      "YAGNI",
      "COMP"
     ],
-    "rules": [],
+    "rules": [
+     "openssf"
+    ],
     "scope_limits": {
      "long_function": 40,
      "max_places": 5,
@@ -9282,6 +9728,9 @@
      "**/pnpm-lock.yaml",
      "**/go.sum",
      "**/gradle.lockfile",
+     "**/.terraform.lock.hcl",
+     "**/packages.lock.json",
+     "**/Package.resolved",
      "**/*.min.js",
      "**/*.min.css",
      "**/*.map"
@@ -9291,6 +9740,8 @@
     "need_parent": null,
     "not_approved": [
      ".github/**",
+     "CODEOWNERS",
+     "docs/CODEOWNERS",
      ".clawdigger.yml",
      ".clawdigger/**",
      "**/migrations/**",
@@ -9303,7 +9754,9 @@
     "principles": [
      "DRY"
     ],
-    "rules": [],
+    "rules": [
+     "openssf"
+    ],
     "scope_limits": {
      "long_function": 40,
      "max_places": 5,
@@ -9356,6 +9809,9 @@
      "**/pnpm-lock.yaml",
      "**/go.sum",
      "**/gradle.lockfile",
+     "**/.terraform.lock.hcl",
+     "**/packages.lock.json",
+     "**/Package.resolved",
      "**/*.min.js",
      "**/*.min.css",
      "**/*.map"
@@ -9365,6 +9821,8 @@
     "need_parent": null,
     "not_approved": [
      ".github/**",
+     "CODEOWNERS",
+     "docs/CODEOWNERS",
      ".clawdigger.yml",
      ".clawdigger/**",
      "**/migrations/**",
@@ -9397,7 +9855,9 @@
      "YAGNI",
      "COMP"
     ],
-    "rules": [],
+    "rules": [
+     "openssf"
+    ],
     "scope_limits": {
      "long_function": 40,
      "max_places": 5,
@@ -9458,6 +9918,9 @@
      "**/pnpm-lock.yaml",
      "**/go.sum",
      "**/gradle.lockfile",
+     "**/.terraform.lock.hcl",
+     "**/packages.lock.json",
+     "**/Package.resolved",
      "**/*.min.js",
      "**/*.min.css",
      "**/*.map"
@@ -9467,6 +9930,8 @@
     "need_parent": null,
     "not_approved": [
      ".github/**",
+     "CODEOWNERS",
+     "docs/CODEOWNERS",
      ".clawdigger.yml",
      ".clawdigger/**",
      "**/migrations/**",
@@ -9499,7 +9964,9 @@
      "YAGNI",
      "COMP"
     ],
-    "rules": [],
+    "rules": [
+     "openssf"
+    ],
     "scope_limits": {
      "long_function": 40,
      "max_places": 5,
@@ -9563,6 +10030,9 @@
      "**/pnpm-lock.yaml",
      "**/go.sum",
      "**/gradle.lockfile",
+     "**/.terraform.lock.hcl",
+     "**/packages.lock.json",
+     "**/Package.resolved",
      "**/*.min.js",
      "**/*.min.css",
      "**/*.map",
@@ -9574,6 +10044,8 @@
     "need_parent": null,
     "not_approved": [
      ".github/**",
+     "CODEOWNERS",
+     "docs/CODEOWNERS",
      ".clawdigger.yml",
      ".clawdigger/**",
      "**/migrations/**",
@@ -9606,7 +10078,9 @@
      "YAGNI",
      "COMP"
     ],
-    "rules": [],
+    "rules": [
+     "openssf"
+    ],
     "scope_limits": {
      "long_function": 40,
      "max_places": 5,
@@ -9654,6 +10128,9 @@
      "**/pnpm-lock.yaml",
      "**/go.sum",
      "**/gradle.lockfile",
+     "**/.terraform.lock.hcl",
+     "**/packages.lock.json",
+     "**/Package.resolved",
      "**/*.min.js",
      "**/*.min.css",
      "**/*.map"
@@ -9663,6 +10140,8 @@
     "need_parent": null,
     "not_approved": [
      ".github/**",
+     "CODEOWNERS",
+     "docs/CODEOWNERS",
      ".clawdigger.yml",
      ".clawdigger/**",
      "**/migrations/**",
@@ -9695,7 +10174,9 @@
      "YAGNI",
      "COMP"
     ],
-    "rules": [],
+    "rules": [
+     "openssf"
+    ],
     "scope_limits": {
      "long_function": 40,
      "max_places": 5,
@@ -9751,6 +10232,9 @@
      "**/pnpm-lock.yaml",
      "**/go.sum",
      "**/gradle.lockfile",
+     "**/.terraform.lock.hcl",
+     "**/packages.lock.json",
+     "**/Package.resolved",
      "**/*.min.js",
      "**/*.min.css",
      "**/*.map"
@@ -9760,6 +10244,8 @@
     "need_parent": null,
     "not_approved": [
      ".github/**",
+     "CODEOWNERS",
+     "docs/CODEOWNERS",
      ".clawdigger.yml",
      ".clawdigger/**",
      "**/migrations/**",
@@ -9773,7 +10259,9 @@
      "KISS",
      "DRY"
     ],
-    "rules": [],
+    "rules": [
+     "openssf"
+    ],
     "scope_limits": {
      "long_function": 40,
      "max_places": 5,
@@ -9819,6 +10307,9 @@
      "**/pnpm-lock.yaml",
      "**/go.sum",
      "**/gradle.lockfile",
+     "**/.terraform.lock.hcl",
+     "**/packages.lock.json",
+     "**/Package.resolved",
      "**/*.min.js",
      "**/*.min.css",
      "**/*.map"
@@ -9828,6 +10319,8 @@
     "need_parent": null,
     "not_approved": [
      ".github/**",
+     "CODEOWNERS",
+     "docs/CODEOWNERS",
      ".clawdigger.yml",
      ".clawdigger/**",
      "**/migrations/**",
@@ -9860,7 +10353,9 @@
      "YAGNI",
      "COMP"
     ],
-    "rules": [],
+    "rules": [
+     "openssf"
+    ],
     "scope_limits": {
      "long_function": 40,
      "max_places": 5,
@@ -9909,6 +10404,9 @@
      "**/pnpm-lock.yaml",
      "**/go.sum",
      "**/gradle.lockfile",
+     "**/.terraform.lock.hcl",
+     "**/packages.lock.json",
+     "**/Package.resolved",
      "**/*.min.js",
      "**/*.min.css",
      "**/*.map"
@@ -9918,6 +10416,8 @@
     "need_parent": null,
     "not_approved": [
      ".github/**",
+     "CODEOWNERS",
+     "docs/CODEOWNERS",
      ".clawdigger.yml",
      ".clawdigger/**",
      "**/migrations/**",
@@ -9950,7 +10450,9 @@
      "YAGNI",
      "COMP"
     ],
-    "rules": [],
+    "rules": [
+     "openssf"
+    ],
     "scope_limits": {
      "long_function": 40,
      "max_places": 5,
@@ -9998,6 +10500,9 @@
      "**/pnpm-lock.yaml",
      "**/go.sum",
      "**/gradle.lockfile",
+     "**/.terraform.lock.hcl",
+     "**/packages.lock.json",
+     "**/Package.resolved",
      "**/*.min.js",
      "**/*.min.css",
      "**/*.map"
@@ -10007,6 +10512,8 @@
     "need_parent": null,
     "not_approved": [
      ".github/**",
+     "CODEOWNERS",
+     "docs/CODEOWNERS",
      ".clawdigger.yml",
      ".clawdigger/**",
      "**/migrations/**",
@@ -10039,7 +10546,9 @@
      "YAGNI",
      "COMP"
     ],
-    "rules": [],
+    "rules": [
+     "openssf"
+    ],
     "scope_limits": {
      "long_function": 40,
      "max_places": 5,
@@ -10087,6 +10596,9 @@
      "**/pnpm-lock.yaml",
      "**/go.sum",
      "**/gradle.lockfile",
+     "**/.terraform.lock.hcl",
+     "**/packages.lock.json",
+     "**/Package.resolved",
      "**/*.min.js",
      "**/*.min.css",
      "**/*.map"
@@ -10096,6 +10608,8 @@
     "need_parent": null,
     "not_approved": [
      ".github/**",
+     "CODEOWNERS",
+     "docs/CODEOWNERS",
      ".clawdigger.yml",
      ".clawdigger/**",
      "**/migrations/**",
@@ -10128,7 +10642,9 @@
      "YAGNI",
      "COMP"
     ],
-    "rules": [],
+    "rules": [
+     "openssf"
+    ],
     "scope_limits": {
      "long_function": 40,
      "max_places": 5,
@@ -10176,6 +10692,9 @@
      "**/pnpm-lock.yaml",
      "**/go.sum",
      "**/gradle.lockfile",
+     "**/.terraform.lock.hcl",
+     "**/packages.lock.json",
+     "**/Package.resolved",
      "**/*.min.js",
      "**/*.min.css",
      "**/*.map"
@@ -10187,6 +10706,8 @@
     ],
     "not_approved": [
      ".github/**",
+     "CODEOWNERS",
+     "docs/CODEOWNERS",
      ".clawdigger.yml",
      ".clawdigger/**",
      "**/migrations/**",
@@ -10219,7 +10740,9 @@
      "YAGNI",
      "COMP"
     ],
-    "rules": [],
+    "rules": [
+     "openssf"
+    ],
     "scope_limits": {
      "long_function": 40,
      "max_places": 5,
@@ -10267,6 +10790,9 @@
      "**/pnpm-lock.yaml",
      "**/go.sum",
      "**/gradle.lockfile",
+     "**/.terraform.lock.hcl",
+     "**/packages.lock.json",
+     "**/Package.resolved",
      "**/*.min.js",
      "**/*.min.css",
      "**/*.map"
@@ -10276,6 +10802,8 @@
     "need_parent": [],
     "not_approved": [
      ".github/**",
+     "CODEOWNERS",
+     "docs/CODEOWNERS",
      ".clawdigger.yml",
      ".clawdigger/**",
      "**/migrations/**",
@@ -10308,7 +10836,9 @@
      "YAGNI",
      "COMP"
     ],
-    "rules": [],
+    "rules": [
+     "openssf"
+    ],
     "scope_limits": {
      "long_function": 40,
      "max_places": 5,
@@ -10360,6 +10890,9 @@
      "**/pnpm-lock.yaml",
      "**/go.sum",
      "**/gradle.lockfile",
+     "**/.terraform.lock.hcl",
+     "**/packages.lock.json",
+     "**/Package.resolved",
      "**/*.min.js",
      "**/*.min.css",
      "**/*.map"
@@ -10369,6 +10902,8 @@
     "need_parent": null,
     "not_approved": [
      ".github/**",
+     "CODEOWNERS",
+     "docs/CODEOWNERS",
      ".clawdigger.yml",
      ".clawdigger/**",
      "**/migrations/**",
@@ -10401,7 +10936,9 @@
      "YAGNI",
      "COMP"
     ],
-    "rules": [],
+    "rules": [
+     "openssf"
+    ],
     "scope_limits": {
      "long_function": 40,
      "max_places": 5,
@@ -10449,6 +10986,9 @@
      "**/pnpm-lock.yaml",
      "**/go.sum",
      "**/gradle.lockfile",
+     "**/.terraform.lock.hcl",
+     "**/packages.lock.json",
+     "**/Package.resolved",
      "**/*.min.js",
      "**/*.min.css",
      "**/*.map"
@@ -10458,6 +10998,8 @@
     "need_parent": null,
     "not_approved": [
      ".github/**",
+     "CODEOWNERS",
+     "docs/CODEOWNERS",
      ".clawdigger.yml",
      ".clawdigger/**",
      "**/migrations/**",
@@ -10490,7 +11032,9 @@
      "YAGNI",
      "COMP"
     ],
-    "rules": [],
+    "rules": [
+     "openssf"
+    ],
     "scope_limits": {
      "long_function": 40,
      "max_places": 5,
@@ -10543,6 +11087,9 @@
      "**/pnpm-lock.yaml",
      "**/go.sum",
      "**/gradle.lockfile",
+     "**/.terraform.lock.hcl",
+     "**/packages.lock.json",
+     "**/Package.resolved",
      "**/*.min.js",
      "**/*.min.css",
      "**/*.map"
@@ -10552,6 +11099,8 @@
     "need_parent": null,
     "not_approved": [
      ".github/**",
+     "CODEOWNERS",
+     "docs/CODEOWNERS",
      ".clawdigger.yml",
      ".clawdigger/**",
      "**/migrations/**",
@@ -10584,7 +11133,9 @@
      "YAGNI",
      "COMP"
     ],
-    "rules": [],
+    "rules": [
+     "openssf"
+    ],
     "scope_limits": {
      "long_function": 40,
      "max_places": 5,
@@ -10641,6 +11192,9 @@
      "**/pnpm-lock.yaml",
      "**/go.sum",
      "**/gradle.lockfile",
+     "**/.terraform.lock.hcl",
+     "**/packages.lock.json",
+     "**/Package.resolved",
      "**/*.min.js",
      "**/*.min.css",
      "**/*.map"
@@ -10650,6 +11204,8 @@
     "need_parent": null,
     "not_approved": [
      ".github/**",
+     "CODEOWNERS",
+     "docs/CODEOWNERS",
      ".clawdigger.yml",
      ".clawdigger/**",
      "**/migrations/**",
@@ -10682,7 +11238,9 @@
      "YAGNI",
      "COMP"
     ],
-    "rules": [],
+    "rules": [
+     "openssf"
+    ],
     "scope_limits": {
      "long_function": 40,
      "max_places": 5,
@@ -10730,6 +11288,9 @@
      "**/pnpm-lock.yaml",
      "**/go.sum",
      "**/gradle.lockfile",
+     "**/.terraform.lock.hcl",
+     "**/packages.lock.json",
+     "**/Package.resolved",
      "**/*.min.js",
      "**/*.min.css",
      "**/*.map"
@@ -10739,6 +11300,8 @@
     "need_parent": null,
     "not_approved": [
      ".github/**",
+     "CODEOWNERS",
+     "docs/CODEOWNERS",
      ".clawdigger.yml",
      ".clawdigger/**",
      "**/migrations/**",
@@ -10771,7 +11334,9 @@
      "YAGNI",
      "COMP"
     ],
-    "rules": [],
+    "rules": [
+     "openssf"
+    ],
     "scope_limits": {
      "long_function": 40,
      "max_places": 5,
@@ -10819,6 +11384,9 @@
      "**/pnpm-lock.yaml",
      "**/go.sum",
      "**/gradle.lockfile",
+     "**/.terraform.lock.hcl",
+     "**/packages.lock.json",
+     "**/Package.resolved",
      "**/*.min.js",
      "**/*.min.css",
      "**/*.map"
@@ -10853,7 +11421,9 @@
      "YAGNI",
      "COMP"
     ],
-    "rules": [],
+    "rules": [
+     "openssf"
+    ],
     "scope_limits": {
      "long_function": 40,
      "max_places": 5,
@@ -10901,6 +11471,9 @@
      "**/pnpm-lock.yaml",
      "**/go.sum",
      "**/gradle.lockfile",
+     "**/.terraform.lock.hcl",
+     "**/packages.lock.json",
+     "**/Package.resolved",
      "**/*.min.js",
      "**/*.min.css",
      "**/*.map"
@@ -10939,7 +11512,9 @@
      "YAGNI",
      "COMP"
     ],
-    "rules": [],
+    "rules": [
+     "openssf"
+    ],
     "scope_limits": {
      "long_function": 40,
      "max_places": 5,
@@ -10987,6 +11562,9 @@
      "**/pnpm-lock.yaml",
      "**/go.sum",
      "**/gradle.lockfile",
+     "**/.terraform.lock.hcl",
+     "**/packages.lock.json",
+     "**/Package.resolved",
      "**/*.min.js",
      "**/*.min.css",
      "**/*.map"
@@ -11023,7 +11601,9 @@
      "YAGNI",
      "COMP"
     ],
-    "rules": [],
+    "rules": [
+     "openssf"
+    ],
     "scope_limits": {
      "long_function": 40,
      "max_places": 5,
@@ -11079,6 +11659,9 @@
      "**/pnpm-lock.yaml",
      "**/go.sum",
      "**/gradle.lockfile",
+     "**/.terraform.lock.hcl",
+     "**/packages.lock.json",
+     "**/Package.resolved",
      "**/*.min.js",
      "**/*.min.css",
      "**/*.map"
@@ -11088,6 +11671,8 @@
     "need_parent": null,
     "not_approved": [
      ".github/**",
+     "CODEOWNERS",
+     "docs/CODEOWNERS",
      ".clawdigger.yml",
      ".clawdigger/**",
      "**/migrations/**",
@@ -11175,6 +11760,9 @@
      "**/pnpm-lock.yaml",
      "**/go.sum",
      "**/gradle.lockfile",
+     "**/.terraform.lock.hcl",
+     "**/packages.lock.json",
+     "**/Package.resolved",
      "**/*.min.js",
      "**/*.min.css",
      "**/*.map"
@@ -11184,6 +11772,8 @@
     "need_parent": null,
     "not_approved": [
      ".github/**",
+     "CODEOWNERS",
+     "docs/CODEOWNERS",
      ".clawdigger.yml",
      ".clawdigger/**",
      "**/migrations/**",
@@ -11267,6 +11857,9 @@
      "**/pnpm-lock.yaml",
      "**/go.sum",
      "**/gradle.lockfile",
+     "**/.terraform.lock.hcl",
+     "**/packages.lock.json",
+     "**/Package.resolved",
      "**/*.min.js",
      "**/*.min.css",
      "**/*.map"
@@ -11276,6 +11869,8 @@
     "need_parent": null,
     "not_approved": [
      ".github/**",
+     "CODEOWNERS",
+     "docs/CODEOWNERS",
      ".clawdigger.yml",
      ".clawdigger/**",
      "**/migrations/**",
@@ -11383,6 +11978,9 @@
      "**/pnpm-lock.yaml",
      "**/go.sum",
      "**/gradle.lockfile",
+     "**/.terraform.lock.hcl",
+     "**/packages.lock.json",
+     "**/Package.resolved",
      "**/*.min.js",
      "**/*.min.css",
      "**/*.map"
@@ -11392,6 +11990,8 @@
     "need_parent": null,
     "not_approved": [
      ".github/**",
+     "CODEOWNERS",
+     "docs/CODEOWNERS",
      ".clawdigger.yml",
      ".clawdigger/**",
      "**/migrations/**",
@@ -11511,6 +12111,9 @@
      "**/pnpm-lock.yaml",
      "**/go.sum",
      "**/gradle.lockfile",
+     "**/.terraform.lock.hcl",
+     "**/packages.lock.json",
+     "**/Package.resolved",
      "**/*.min.js",
      "**/*.min.css",
      "**/*.map"
@@ -11520,6 +12123,8 @@
     "need_parent": null,
     "not_approved": [
      ".github/**",
+     "CODEOWNERS",
+     "docs/CODEOWNERS",
      ".clawdigger.yml",
      ".clawdigger/**",
      "**/migrations/**",
@@ -11606,6 +12211,9 @@
      "**/pnpm-lock.yaml",
      "**/go.sum",
      "**/gradle.lockfile",
+     "**/.terraform.lock.hcl",
+     "**/packages.lock.json",
+     "**/Package.resolved",
      "**/*.min.js",
      "**/*.min.css",
      "**/*.map"
@@ -11615,6 +12223,8 @@
     "need_parent": null,
     "not_approved": [
      ".github/**",
+     "CODEOWNERS",
+     "docs/CODEOWNERS",
      ".clawdigger.yml",
      ".clawdigger/**",
      "**/migrations/**",
@@ -11705,6 +12315,9 @@
      "**/pnpm-lock.yaml",
      "**/go.sum",
      "**/gradle.lockfile",
+     "**/.terraform.lock.hcl",
+     "**/packages.lock.json",
+     "**/Package.resolved",
      "**/*.min.js",
      "**/*.min.css",
      "**/*.map"
@@ -11714,6 +12327,8 @@
     "need_parent": null,
     "not_approved": [
      ".github/**",
+     "CODEOWNERS",
+     "docs/CODEOWNERS",
      ".clawdigger.yml",
      ".clawdigger/**",
      "**/migrations/**",
@@ -11808,6 +12423,9 @@
      "**/pnpm-lock.yaml",
      "**/go.sum",
      "**/gradle.lockfile",
+     "**/.terraform.lock.hcl",
+     "**/packages.lock.json",
+     "**/Package.resolved",
      "**/*.min.js",
      "**/*.min.css",
      "**/*.map"
@@ -11817,6 +12435,8 @@
     "need_parent": null,
     "not_approved": [
      ".github/**",
+     "CODEOWNERS",
+     "docs/CODEOWNERS",
      ".clawdigger.yml",
      ".clawdigger/**",
      "**/migrations/**",
@@ -11849,7 +12469,9 @@
      "YAGNI",
      "COMP"
     ],
-    "rules": [],
+    "rules": [
+     "openssf"
+    ],
     "scope_limits": {
      "long_function": 40,
      "max_places": 5,
@@ -11902,6 +12524,9 @@
      "**/pnpm-lock.yaml",
      "**/go.sum",
      "**/gradle.lockfile",
+     "**/.terraform.lock.hcl",
+     "**/packages.lock.json",
+     "**/Package.resolved",
      "**/*.min.js",
      "**/*.min.css",
      "**/*.map"
@@ -11911,6 +12536,8 @@
     "need_parent": null,
     "not_approved": [
      ".github/**",
+     "CODEOWNERS",
+     "docs/CODEOWNERS",
      ".clawdigger.yml",
      ".clawdigger/**",
      "**/migrations/**",
@@ -11943,7 +12570,9 @@
      "YAGNI",
      "COMP"
     ],
-    "rules": [],
+    "rules": [
+     "openssf"
+    ],
     "scope_limits": {
      "long_function": 40,
      "max_places": 5,
@@ -12000,6 +12629,9 @@
      "**/pnpm-lock.yaml",
      "**/go.sum",
      "**/gradle.lockfile",
+     "**/.terraform.lock.hcl",
+     "**/packages.lock.json",
+     "**/Package.resolved",
      "**/*.min.js",
      "**/*.min.css",
      "**/*.map"
@@ -12009,6 +12641,8 @@
     "need_parent": null,
     "not_approved": [
      ".github/**",
+     "CODEOWNERS",
+     "docs/CODEOWNERS",
      ".clawdigger.yml",
      ".clawdigger/**",
      "**/migrations/**",
@@ -12041,7 +12675,9 @@
      "YAGNI",
      "COMP"
     ],
-    "rules": [],
+    "rules": [
+     "openssf"
+    ],
     "scope_limits": {
      "long_function": 40,
      "max_places": 5,
@@ -12094,6 +12730,9 @@
      "**/pnpm-lock.yaml",
      "**/go.sum",
      "**/gradle.lockfile",
+     "**/.terraform.lock.hcl",
+     "**/packages.lock.json",
+     "**/Package.resolved",
      "**/*.min.js",
      "**/*.min.css",
      "**/*.map"
@@ -12103,6 +12742,8 @@
     "need_parent": null,
     "not_approved": [
      ".github/**",
+     "CODEOWNERS",
+     "docs/CODEOWNERS",
      ".clawdigger.yml",
      ".clawdigger/**",
      "**/migrations/**",
@@ -12194,6 +12835,9 @@
      "**/pnpm-lock.yaml",
      "**/go.sum",
      "**/gradle.lockfile",
+     "**/.terraform.lock.hcl",
+     "**/packages.lock.json",
+     "**/Package.resolved",
      "**/*.min.js",
      "**/*.min.css",
      "**/*.map"
@@ -12203,6 +12847,8 @@
     "need_parent": null,
     "not_approved": [
      ".github/**",
+     "CODEOWNERS",
+     "docs/CODEOWNERS",
      ".clawdigger.yml",
      ".clawdigger/**",
      "**/migrations/**",
@@ -12235,7 +12881,9 @@
      "YAGNI",
      "COMP"
     ],
-    "rules": [],
+    "rules": [
+     "openssf"
+    ],
     "scope_limits": {
      "long_function": 40,
      "max_places": 5,
@@ -12288,6 +12936,9 @@
      "**/pnpm-lock.yaml",
      "**/go.sum",
      "**/gradle.lockfile",
+     "**/.terraform.lock.hcl",
+     "**/packages.lock.json",
+     "**/Package.resolved",
      "**/*.min.js",
      "**/*.min.css",
      "**/*.map"
@@ -12297,6 +12948,8 @@
     "need_parent": null,
     "not_approved": [
      ".github/**",
+     "CODEOWNERS",
+     "docs/CODEOWNERS",
      ".clawdigger.yml",
      ".clawdigger/**",
      "**/migrations/**",
@@ -12384,6 +13037,9 @@
      "**/pnpm-lock.yaml",
      "**/go.sum",
      "**/gradle.lockfile",
+     "**/.terraform.lock.hcl",
+     "**/packages.lock.json",
+     "**/Package.resolved",
      "**/*.min.js",
      "**/*.min.css",
      "**/*.map"
@@ -12393,6 +13049,8 @@
     "need_parent": null,
     "not_approved": [
      ".github/**",
+     "CODEOWNERS",
+     "docs/CODEOWNERS",
      ".clawdigger.yml",
      ".clawdigger/**",
      "**/migrations/**",
@@ -12484,6 +13142,9 @@
      "**/pnpm-lock.yaml",
      "**/go.sum",
      "**/gradle.lockfile",
+     "**/.terraform.lock.hcl",
+     "**/packages.lock.json",
+     "**/Package.resolved",
      "**/*.min.js",
      "**/*.min.css",
      "**/*.map"
@@ -12493,6 +13154,8 @@
     "need_parent": null,
     "not_approved": [
      ".github/**",
+     "CODEOWNERS",
+     "docs/CODEOWNERS",
      ".clawdigger.yml",
      ".clawdigger/**",
      "**/migrations/**",
@@ -12525,7 +13188,9 @@
      "YAGNI",
      "COMP"
     ],
-    "rules": [],
+    "rules": [
+     "openssf"
+    ],
     "scope_limits": {
      "long_function": 40,
      "max_places": 5,
@@ -12578,6 +13243,9 @@
      "**/pnpm-lock.yaml",
      "**/go.sum",
      "**/gradle.lockfile",
+     "**/.terraform.lock.hcl",
+     "**/packages.lock.json",
+     "**/Package.resolved",
      "**/*.min.js",
      "**/*.min.css",
      "**/*.map"
@@ -12587,6 +13255,8 @@
     "need_parent": null,
     "not_approved": [
      ".github/**",
+     "CODEOWNERS",
+     "docs/CODEOWNERS",
      ".clawdigger.yml",
      ".clawdigger/**",
      "**/migrations/**",
@@ -12619,7 +13289,9 @@
      "YAGNI",
      "COMP"
     ],
-    "rules": [],
+    "rules": [
+     "openssf"
+    ],
     "scope_limits": {
      "long_function": 40,
      "max_places": 5,
@@ -12672,6 +13344,9 @@
      "**/pnpm-lock.yaml",
      "**/go.sum",
      "**/gradle.lockfile",
+     "**/.terraform.lock.hcl",
+     "**/packages.lock.json",
+     "**/Package.resolved",
      "**/*.min.js",
      "**/*.min.css",
      "**/*.map"
@@ -12681,6 +13356,8 @@
     "need_parent": null,
     "not_approved": [
      ".github/**",
+     "CODEOWNERS",
+     "docs/CODEOWNERS",
      ".clawdigger.yml",
      ".clawdigger/**",
      "**/migrations/**",
@@ -12713,7 +13390,9 @@
      "YAGNI",
      "COMP"
     ],
-    "rules": [],
+    "rules": [
+     "openssf"
+    ],
     "scope_limits": {
      "long_function": 40,
      "max_places": 5,
@@ -12766,6 +13445,9 @@
      "**/pnpm-lock.yaml",
      "**/go.sum",
      "**/gradle.lockfile",
+     "**/.terraform.lock.hcl",
+     "**/packages.lock.json",
+     "**/Package.resolved",
      "**/*.min.js",
      "**/*.min.css",
      "**/*.map"
@@ -12775,6 +13457,8 @@
     "need_parent": null,
     "not_approved": [
      ".github/**",
+     "CODEOWNERS",
+     "docs/CODEOWNERS",
      ".clawdigger.yml",
      ".clawdigger/**",
      "**/migrations/**",
@@ -12807,7 +13491,9 @@
      "YAGNI",
      "COMP"
     ],
-    "rules": [],
+    "rules": [
+     "openssf"
+    ],
     "scope_limits": {
      "long_function": 40,
      "max_places": 5,
@@ -12860,6 +13546,9 @@
      "**/pnpm-lock.yaml",
      "**/go.sum",
      "**/gradle.lockfile",
+     "**/.terraform.lock.hcl",
+     "**/packages.lock.json",
+     "**/Package.resolved",
      "**/*.min.js",
      "**/*.min.css",
      "**/*.map"
@@ -12869,6 +13558,8 @@
     "need_parent": null,
     "not_approved": [
      ".github/**",
+     "CODEOWNERS",
+     "docs/CODEOWNERS",
      ".clawdigger.yml",
      ".clawdigger/**",
      "**/migrations/**",
@@ -12901,7 +13592,9 @@
      "YAGNI",
      "COMP"
     ],
-    "rules": [],
+    "rules": [
+     "openssf"
+    ],
     "scope_limits": {
      "long_function": 40,
      "max_places": 5,
@@ -12954,6 +13647,9 @@
      "**/pnpm-lock.yaml",
      "**/go.sum",
      "**/gradle.lockfile",
+     "**/.terraform.lock.hcl",
+     "**/packages.lock.json",
+     "**/Package.resolved",
      "**/*.min.js",
      "**/*.min.css",
      "**/*.map"
@@ -12963,6 +13659,8 @@
     "need_parent": null,
     "not_approved": [
      ".github/**",
+     "CODEOWNERS",
+     "docs/CODEOWNERS",
      ".clawdigger.yml",
      ".clawdigger/**",
      "**/migrations/**",
@@ -12995,7 +13693,9 @@
      "YAGNI",
      "COMP"
     ],
-    "rules": [],
+    "rules": [
+     "openssf"
+    ],
     "scope_limits": {
      "long_function": 40,
      "max_places": 5,
@@ -13048,6 +13748,9 @@
      "**/pnpm-lock.yaml",
      "**/go.sum",
      "**/gradle.lockfile",
+     "**/.terraform.lock.hcl",
+     "**/packages.lock.json",
+     "**/Package.resolved",
      "**/*.min.js",
      "**/*.min.css",
      "**/*.map"
@@ -13057,6 +13760,8 @@
     "need_parent": null,
     "not_approved": [
      ".github/**",
+     "CODEOWNERS",
+     "docs/CODEOWNERS",
      ".clawdigger.yml",
      ".clawdigger/**",
      "**/migrations/**",
@@ -13089,7 +13794,9 @@
      "YAGNI",
      "COMP"
     ],
-    "rules": [],
+    "rules": [
+     "openssf"
+    ],
     "scope_limits": {
      "long_function": 40,
      "max_places": 5,
@@ -13142,6 +13849,9 @@
      "**/pnpm-lock.yaml",
      "**/go.sum",
      "**/gradle.lockfile",
+     "**/.terraform.lock.hcl",
+     "**/packages.lock.json",
+     "**/Package.resolved",
      "**/*.min.js",
      "**/*.min.css",
      "**/*.map"
@@ -13151,6 +13861,8 @@
     "need_parent": null,
     "not_approved": [
      ".github/**",
+     "CODEOWNERS",
+     "docs/CODEOWNERS",
      ".clawdigger.yml",
      ".clawdigger/**",
      "**/migrations/**",
@@ -13183,7 +13895,9 @@
      "YAGNI",
      "COMP"
     ],
-    "rules": [],
+    "rules": [
+     "openssf"
+    ],
     "scope_limits": {
      "long_function": 40,
      "max_places": 5,
@@ -13236,6 +13950,9 @@
      "**/pnpm-lock.yaml",
      "**/go.sum",
      "**/gradle.lockfile",
+     "**/.terraform.lock.hcl",
+     "**/packages.lock.json",
+     "**/Package.resolved",
      "**/*.min.js",
      "**/*.min.css",
      "**/*.map"
@@ -13245,6 +13962,8 @@
     "need_parent": null,
     "not_approved": [
      ".github/**",
+     "CODEOWNERS",
+     "docs/CODEOWNERS",
      ".clawdigger.yml",
      ".clawdigger/**",
      "**/migrations/**",
@@ -13277,7 +13996,9 @@
      "YAGNI",
      "COMP"
     ],
-    "rules": [],
+    "rules": [
+     "openssf"
+    ],
     "scope_limits": {
      "long_function": 40,
      "max_places": 5,
@@ -13330,6 +14051,9 @@
      "**/pnpm-lock.yaml",
      "**/go.sum",
      "**/gradle.lockfile",
+     "**/.terraform.lock.hcl",
+     "**/packages.lock.json",
+     "**/Package.resolved",
      "**/*.min.js",
      "**/*.min.css",
      "**/*.map"
@@ -13339,6 +14063,8 @@
     "need_parent": null,
     "not_approved": [
      ".github/**",
+     "CODEOWNERS",
+     "docs/CODEOWNERS",
      ".clawdigger.yml",
      ".clawdigger/**",
      "**/migrations/**",
@@ -13371,7 +14097,9 @@
      "YAGNI",
      "COMP"
     ],
-    "rules": [],
+    "rules": [
+     "openssf"
+    ],
     "scope_limits": {
      "long_function": 40,
      "max_places": 5,
@@ -13424,6 +14152,9 @@
      "**/pnpm-lock.yaml",
      "**/go.sum",
      "**/gradle.lockfile",
+     "**/.terraform.lock.hcl",
+     "**/packages.lock.json",
+     "**/Package.resolved",
      "**/*.min.js",
      "**/*.min.css",
      "**/*.map"
@@ -13433,6 +14164,8 @@
     "need_parent": null,
     "not_approved": [
      ".github/**",
+     "CODEOWNERS",
+     "docs/CODEOWNERS",
      ".clawdigger.yml",
      ".clawdigger/**",
      "**/migrations/**",
@@ -13465,7 +14198,9 @@
      "YAGNI",
      "COMP"
     ],
-    "rules": [],
+    "rules": [
+     "openssf"
+    ],
     "scope_limits": {
      "long_function": 40,
      "max_places": 5,
@@ -13526,6 +14261,9 @@
      "**/pnpm-lock.yaml",
      "**/go.sum",
      "**/gradle.lockfile",
+     "**/.terraform.lock.hcl",
+     "**/packages.lock.json",
+     "**/Package.resolved",
      "**/*.min.js",
      "**/*.min.css",
      "**/*.map"
@@ -13535,6 +14273,8 @@
     "need_parent": null,
     "not_approved": [
      ".github/**",
+     "CODEOWNERS",
+     "docs/CODEOWNERS",
      ".clawdigger.yml",
      ".clawdigger/**",
      "**/migrations/**",
@@ -13617,6 +14357,9 @@
      "**/pnpm-lock.yaml",
      "**/go.sum",
      "**/gradle.lockfile",
+     "**/.terraform.lock.hcl",
+     "**/packages.lock.json",
+     "**/Package.resolved",
      "**/*.min.js",
      "**/*.min.css",
      "**/*.map"
@@ -13626,6 +14369,8 @@
     "need_parent": null,
     "not_approved": [
      ".github/**",
+     "CODEOWNERS",
+     "docs/CODEOWNERS",
      ".clawdigger.yml",
      ".clawdigger/**",
      "**/migrations/**",
@@ -13658,7 +14403,9 @@
      "YAGNI",
      "COMP"
     ],
-    "rules": [],
+    "rules": [
+     "openssf"
+    ],
     "scope_limits": {
      "long_function": 40,
      "max_places": 5,
@@ -13706,6 +14453,9 @@
      "**/pnpm-lock.yaml",
      "**/go.sum",
      "**/gradle.lockfile",
+     "**/.terraform.lock.hcl",
+     "**/packages.lock.json",
+     "**/Package.resolved",
      "**/*.min.js",
      "**/*.min.css",
      "**/*.map"
@@ -13715,6 +14465,8 @@
     "need_parent": null,
     "not_approved": [
      ".github/**",
+     "CODEOWNERS",
+     "docs/CODEOWNERS",
      ".clawdigger.yml",
      ".clawdigger/**",
      "**/migrations/**",
@@ -13747,7 +14499,9 @@
      "YAGNI",
      "COMP"
     ],
-    "rules": [],
+    "rules": [
+     "openssf"
+    ],
     "scope_limits": {
      "long_function": 10000,
      "max_places": 1,
@@ -13803,6 +14557,9 @@
      "**/pnpm-lock.yaml",
      "**/go.sum",
      "**/gradle.lockfile",
+     "**/.terraform.lock.hcl",
+     "**/packages.lock.json",
+     "**/Package.resolved",
      "**/*.min.js",
      "**/*.min.css",
      "**/*.map"
@@ -13812,6 +14569,8 @@
     "need_parent": null,
     "not_approved": [
      ".github/**",
+     "CODEOWNERS",
+     "docs/CODEOWNERS",
      ".clawdigger.yml",
      ".clawdigger/**",
      "**/migrations/**",
@@ -13844,7 +14603,9 @@
      "YAGNI",
      "COMP"
     ],
-    "rules": [],
+    "rules": [
+     "openssf"
+    ],
     "scope_limits": {
      "long_function": 40,
      "max_places": 5,
@@ -13897,6 +14658,9 @@
      "**/pnpm-lock.yaml",
      "**/go.sum",
      "**/gradle.lockfile",
+     "**/.terraform.lock.hcl",
+     "**/packages.lock.json",
+     "**/Package.resolved",
      "**/*.min.js",
      "**/*.min.css",
      "**/*.map"
@@ -13906,6 +14670,8 @@
     "need_parent": null,
     "not_approved": [
      ".github/**",
+     "CODEOWNERS",
+     "docs/CODEOWNERS",
      ".clawdigger.yml",
      ".clawdigger/**",
      "**/migrations/**",
@@ -13938,7 +14704,9 @@
      "YAGNI",
      "COMP"
     ],
-    "rules": [],
+    "rules": [
+     "openssf"
+    ],
     "scope_limits": {
      "long_function": 40,
      "max_places": 5,
@@ -13986,6 +14754,9 @@
      "**/pnpm-lock.yaml",
      "**/go.sum",
      "**/gradle.lockfile",
+     "**/.terraform.lock.hcl",
+     "**/packages.lock.json",
+     "**/Package.resolved",
      "**/*.min.js",
      "**/*.min.css",
      "**/*.map"
@@ -13995,6 +14766,8 @@
     "need_parent": null,
     "not_approved": [
      ".github/**",
+     "CODEOWNERS",
+     "docs/CODEOWNERS",
      ".clawdigger.yml",
      ".clawdigger/**",
      "**/migrations/**",
@@ -14027,7 +14800,9 @@
      "YAGNI",
      "COMP"
     ],
-    "rules": [],
+    "rules": [
+     "openssf"
+    ],
     "scope_limits": {
      "long_function": 40,
      "max_places": 5,
@@ -14075,6 +14850,9 @@
      "**/pnpm-lock.yaml",
      "**/go.sum",
      "**/gradle.lockfile",
+     "**/.terraform.lock.hcl",
+     "**/packages.lock.json",
+     "**/Package.resolved",
      "**/*.min.js",
      "**/*.min.css",
      "**/*.map"
@@ -14084,6 +14862,8 @@
     "need_parent": null,
     "not_approved": [
      ".github/**",
+     "CODEOWNERS",
+     "docs/CODEOWNERS",
      ".clawdigger.yml",
      ".clawdigger/**",
      "**/migrations/**",
@@ -14116,7 +14896,9 @@
      "YAGNI",
      "COMP"
     ],
-    "rules": [],
+    "rules": [
+     "openssf"
+    ],
     "scope_limits": {
      "long_function": 40,
      "max_places": 5,
@@ -14162,6 +14944,9 @@
      "**/pnpm-lock.yaml",
      "**/go.sum",
      "**/gradle.lockfile",
+     "**/.terraform.lock.hcl",
+     "**/packages.lock.json",
+     "**/Package.resolved",
      "**/*.min.js",
      "**/*.min.css",
      "**/*.map"
@@ -14171,6 +14956,8 @@
     "need_parent": null,
     "not_approved": [
      ".github/**",
+     "CODEOWNERS",
+     "docs/CODEOWNERS",
      ".clawdigger.yml",
      ".clawdigger/**",
      "**/migrations/**",
@@ -14203,7 +14990,9 @@
      "YAGNI",
      "COMP"
     ],
-    "rules": [],
+    "rules": [
+     "openssf"
+    ],
     "scope_limits": {
      "long_function": 40,
      "max_places": 5,
@@ -14256,6 +15045,9 @@
      "**/pnpm-lock.yaml",
      "**/go.sum",
      "**/gradle.lockfile",
+     "**/.terraform.lock.hcl",
+     "**/packages.lock.json",
+     "**/Package.resolved",
      "**/*.min.js",
      "**/*.min.css",
      "**/*.map"
@@ -14265,6 +15057,8 @@
     "need_parent": null,
     "not_approved": [
      ".github/**",
+     "CODEOWNERS",
+     "docs/CODEOWNERS",
      ".clawdigger.yml",
      ".clawdigger/**",
      "**/migrations/**",
@@ -14297,7 +15091,9 @@
      "YAGNI",
      "COMP"
     ],
-    "rules": [],
+    "rules": [
+     "openssf"
+    ],
     "scope_limits": {
      "long_function": 40,
      "max_places": 5,
