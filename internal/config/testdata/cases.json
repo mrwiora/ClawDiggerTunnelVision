@@ -10,6 +10,14 @@
    "text": "# nothing\n"
   },
   {
+   "error": "line 2: expected settings such as github, anthropic, repositories, publish, guide, deep, data, control, lists, wake, tokens, actions, broker, checkers, poll_seconds, quiet_minutes, quiet_minutes_answered, whole_repository, people, models, limits, review, api, web",
+   "text": "---\n"
+  },
+  {
+   "error": "line 1: expected settings such as github, anthropic, repositories, publish, guide, deep, data, control, lists, wake, tokens, actions, broker, checkers, poll_seconds, quiet_minutes, quiet_minutes_answered, whole_repository, people, models, limits, review, api, web",
+   "text": "~"
+  },
+  {
    "error": "line 1: expected settings such as github, anthropic, repositories, publish, guide, deep, data, control, lists, wake, tokens, actions, broker, checkers, poll_seconds, quiet_minutes, quiet_minutes_answered, whole_repository, people, models, limits, review, api, web",
    "text": "1"
   },
@@ -4593,6 +4601,201 @@
     "rules": []
    },
    "text": ""
+  },
+  {
+   "settings": {
+    "after_push": true,
+    "approve": false,
+    "batch": [
+     "outside"
+    ],
+    "clean_code": true,
+    "effort": "medium",
+    "enabled": true,
+    "ignore": [
+     "**/*.lock",
+     "**/package-lock.json",
+     "**/npm-shrinkwrap.json",
+     "**/pnpm-lock.yaml",
+     "**/go.sum",
+     "**/gradle.lockfile",
+     "**/*.min.js",
+     "**/*.min.css",
+     "**/*.map"
+    ],
+    "language": "English",
+    "model": "claude-sonnet-5-6",
+    "need_parent": null,
+    "not_approved": [
+     ".github/**",
+     ".clawdigger.yml",
+     ".clawdigger/**",
+     "**/migrations/**",
+     "**/*.sql",
+     "**/*.tf"
+    ],
+    "overruled": "",
+    "own_rules": [],
+    "principles": [
+     "DRY",
+     "KISS",
+     "BOO",
+     "FCOI",
+     "IOSP",
+     "RCA",
+     "SLA",
+     "SRP",
+     "SOC",
+     "SCC",
+     "ISP",
+     "DIP",
+     "LSP",
+     "POLA",
+     "IHP",
+     "OCP",
+     "TDA",
+     "LOD",
+     "IRD",
+     "YAGNI",
+     "COMP"
+    ],
+    "rules": []
+   },
+   "text": "# nothing\n"
+  },
+  {
+   "settings": {
+    "after_push": true,
+    "approve": false,
+    "batch": [
+     "outside"
+    ],
+    "clean_code": true,
+    "effort": "medium",
+    "enabled": true,
+    "ignore": [
+     "**/*.lock",
+     "**/package-lock.json",
+     "**/npm-shrinkwrap.json",
+     "**/pnpm-lock.yaml",
+     "**/go.sum",
+     "**/gradle.lockfile",
+     "**/*.min.js",
+     "**/*.min.css",
+     "**/*.map"
+    ],
+    "language": "English",
+    "model": "claude-sonnet-5-6",
+    "need_parent": null,
+    "not_approved": [
+     ".github/**",
+     ".clawdigger.yml",
+     ".clawdigger/**",
+     "**/migrations/**",
+     "**/*.sql",
+     "**/*.tf"
+    ],
+    "overruled": "",
+    "own_rules": [],
+    "principles": [
+     "DRY",
+     "KISS",
+     "BOO",
+     "FCOI",
+     "IOSP",
+     "RCA",
+     "SLA",
+     "SRP",
+     "SOC",
+     "SCC",
+     "ISP",
+     "DIP",
+     "LSP",
+     "POLA",
+     "IHP",
+     "OCP",
+     "TDA",
+     "LOD",
+     "IRD",
+     "YAGNI",
+     "COMP"
+    ],
+    "rules": []
+   },
+   "text": "\n\n"
+  },
+  {
+   "error": ".clawdigger.yml, line 2: expected settings such as enabled, language, effort, clean_code, ignore, requirements, batch, after_push, rules, approve, model",
+   "text": "---\n"
+  },
+  {
+   "error": ".clawdigger.yml, line 2: expected settings such as enabled, language, effort, clean_code, ignore, requirements, batch, after_push, rules, approve, model",
+   "text": "--- # nothing\n"
+  },
+  {
+   "settings": {
+    "after_push": true,
+    "approve": false,
+    "batch": [
+     "outside"
+    ],
+    "clean_code": true,
+    "effort": "medium",
+    "enabled": true,
+    "ignore": [
+     "**/*.lock",
+     "**/package-lock.json",
+     "**/npm-shrinkwrap.json",
+     "**/pnpm-lock.yaml",
+     "**/go.sum",
+     "**/gradle.lockfile",
+     "**/*.min.js",
+     "**/*.min.css",
+     "**/*.map"
+    ],
+    "language": "English",
+    "model": "claude-sonnet-5-6",
+    "need_parent": null,
+    "not_approved": [
+     ".github/**",
+     ".clawdigger.yml",
+     ".clawdigger/**",
+     "**/migrations/**",
+     "**/*.sql",
+     "**/*.tf"
+    ],
+    "overruled": "",
+    "own_rules": [],
+    "principles": [
+     "DRY",
+     "KISS",
+     "BOO",
+     "FCOI",
+     "IOSP",
+     "RCA",
+     "SLA",
+     "SRP",
+     "SOC",
+     "SCC",
+     "ISP",
+     "DIP",
+     "LSP",
+     "POLA",
+     "IHP",
+     "OCP",
+     "TDA",
+     "LOD",
+     "IRD",
+     "YAGNI",
+     "COMP"
+    ],
+    "rules": []
+   },
+   "text": "---\n{}\n"
+  },
+  {
+   "error": ".clawdigger.yml, line 1: expected settings such as enabled, language, effort, clean_code, ignore, requirements, batch, after_push, rules, approve, model",
+   "text": "~"
   },
   {
    "error": ".clawdigger.yml, line 1: expected settings such as enabled, language, effort, clean_code, ignore, requirements, batch, after_push, rules, approve, model",

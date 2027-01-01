@@ -56,9 +56,6 @@ func read(text string, check check) (block, error) {
 		return nil, fail(alias, "aliases are not possible")
 	}
 	node := document.Content[0]
-	if node.Kind == yaml.ScalarNode && node.Tag == "!!null" && node.Value == "" {
-		return block{}, nil
-	}
 	found, err := check(node)
 	if err != nil {
 		return nil, err
