@@ -58,6 +58,7 @@ from clawdigger.settings import (
 from clawdigger.signin import SignIn, SignInError
 from clawdigger.store import (
     CONFLICT,
+    IN_BATCH,
     LIMIT,
     WEB_PAGE,
     Job,
@@ -124,6 +125,7 @@ _GERMAN = {
     "it is not listed any more.":
         "ClawDigger weiß hier nicht, ob ein Pull Request seit seinem letzten Review gemergt oder geschlossen wurde. Nach {} Tagen "
         "steht er nicht mehr in der Liste.",
+    "{} of {} findings are still open": "{} von {} Befunden sind noch offen",
     "{} has blocking findings": "{} hat blockierende Befunde", "The review of {} failed": "Das Review von {} ist fehlgeschlagen",
     "The review of {} could not be written to GitHub": "Das Review von {} ließ sich nicht auf GitHub schreiben",
     "A comment with the command review in the pull request starts it again.":
@@ -187,9 +189,10 @@ _GERMAN = {
     "Paused:": "Pausiert:",
     "Pull requests": "Pull Requests", "Cost, last {} days": "Kosten, letzte {} Tage", "Cost in total": "Kosten gesamt",
     "Details": "Details", "Pause": "Pausieren", "End the pause": "Pause beenden",
-    "Nothing new is reviewed here. New pull requests and commands get a comment that says so. When the pause ends, "
-    "the reviews that were left out in open pull requests start by themselves.":
-        "Hier wird nichts Neues geprüft. Neue Pull Requests und Befehle bekommen einen Kommentar, der das sagt. "
+    "Nothing new is reviewed here.": "Hier wird nichts Neues geprüft.",
+    "New pull requests and commands get a comment that says so.":
+        "Neue Pull Requests und Befehle bekommen einen Kommentar, der das sagt.",
+    "When the pause ends, the reviews that were left out in open pull requests start by themselves.":
         "Endet die Pause, starten die ausgelassenen Reviews offener Pull Requests von selbst.",
     "Pausing is not possible, because the web page cannot write to the volume control. See the installation guide.":
         "Pausieren ist nicht möglich, weil die Webseite nicht in das Volume control schreiben kann. Siehe Installationsanleitung.",
@@ -522,36 +525,35 @@ class Page(Frame):
             crumb = f'<p><a href="/">{self._t("Overview")}</a></p>'
             return self.html(title, _head(title, above=crumb) + self._reviews(before, "/"), tab="/")
         queue = self._store.queue()
-        running = [job for job in queue if job.state == "running" or not job.number and job.model]
+        # A whole repository only waits between two parts if there is a reason, such as a pause or a limit.
+        running = [job for job in queue if job.state == "running" or not job.number and job.model and not job.reason]
         waiting = [job for job in queue if job not in running]
         work = "".join((
             self._section("needs", "Needs a person", self._needed()),
             self._section("running", "Running now", "".join(map(self._running, running)) or self._none("Nothing is running.")),
             self._section("queue", "Queue", self._queue(waiting))))
-        body = (_head(self._standing(bool(running), bool(waiting)), self._life() + self._paused())
+        service, life = self._service(bool(running), bool(waiting))
+        body = (_head(f"{service} {self._people()}", life + self._paused())
                 + f'<div class="cols"><div class="stack wide-gap">{work}</div>{self._section("limits", "Limits", self._limits())}</div>'
                 + self._section("reviews", "Last reviews", self._reviews(None, "/")))
         return self.html(self._t("Overview"), body, refresh=5 if self._control.starts() else 60, tab="/")
 
-    def _standing(self, running: bool, waiting: bool) -> str:
-        """How things stand, in one sentence for the service and one for the people.
-
-        @relation(REV-950, scope=function)
-        """
-        last, count = self._store.last_sign_of_life("poll"), len(self._needs)
-        service = ("The service has not asked GitHub yet." if last is None else
-                   "The service does not answer." if not self._store.is_alive(self._now, self._settings.poll_seconds) else
-                   "Reviews are running." if running else "Reviews are waiting." if waiting else "Nothing is running.")
-        people = self._t(_COUNTS[count]) if count < len(_COUNTS) else self._t("{} things need a person.", count)
-        return f"{self._t(service)} {people}"
-
-    def _life(self) -> str:
+    def _service(self, running: bool, waiting: bool) -> tuple[str, str]:
+        """What the service does, in one sentence, and a line below it about its last sign of life."""
         last = self._store.last_sign_of_life("poll")
         if last is None:
-            return ""
+            return self._t("The service has not asked GitHub yet."), ""
         if not self._store.is_alive(self._now, self._settings.poll_seconds):
-            return f'<p class="warn">⚠ {self._t("It was last active at {}. What stands here may be out of date.", self._time(last))}</p>'
-        return f'<p class="quiet">{self._t("The service last asked GitHub at {}. This page updates itself.", self._time(last))}</p>'
+            text = self._t("It was last active at {}. What stands here may be out of date.", self._time(last))
+            return self._t("The service does not answer."), f'<p class="warn">⚠ {text}</p>'
+        work = self._t("Reviews are running." if running else "Reviews are waiting." if waiting else "Nothing is running.")
+        text = self._t("The service last asked GitHub at {}. This page updates itself.", self._time(last))
+        return work, f'<p class="quiet">{text}</p>'
+
+    def _people(self) -> str:
+        """How many things need a person, in one sentence. @relation(REV-950, scope=function)"""
+        count = len(self._needs)
+        return self._t(_COUNTS[count]) if count < len(_COUNTS) else self._t("{} things need a person.", count)
 
     def _paused(self) -> str:
         names = [name for name in self._repositories.active() if self._control.paused_since(name) is not None]
@@ -559,7 +561,6 @@ class Page(Frame):
         return f'<p>{self._t("Paused:")} {links}. {self._t("Nothing new is reviewed there.")}</p>' if names else ""
 
     def _needed(self) -> str:
-        """@relation(REV-950, scope=function)"""
         if not self._needs:
             return self._none("Nothing.")
         shown = "".join(map(self._need, self._needs[:FIRST]))
@@ -579,15 +580,21 @@ class Page(Frame):
         linked = f'<a href="{review if need.job else repository}">{name}</a>'
         here = self._to(repository, "Open the repository", name)
         if need.kind == needs.BLOCKING:
-            worst = next((level for level in reversed(marks.LAYERS) if need.levels.get(level)), "medium")
-            counts = ", ".join(f"{need.levels[level]} {self._t(level)}" for level in BLOCKING if need.levels.get(level))
-            return self._item(marks.layers(worst), self._around("{} has blocking findings", linked),
+            total = sum(need.levels.values())
+            if need.pending is None or need.pending >= total:
+                mark = marks.layers(next((level for level in reversed(marks.LAYERS) if need.levels.get(level)), "medium"))
+                counts = ", ".join(f"{need.levels[level]} {self._t(level)}" for level in BLOCKING if need.levels.get(level))
+            else:  # the service only stores how many are settled, and not which ones
+                mark, counts = marks.ALERT, self._t("{} of {} findings are still open", need.pending, total)
+            return self._item(mark, self._around("{} has blocking findings", linked),
                               f'<p class="quiet">{f"{counts}: " if counts else ""}{_e(need.title)}</p>',
                               self._to(review, "Open the review", name))
         if need.kind in (needs.FAILED, needs.UNWRITTEN):
             failed = need.kind == needs.FAILED
             text = f'<p class="quiet">{_e(plain(need.reason))}</p>'
-            if failed and need.number:
+            # Nobody reads commands where the service writes nothing, and a pause refuses them.
+            if (failed and need.number and self._repositories.publishes(need.repository)
+                    and self._control.paused_since(need.repository) is None):
                 text += f'<p class="quiet">{self._t("A comment with the command review in the pull request starts it again.")}</p>'
             return self._item(
                 marks.ALERT, self._around("The review of {} failed" if failed else "The review of {} could not be written to GitHub", linked), text,
@@ -678,14 +685,14 @@ class Page(Frame):
         return self._t("(in {})", " ".join(f"{value}{unit}" for value, unit in parts))
 
     def _queue(self, jobs: Iterable[Job]) -> str:
-        items = [self._item(marks.CLOCK, self._link(job), (f"<p>{_e(job.title)}</p>" if job.number else "")
-                            + f'<p class="quiet">{self._waits(job)}</p>', self._start(job)) for job in jobs]
+        items = [self._item(marks.CLOCK, self._link(job), f"<p>{_e(job.title) if job.number else self._so_far(job)}</p>"
+                            f'<p class="quiet">{self._waits(job)}</p>', self._start(job)) for job in jobs]
         return f'<ul class="lines">{"".join(items)}</ul>' if items else self._none("Nothing is waiting.")
 
     def _waits(self, job: Job) -> str:
         """In one sentence, what a job in the queue waits for."""
         at, reason = self._time(job.ready_at), plain(job.reason)
-        if job.state == "batch":
+        if job.state == "batch" and job.reason in ("", IN_BATCH):
             return self._t("In the Batch API since {}, at half the price.", self._time(job.batch_since or job.created))
         if job.reason == CONFLICT:
             return self._t("Waits until the merge conflict is resolved.")
@@ -779,16 +786,11 @@ class Page(Frame):
 
     # Repositories ----------------------------------------------------------
 
-    def _is_missing(self, repository: str) -> bool:
-        """Whether the GitHub App is known not to be installed there."""
-        found = self._control.found()
-        return found.branches is not None and not found.has(repository)
-
     def _state(self, repository: str) -> str:
         """A mark and a few words."""
         if repository not in self._repositories.active():
             return f'<span class="state">{marks.OFFERED}{self._t("Not activated")}</span>'
-        if self._is_missing(repository):
+        if self._control.found().is_missing(repository):
             return f'<span class="state">{marks.ALERT}{self._t("The GitHub App is not installed here.")}</span>'
         since = self._control.paused_since(repository)
         if since is None:
@@ -1049,13 +1051,13 @@ class Page(Frame):
             text = self._t("Pausing is not possible, because the web page cannot write to the volume control. See the installation guide.")
             return f'{state}<p class="quiet">{text}</p><div class="row">{github}</div>'
         more = "" if self._repositories.is_fixed(name) else self._button("deactivate", "Deactivate")
-        text = ""
+        texts = []
         if self._control.paused_since(name) is not None:
-            text = self._t("Nothing new is reviewed here. New pull requests and commands get a comment that says so. When "
-                           "the pause ends, the reviews that were left out in open pull requests start by themselves.")
-        elif not publishes:
-            text = self._t("Results only stand on this page, nothing is written on GitHub.")
-        about = f'<p class="quiet measure">{text}</p>' if text else ""
+            texts += ["Nothing new is reviewed here.", *(["New pull requests and commands get a comment that says so."] if publishes else []),
+                      "When the pause ends, the reviews that were left out in open pull requests start by themselves."]
+        if not publishes:
+            texts.append("Results only stand on this page, nothing is written on GitHub.")
+        about = f'<p class="quiet measure">{" ".join(map(self._t, texts))}</p>' if texts else ""
         return f'{state}{about}<div class="row">{self._pause(name, more)}{github}</div>'
 
     def _commands(self, name: str) -> str:

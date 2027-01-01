@@ -55,6 +55,14 @@ function warn(on) {
   if (place.textContent !== text) place.textContent = text;
 }
 
+// The button that had the focus may be a new one now, as its form is exchanged as one piece.
+function keepFocus(held) {
+  if (held.isConnected || held.nodeName !== "BUTTON") return;
+  const address = (button) => button.form?.getAttribute("action");
+  [...document.querySelectorAll("button")].find((button) => button.name === held.name && button.value === held.value
+    && address(button) === address(held))?.focus();
+}
+
 async function refresh() {
   if (busy) {
     again = true;
@@ -75,7 +83,9 @@ async function refresh() {
     warn(failed);
     if (failed) return;
     document.documentElement.dataset.theme = page.documentElement.dataset.theme;
+    const held = document.activeElement;
     PARTS.forEach((part, at) => update(document.querySelector(part), sent[at], fresh[at]));
+    keepFocus(held);
     sent = fresh;
   } catch {
     warn(true); // the next event tries again

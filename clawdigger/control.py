@@ -38,6 +38,10 @@ class Found:
     def has(self, repository: str) -> bool:
         return repository.lower() in {name.lower() for name in self.branches or {}}
 
+    def is_missing(self, repository: str) -> bool:
+        """Whether the GitHub App is known not to be installed there. Without an answer of GitHub, nothing is known."""
+        return self.branches is not None and not self.has(repository)
+
 
 @dataclass(frozen=True)
 class Setup:

@@ -10,17 +10,18 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from browser import Browser
 from test_review import finding
 from test_web import EVIL, NOW, Site, site, words  # noqa: F401 (site is a fixture)
 
 from clawdigger import marks, needs, publish, web
 from clawdigger import site as web_site
-from clawdigger.control import QUIET, Control, Found, Setup
+from clawdigger.control import PUBLISH, QUIET, Control, Found, Setup
 from clawdigger.github import GitHub
 from clawdigger.platform import PlatformError
 from clawdigger.review import Progress
 from clawdigger.settings import Unknown
-from clawdigger.store import CLOSED, CONFLICT, Job
+from clawdigger.store import CLOSED, CONFLICT, IN_BATCH, Job
 
 LONG = "Donaudampfschifffahrtsgesellschaft" * 8
 NASTY = f"""{EVIL}"' onmouseover='x' {{}} {{0}} {LONG}"""
@@ -159,6 +160,20 @@ def test_sentence_above_the_repositories(site: Site) -> None:  # noqa: F811
     assert "<h1>2 Repositories werden geprüft, 2 sind pausiert</h1>" in site.get("/repositories", "de")[1]
 
 
+def test_quiet_repository_says_so_also_in_a_pause(site: Site) -> None:  # noqa: F811
+    """@relation(REV-049, REV-086, scope=function)"""
+    control = control_of(site)
+    comments, quiet = "New pull requests and commands get a comment", "nothing is written on GitHub"
+    for choice, paused, seen in ((QUIET, False, (False, True)), (QUIET, True, (False, True)), (PUBLISH, True, (True, False)),
+                                 (PUBLISH, False, (False, False))):
+        control.activate("c/d", choice)
+        if paused:
+            control.pause("c/d")
+        page = site.get("/repositories/c/d")[1]
+        assert (comments in page, quiet in page) == seen
+        assert ("Nothing new is reviewed here." in page) is paused
+
+
 def test_every_text_has_a_translation() -> None:
     """Also the other way round: no translation without a text. @relation(REV-040, scope=function)"""
     folder = Path(web.__file__).parent
@@ -240,6 +255,20 @@ def test_findings_that_are_settled_on_github(site: Site) -> None:  # noqa: F811
         assert ("has blocking findings" in shown(site)) is open_
 
 
+def test_findings_that_are_partly_settled_on_github(site: Site) -> None:  # noqa: F811
+    """Only their number is stored, so the list must not name severities. @relation(REV-950, scope=function)"""
+    job = site.review(1, finding(severity="critical"), finding(severity="medium"))
+    site.store.add_post(job.id, NOW)
+    site.store.keep_verdict(job, publish.RECOMMENDED, 2)
+    assert "1 critical, 1 medium: Title" in shown(site)
+    site.store.keep_verdict(job, publish.RECOMMENDED, 1)
+    site.store.keep_conversations(job, {"5": False, "4": True})
+    page = shown(site)
+    assert "1 of 2 findings are still open: Title" in page
+    assert "critical" not in page and "medium" not in page
+    assert "1 von 2 Befunden sind noch offen" in shown(site, "de")
+
+
 def test_old_entries_and_other_repositories_are_left_out(site: Site) -> None:  # noqa: F811
     """@relation(REV-950, scope=function)"""
     site.review(1, finding())
@@ -263,6 +292,19 @@ def test_failed_reviews(site: Site) -> None:  # noqa: F811
     page = shown(site)
     assert "The review of a/b failed" in words(page)
     assert '<a class="button" href="/repositories/a/b"' in page
+
+
+def test_advice_to_comment_only_where_commands_are_read(site: Site) -> None:  # noqa: F811
+    """@relation(REV-950, scope=function)"""
+    control, advice = control_of(site), "A comment with the command review"
+    site.store.add_job("c/d", 1, "f" * 40, "t", "Title", "", now=NOW, ready_at=NOW, state="failed", reason="x")
+    control.activate("c/d", QUIET)
+    page = shown(site)
+    assert "The review of c/d#1 failed" in words(page) and advice not in page
+    control.activate("c/d", PUBLISH)
+    assert advice in shown(site)
+    control.pause("c/d")
+    assert advice not in shown(site)
 
 
 def test_reviews_that_could_not_be_written(site: Site) -> None:  # noqa: F811
@@ -317,6 +359,48 @@ def test_missing_permissions(site: Site) -> None:  # noqa: F811
     page = shown(site)
     assert "Repository security advisories: Read and write" in page and "GitHub offers no drafts" in page
     assert f'<a href="/jobs/{job.id}">a/b</a>' in page
+
+
+def test_an_older_write_does_not_hide_a_missing_permission(site: Site) -> None:  # noqa: F811
+    """The newest job of a pull request can be younger than its review. @relation(REV-950, scope=function)"""
+    old = site.review(1)
+    site.store.add_post(old.id, NOW)
+    site.store.finish_post(old.id, "done")
+    newer = site.review(2)
+    site.store.add_post(newer.id, NOW)
+    site.store.postpone_post(newer.id, NOW + 60, refused("Pull requests"))
+    site.store.add_job("a/b", 1, "f" * 40, "t", "Title", "", now=NOW, ready_at=NOW, state="skipped", reason="only data")
+    page = words(shown(site))
+    assert "The GitHub App lacks a permission in a/b" in page
+    assert "could not be written" not in page  # it is tried again
+    site.store.finish_post(newer.id, "failed", refused("Pull requests"))
+    page = words(shown(site))
+    assert "The GitHub App lacks a permission in a/b" in page
+    assert "The review of a/b#2 could not be written to GitHub" in page
+
+
+def test_what_a_missing_permission_kept_from_being_written(site: Site) -> None:  # noqa: F811
+    """Each of them, because the permission alone does not write it later. @relation(REV-950, scope=function)"""
+    for number in (1, 2):
+        job = site.review(number)
+        site.store.add_post(job.id, NOW)
+        site.store.finish_post(job.id, "failed", refused("Pull requests"))
+    page = words(shown(site))
+    assert page.count("The GitHub App lacks a permission in a/b") == 1
+    for number in (1, 2):
+        assert f"The review of a/b#{number} could not be written to GitHub" in page
+
+
+def test_an_issue_says_nothing_about_the_permission_for_pull_requests(site: Site) -> None:  # noqa: F811
+    """@relation(REV-950, scope=function)"""
+    job = site.review(1)
+    site.store.add_post(job.id, NOW)
+    site.store.postpone_post(job.id, NOW + 60, refused("Pull requests"))
+    later = whole(site)
+    site.store.keep_review(later, "m", 5, 1.0, {"verdict": "clear", "findings": []}, "", NOW)
+    site.store.add_post(later.id, NOW)
+    site.store.finish_post(later.id, "done")
+    assert "The GitHub App lacks a permission in a/b" in words(shown(site))
 
 
 def test_app_that_is_not_installed(site: Site) -> None:  # noqa: F811
@@ -388,6 +472,23 @@ def test_running_review_of_a_whole_repository(site: Site) -> None:  # noqa: F811
     assert "1 of 4 parts are finished, 0.00 $ of about 12.50 $." in page
 
 
+@pytest.mark.parametrize("batch", [None, NOW - 60])
+def test_whole_repository_that_waits_for_a_reason(site: Site, batch: float | None) -> None:  # noqa: F811
+    """@relation(REV-950, REV-951, scope=function)"""
+    site.store.sign_of_life("poll", NOW)
+    job = whole(site, 4)
+    site.store.start_whole(job, NOW, batch is not None)
+    job = site.store.begin(job, "claude-sonnet-5-6", 12.5, batch)
+    site.store.keep_part(job, 1, {}, NOW)
+    assert "<h1>Reviews are running." in site.get()[1]
+    site.store.postpone(job, NOW + 600, "the repository is paused")
+    page = site.get()[1]
+    assert "<h1>Reviews are waiting." in page and "Goes on between" not in page
+    assert page.index('<h2 id="queue">') < page.index(f'href="/jobs/{job.id}"')
+    assert "1 of 4 parts are finished" in page
+    assert re.search(r"Waits until [0-9:]+: the repository is paused", page)
+
+
 @pytest.mark.parametrize(("more", "text"), [
     ({"ready_at": NOW + 300}, "Waits for further pushes until"), ({"ready_at": NOW - 5}, "Waits for its turn."),
     ({"ready_at": NOW + 300, "requested": True}, "Starts at"), ({"reason": CONFLICT}, "Waits until the merge conflict is resolved."),
@@ -405,9 +506,17 @@ def test_next_attempt_and_batch(site: Site) -> None:  # noqa: F811
     """@relation(REV-040, scope=function)"""
     site.store.postpone(site.job(1), NOW + 60, "no network", 1)
     assert "An attempt failed. The next one comes at" in site.get()[1]
-    batch = site.job(2, "batch")
-    site.store.begin(batch, "claude-sonnet-5-6", 1.0, NOW - 60)
+    batch = site.store.begin(site.job(2, "batch"), "claude-sonnet-5-6", 1.0, NOW - 60)
     assert "In the Batch API since" in site.get()[1]
+    site.store.postpone(batch, NOW + 60, "ProviderError: overloaded", 1)
+    for path in ("/", f"/jobs/{batch.id}"):
+        page = site.get(path)[1]
+        assert "In the Batch API since" not in page
+        assert re.search(r"An attempt failed. The next one comes at [0-9:]+: ProviderError: overloaded", page)
+    again = site.store.job(batch.id)
+    assert again
+    site.store.postpone(again, NOW + 30, IN_BATCH)  # the attempts before still count
+    assert "In the Batch API since" in site.get(f"/jobs/{batch.id}")[1]
 
 
 def test_guide_and_filter_of_a_review(site: Site) -> None:  # noqa: F811
@@ -474,6 +583,17 @@ def test_theme(site: Site, asked: Any) -> None:  # noqa: F811
     assert 'data-theme="dark"' in page and 'value="dark" aria-pressed="true"' in page
     for wrong in ("blue", '"><script>', ""):
         assert 'data-theme="auto"' in asked(f"clawdigger-theme={wrong}")
+
+
+def test_theme_keeps_the_keyboard_focus(site: Site, tmp_path: Path) -> None:  # noqa: F811
+    """In a real browser, because only its script does this. @relation(REV-092, REV-952, scope=function)"""
+    with Browser(tmp_path / "profile") as browser:
+        browser.open(f"http://127.0.0.1:{site.server.port}/")
+        browser.until("""document.querySelector('button[value="dark"]') !== null""")
+        browser.ask("""document.querySelector('button[value="dark"]').focus(); document.activeElement.click()""")
+        browser.until("""document.documentElement.dataset.theme === "dark" """)
+        browser.until("""document.querySelector('button[value="dark"]').getAttribute("aria-pressed") === "true" """)
+        assert browser.ask("document.activeElement.value") == "dark"
 
 
 @pytest.mark.parametrize("referer", ["", "x", "http://127.0.0.1//evil.example/", "http://127.0.0.1/\\evil.example", "http://[",

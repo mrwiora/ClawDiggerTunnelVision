@@ -76,6 +76,7 @@ from clawdigger.snapshot import Snapshot, SnapshotError
 from clawdigger.store import (
     CLOSED,
     CONFLICT,
+    IN_BATCH,
     LIMIT,
     NOTE_MARK,
     WEB_PAGE,
@@ -1427,7 +1428,7 @@ class Service:
             elif job.requested or decision.state == "refused":
                 self._tell(job, "No review: {}.", publish.safe(str(decision)), force=decision.over_limit)
         except BatchWaiting:
-            self._store.postpone(job, self._clock() + BATCH_POLL, "waits for the Batch API")
+            self._store.postpone(job, self._clock() + BATCH_POLL, IN_BATCH)
         except Exception as error:  # the queue must go on, whatever one job does
             known = isinstance(error, (ComparisonError, PlatformError, mirror.MirrorError, ProviderError, SnapshotError))
             log.error("%s: %s", name, error if known else repr(error), exc_info=not known)

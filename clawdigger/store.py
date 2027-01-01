@@ -280,6 +280,9 @@ class Run:
 #: Reason of a job that ended because its pull request was merged or closed.
 CLOSED = "the pull request is closed"
 
+#: Reason of a job whose batch is not finished yet. Every other reason of a job in batches is a real one.
+IN_BATCH = "waits for the Batch API"
+
 #: Reason of a job that waits until its pull request has no merge conflict any more.
 CONFLICT = "merge conflict with the target branch"
 
@@ -548,14 +551,15 @@ class Store:
         """The newest job of every pull request and whole repository, with what its newest review says, if one of both
         is from ``since`` or later. The newest job comes first.
 
-        ``review`` is the job of that review, and ``written`` the result as it stands in the pull request.
+        ``review`` is the job of that review. ``written`` is the result as it stands in the pull request, or empty, and
+        ``pending`` the number of findings that are open there.
 
         @relation(REV-950, scope=function)
         """
         return self._db.execute(
             "SELECT last.id, last.repository, last.number, last.title, last.state, last.reason, review.job AS review, "
             "json_extract(review.data, '$.verdict') AS verdict, posts.state AS post, posts.reason AS post_reason, "
-            "posts.verdict AS written, whole_reviews.refused FROM (SELECT MAX(jobs.id) AS job, MAX(reviews.job) AS review "
+            "posts.verdict AS written, pending, whole_reviews.refused FROM (SELECT MAX(jobs.id) AS job, MAX(reviews.job) AS review "
             "FROM jobs LEFT JOIN reviews ON reviews.job = jobs.id GROUP BY repository, number) AS newest "
             "JOIN jobs AS last ON last.id = newest.job LEFT JOIN reviews AS review ON review.job = newest.review "
             "LEFT JOIN posts ON posts.job = newest.review LEFT JOIN whole_reviews ON whole_reviews.job = newest.review "
@@ -564,7 +568,7 @@ class Store:
     def levels(self, jobs: Collection[int]) -> dict[int, dict[str, int]]:
         """How many findings of which severity the reviews of these jobs have. Remarks count as ``clean_code``.
 
-        @relation(REV-950, REV-953, scope=function)
+        @relation(REV-953, scope=function)
         """
         found: dict[int, dict[str, int]] = {}
         for row in self._db.execute(
