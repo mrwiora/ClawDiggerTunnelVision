@@ -272,3 +272,18 @@ func TestErrorsOfGraphQLAreNamed(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+func TestNumberOfARepository(t *testing.T) {
+	hub := &invented{t: t, answers: []json.RawMessage{json.RawMessage(`{"id": 5, "full_name": "a/b"}`), json.RawMessage(`{}`)}}
+	c := NewClient("https://git.example.com", 42, hub)
+	c.http.Transport = hub
+	if number, err := c.Number(context.Background(), "Mole/dig.it"); number != 5 || err != nil {
+		t.Error(number, err)
+	}
+	if number, err := c.Number(context.Background(), "Mole/dig.it"); err == nil {
+		t.Error(number)
+	}
+	if hub.got[0].Address != "https://git.example.com/api/v3/repos/Mole/dig.it" || hub.got[0].Token != "for-read" {
+		t.Error(hub.got[0])
+	}
+}

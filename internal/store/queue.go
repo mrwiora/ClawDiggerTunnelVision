@@ -13,6 +13,9 @@ import (
 // MaxCrashes is how often a worker may disappear with the same job. After that, the job counts as the reason.
 const MaxCrashes = 3
 
+// begun: answers of the model are paid already.
+const begun = "EXISTS (SELECT 1 FROM answers WHERE job = jobs.id)"
+
 const nextInQueue = "(SELECT COALESCE(MAX(queued), 0) + 1 FROM jobs)"
 
 // Order is a wish for a review.
@@ -20,11 +23,17 @@ type Order struct {
 	Repository int64
 	Number     int // of the pull request, 0: the whole repository
 	Head       string
-	Requested  bool // by a person
-	Force      bool // also beyond soft limits
+	Target     string // newest commit of the target branch
+	Title      string
+	Body       string
+	Group      string // of the author, which decides about batches
+	Comment    int64  // the one with the command, 0: there is none
+	Requested  bool   // by a person
+	Force      bool   // also beyond soft limits
 	Deep       bool
 	Payer      string    // whose own budget pays, see Budget
 	Ready      time.Time // not before
+	Skip       string    // why there is no review, empty: it waits for one
 }
 
 // Lease is the right to work on a job. It ends without signs of life, and then somebody else can have the job.
@@ -44,6 +53,8 @@ type Job struct {
 // Add puts a review into the queue. It replaces those of the same pull request that wait. isNew is false if this commit
 // has a job already and nobody has asked for another one. If that one was only replaced by a push that is gone again, it
 // waits once more.
+//
+// An order with Skip only records why there is no review. It replaces none that has begun.
 func (s *Store) Add(ctx context.Context, order Order, now time.Time) (id int64, isNew bool, err error) {
 	if order.Head == "" || order.Number < 0 {
 		return 0, false, errors.New("no commit or no pull request")
@@ -51,27 +62,38 @@ func (s *Store) Add(ctx context.Context, order Order, now time.Time) (id int64, 
 	err = s.write(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		if !order.Requested {
 			var state string
-			err := tx.QueryRowContext(ctx, "SELECT id, state FROM jobs WHERE repository = ? AND number = ? AND head = ? ORDER BY id DESC LIMIT 1",
+			err := tx.QueryRowContext(ctx, "SELECT id, state FROM jobs WHERE repository = ? AND number = ? AND head = ? ORDER BY queued DESC LIMIT 1",
 				order.Repository, order.Number, order.Head).Scan(&id, &state)
 			if err != nil && !errors.Is(err, sql.ErrNoRows) || err == nil && state != "superseded" {
 				return err
 			}
 		}
+		state := "waiting"
+		if order.Skip != "" {
+			state = "skipped"
+		}
 		if _, err := tx.ExecContext(ctx, "UPDATE jobs SET state = 'superseded', reason = 'a newer job replaced it', estimate = 0 "+
-			"WHERE repository = ? AND number = ? AND state = 'waiting'", order.Repository, order.Number); err != nil {
+			"WHERE repository = ?1 AND number = ?2 AND state = 'waiting' AND (?3 = 'waiting' OR NOT "+begun+")",
+			order.Repository, order.Number, state); err != nil {
 			return err
 		}
 		isNew = true
 		if id != 0 {
-			_, err := tx.ExecContext(ctx, "UPDATE jobs SET state = 'waiting', reason = '', crashes = 0, queued = "+nextInQueue+", ready = ? WHERE id = ?",
-				millis(order.Ready), id)
+			_, err := tx.ExecContext(ctx, "UPDATE jobs SET state = ?, reason = ?, crashes = 0, queued = "+nextInQueue+", ready = ?, "+
+				"target = ?, title = ?, body = ?, author_group = ? WHERE id = ?", state, order.Skip, millis(order.Ready), order.Target,
+				order.Title, order.Body, order.Group, id)
 			return err
 		}
-		return tx.QueryRowContext(ctx, "INSERT INTO jobs (repository, number, head, requested, force, deep, payer, state, queued, created, ready) "+
-			"VALUES (?, ?, ?, ?, ?, ?, ?, 'waiting', "+nextInQueue+", ?, ?) RETURNING id", order.Repository, order.Number, order.Head, order.Requested,
-			order.Force, order.Deep, order.Payer, millis(now), millis(order.Ready)).Scan(&id)
+		return insert(ctx, tx, order, state, order.Skip, now).Scan(&id)
 	})
 	return id, isNew, err
+}
+
+func insert(ctx context.Context, tx *sql.Tx, order Order, state, reason string, now time.Time) *sql.Row {
+	return tx.QueryRowContext(ctx, "INSERT INTO jobs (repository, number, head, target, title, body, author_group, comment, requested, "+
+		"force, deep, payer, state, reason, queued, created, ready) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "+nextInQueue+", ?, ?) "+
+		"RETURNING id", order.Repository, order.Number, order.Head, order.Target, order.Title, order.Body, order.Group, order.Comment,
+		order.Requested, order.Force, order.Deep, order.Payer, state, reason, millis(now), millis(order.Ready))
 }
 
 // Claim gives the next job that is ready, or nil. Whole repositories come after pull requests, and two workers never
@@ -94,9 +116,10 @@ WHERE id = (
     AND NOT EXISTS (SELECT 1 FROM jobs AS other WHERE other.repository = next.repository AND other.number = next.number
         AND other.id != next.id AND other.state = 'running' AND other.lease_until > ?)
     ORDER BY force DESC, number = 0, queued LIMIT 1)
-RETURNING id, lease, repository, number, head, requested, force, deep, payer, created, ready, crashes`,
-			millis(now.Add(lease)), at, at, at).Scan(&job.Job, &job.number, &job.Repository, &job.Number, &job.Head,
-			&job.Requested, &job.Force, &job.Deep, &job.Payer, &created, &ready, &job.Crashes)
+RETURNING id, lease, repository, number, head, target, title, body, author_group, comment, requested, force, deep, payer,
+    created, ready, crashes`,
+			millis(now.Add(lease)), at, at, at).Scan(&job.Job, &job.number, &job.Repository, &job.Number, &job.Head, &job.Target,
+			&job.Title, &job.Body, &job.Group, &job.Comment, &job.Requested, &job.Force, &job.Deep, &job.Payer, &created, &ready, &job.Crashes)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}

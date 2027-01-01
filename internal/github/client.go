@@ -253,12 +253,27 @@ func toPull(item pull) (platform.Pull, error) {
 		// There is no source if the fork was deleted.
 		Fork: item.Head.Repo == nil || item.Base.Repo == nil || item.Head.Repo.ID != item.Base.Repo.ID,
 	}
+	if item.Base.Repo != nil {
+		found.Repository = item.Base.Repo.ID
+	}
 	// GitHub works this out in the background, and only after somebody has asked for this one pull request.
 	if item.Mergeable != nil {
 		conflict := !*item.Mergeable
 		found.Conflict = &conflict
 	}
 	return found, nil
+}
+
+// Number of a repository, which never changes, unlike its name.
+func (c *Client) Number(ctx context.Context, name string) (int64, error) {
+	var item struct{ ID int64 }
+	if err := c.get(ctx, name, "", &item); err != nil {
+		return 0, err
+	}
+	if item.ID <= 0 {
+		return 0, unusable("the repository")
+	}
+	return item.ID, nil
 }
 
 // OpenPulls are all open pull requests, the newest first.
@@ -343,6 +358,9 @@ func (c *Client) MergeBase(ctx context.Context, name, branch, head string) (stri
 //
 // The account has to be the one that was seen, because somebody else can take over a name.
 func (c *Client) Group(ctx context.Context, name, login string, account int64) (string, error) {
+	if login == "" || account == 0 { // the account is gone
+		return platform.Outside, nil
+	}
 	var answer struct {
 		User       *user
 		Role       string `json:"role_name"`
@@ -353,7 +371,7 @@ func (c *Client) Group(ctx context.Context, name, login string, account int64) (
 	} else if err != nil {
 		return "", err
 	}
-	if answer.User == nil || answer.User.ID != account || account == 0 {
+	if answer.User == nil || answer.User.ID != account {
 		return platform.Outside, nil
 	}
 	// Own roles of an organisation only show up in "permission" as what they are based on.

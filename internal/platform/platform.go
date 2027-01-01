@@ -12,6 +12,7 @@ const (
 // Pull is a pull request.
 type Pull struct {
 	Number     int    `json:"number"`
+	Repository int64  `json:"-"` // number of the one that it belongs to, 0: not known
 	Head       string `json:"head"`
 	Base       string `json:"base"`
 	BaseBranch string `json:"base_branch"`

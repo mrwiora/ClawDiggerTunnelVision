@@ -1,0 +1,136 @@
+package approval
+
+// @relation(REV-011, REV-088, REV-129, scope=file)
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"reflect"
+	"slices"
+	"testing"
+
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/config"
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/platform"
+)
+
+func load(t *testing.T, name string, to any) {
+	t.Helper()
+	data, err := os.ReadFile("testdata/" + name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(data, to); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// situation is written down by the Python service, see tests/test_go_intake.py.
+type situation struct {
+	Review   *Review
+	Talks    []string
+	Base     string `json:"merge_base"`
+	Files    []string
+	Checks   map[string]string
+	Only     bool `json:"only_people"`
+	Fork     bool
+	Draft    bool
+	Author   string
+	Decision Decision
+	Asked    []string
+
+	got    []string
+	broken string
+}
+
+func (s *situation) ask(what string) error {
+	s.got = append(s.got, what)
+	if s.broken == what {
+		return errors.New("down")
+	}
+	return nil
+}
+
+func (*situation) OwnName(context.Context) (string, error) { return "digger[bot]", nil }
+
+func (s *situation) Conversations(context.Context, string, int) (map[int64]platform.Conversation, error) {
+	found := map[int64]platform.Conversation{}
+	for i, state := range s.Talks {
+		found[int64(i)] = platform.Conversation{Closed: state == "closed"}
+	}
+	return found, s.ask("conversations")
+}
+
+func (s *situation) MergeBase(context.Context, string, string, string) (string, error) {
+	return s.Base, s.ask("merge_base")
+}
+
+func (s *situation) ChangedFiles(context.Context, string, int) ([]string, error) {
+	return s.Files, s.ask("changed_files")
+}
+
+func (s *situation) CI(context.Context, string, string) (map[string]string, error) {
+	return s.Checks, s.ask("ci")
+}
+
+func (s *situation) decide() (Decision, error) {
+	pull := platform.Pull{Number: 3, Head: "h1", BaseBranch: "main", Fork: s.Fork, Draft: s.Draft, Author: s.Author}
+	return Decide(context.Background(), s, "a/b", pull, s.Review,
+		config.Review{Approve: true, OnlyPeopleApprove: s.Only, NotApproved: config.NotApproved})
+}
+
+func TestDecidesLikeThePythonService(t *testing.T) {
+	var cases []*situation
+	load(t, "decisions.json", &cases)
+	if len(cases) < 500 {
+		t.Fatal(len(cases))
+	}
+	for _, one := range cases {
+		got, err := one.decide()
+		if err != nil || got != one.Decision || !slices.Equal(one.got, one.Asked) {
+			t.Errorf("%+v %v after %v\ninstead of\n%+v after %v", got, err, one.got, one.Decision, one.Asked)
+		}
+	}
+}
+
+func TestNoApprovalWithoutAnAnswer(t *testing.T) {
+	for _, broken := range []string{"conversations", "merge_base", "changed_files", "ci"} {
+		one := &situation{Review: &Review{Base: "b1", State: "done", Verdict: "ok"}, Base: "b1", Checks: map[string]string{"T": "passed"}, broken: broken}
+		if got, err := one.decide(); err == nil || got.State == Yes {
+			t.Error(broken, got, err)
+		}
+	}
+	one := &situation{Review: &Review{Base: "b1", State: "done", Verdict: "ok"}, Base: "b1", Checks: map[string]string{"T": "passed", "X": "new state"}}
+	if got, err := one.decide(); err != nil || got.State != No {
+		t.Error("an unknown state of a check counts as green:", got, err)
+	}
+	if got, err := Decide(context.Background(), one, "a/b", platform.Pull{}, one.Review, config.Review{}); err != nil || got.State != No {
+		t.Error("approves where nobody has switched it on:", got, err)
+	}
+}
+
+func TestPatternsLikeThePythonService(t *testing.T) {
+	var cases struct {
+		Paths    []string
+		Patterns []struct {
+			Pattern string
+			Covers  []string
+		}
+	}
+	load(t, "patterns.json", &cases)
+	if len(cases.Patterns) < 250 {
+		t.Fatal(len(cases.Patterns))
+	}
+	for _, one := range cases.Patterns {
+		got := []string{}
+		for _, path := range cases.Paths {
+			if Matches(path, []string{one.Pattern}) {
+				got = append(got, path)
+			}
+		}
+		if !reflect.DeepEqual(got, one.Covers) {
+			t.Errorf("%q covers %q instead of %q", one.Pattern, got, one.Covers)
+		}
+	}
+}

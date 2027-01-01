@@ -30,6 +30,8 @@ CREATE TABLE repositories (
     name TEXT NOT NULL,
     key TEXT, -- the name in lower case, NULL: another repository has it now
     first_seen INTEGER NOT NULL,
+    looked INTEGER NOT NULL DEFAULT 0, -- whether the pull requests that were open at the start are left out already
+    comments_until TEXT NOT NULL DEFAULT '', -- time of the last comment that was read, as the platform writes it
     UNIQUE (platform, number),
     UNIQUE (platform, key)
 ) STRICT;
@@ -39,11 +41,17 @@ CREATE TABLE jobs (
     repository INTEGER NOT NULL REFERENCES repositories (id),
     number INTEGER NOT NULL CHECK (number >= 0), -- 0: the whole repository
     head TEXT NOT NULL,
+    target TEXT NOT NULL DEFAULT '', -- newest commit of the target branch when the job was added
+    title TEXT NOT NULL DEFAULT '',
+    body TEXT NOT NULL DEFAULT '',
     requested INTEGER NOT NULL DEFAULT 0, -- by a person, so the same commit can be reviewed again
     force INTEGER NOT NULL DEFAULT 0,
     deep INTEGER NOT NULL DEFAULT 0,
+    author_group TEXT NOT NULL DEFAULT '',
+    comment INTEGER NOT NULL DEFAULT 0, -- the one with the command, 0: there is none
     payer TEXT NOT NULL DEFAULT '', -- whose own budget pays besides the limits, such as an access token. Empty: nobody's
-    state TEXT NOT NULL CHECK (state IN ('waiting', 'running', 'done', 'skipped', 'refused', 'superseded', 'failed')),
+    state TEXT NOT NULL CHECK (state IN ('waiting', 'running', 'done', 'skipped', 'refused', 'superseded', 'failed',
+        'before')), -- was open before the service started
     reason TEXT NOT NULL DEFAULT '',
     created INTEGER NOT NULL,
     queued INTEGER NOT NULL UNIQUE, -- counts up, also if a job waits again because its commit has come back
@@ -53,12 +61,60 @@ CREATE TABLE jobs (
     lease INTEGER NOT NULL DEFAULT 0,
     lease_until INTEGER NOT NULL DEFAULT 0,
     crashes INTEGER NOT NULL DEFAULT 0,
-    estimate INTEGER NOT NULL DEFAULT 0 CHECK (estimate >= 0) -- of the whole review, 0: it has not begun
+    estimate INTEGER NOT NULL DEFAULT 0 CHECK (estimate >= 0), -- of the whole review, 0: it has not begun
+    -- What an approval has to know: from which commit on a review has seen the change of this commit, and which of its
+    -- files it does not read, as JSON. NULL: that is not known, and then there is no approval.
+    base TEXT NOT NULL DEFAULT '',
+    unread TEXT
 ) STRICT;
 -- The same state of a pull request is reviewed twice only on request.
 CREATE UNIQUE INDEX one_job_per_commit ON jobs (repository, number, head) WHERE requested = 0;
 CREATE INDEX open_jobs ON jobs (state, ready) WHERE state IN ('waiting', 'running');
 CREATE INDEX jobs_of_a_pull ON jobs (repository, number, state);
+CREATE TABLE reviews (
+    job INTEGER PRIMARY KEY REFERENCES jobs (id),
+    findings INTEGER NOT NULL CHECK (findings >= 0),
+    data BLOB NOT NULL
+) STRICT;
+-- Reviews that wait to be written to the platform, or stand there. "verdict" and "pending" are as they stand there, and
+-- "conversations" says for every comment with a finding whether its conversation was closed then, as JSON.
+CREATE TABLE posts (
+    job INTEGER PRIMARY KEY REFERENCES reviews (job),
+    state TEXT NOT NULL DEFAULT 'waiting' CHECK (state IN ('waiting', 'done', 'skipped', 'failed')),
+    reason TEXT NOT NULL DEFAULT '',
+    ready INTEGER NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    new_guide INTEGER NOT NULL DEFAULT 0, -- a person wants the model to write the guide again
+    comment INTEGER NOT NULL DEFAULT 0,
+    verdict TEXT NOT NULL DEFAULT '',
+    pending INTEGER NOT NULL DEFAULT 0,
+    conversations TEXT
+) STRICT;
+-- Comments whose command was carried out or refused. Two platforms can use the same number.
+CREATE TABLE commands (
+    repository INTEGER NOT NULL REFERENCES repositories (id),
+    comment INTEGER NOT NULL,
+    at INTEGER NOT NULL,
+    command TEXT NOT NULL, -- empty: it was refused
+    author TEXT NOT NULL,
+    PRIMARY KEY (repository, comment)
+) STRICT, WITHOUT ROWID;
+-- Short answers that wait to be written into a pull request.
+CREATE TABLE notes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    repository INTEGER NOT NULL REFERENCES repositories (id),
+    number INTEGER NOT NULL,
+    text TEXT NOT NULL,
+    ready INTEGER NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0
+) STRICT;
+-- Fixed texts in languages that are not part of the program. "text" is the English one.
+CREATE TABLE texts (
+    language TEXT NOT NULL,
+    text TEXT NOT NULL,
+    translation TEXT NOT NULL,
+    PRIMARY KEY (language, text)
+) STRICT, WITHOUT ROWID;
 CREATE TABLE answers (
     job INTEGER NOT NULL REFERENCES jobs (id),
     part INTEGER NOT NULL,

@@ -705,3 +705,103 @@ func TestWrongAmounts(t *testing.T) {
 		}
 	}
 }
+
+func TestReviewsForApprovals(t *testing.T) {
+	s, _ := filled(t, 1)
+	if found, err := s.Written(ctx, 1, 1, "h1"); err != nil || !found.Busy || found.Base != "" {
+		t.Error(found, err)
+	}
+	if found, err := s.Written(ctx, 1, 9, "h1"); found != nil || err != nil {
+		t.Error(found, err)
+	}
+	job := claim(t, s, start)
+	if err := s.KeepReview(ctx, job.Lease, Review{Base: "b", Unread: []string{"go.sum"}, Findings: 1, Data: []byte("{}")}, true, start); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.KeepReview(ctx, job.Lease, Review{Base: "b"}, true, start); !errors.Is(err, ErrLeaseLost) {
+		t.Error("a second result for the same job:", err)
+	}
+	if list, waiting, err := s.LastList(ctx, 1, 1); list != nil || !waiting || err != nil {
+		t.Error(list, waiting, err)
+	}
+	if err := s.FinishPost(ctx, job.Job, Posted{State: "done", Verdict: "ok", Pending: 1, Conversations: map[int64]bool{5097545801: false}}); err != nil {
+		t.Fatal(err)
+	}
+	if list, _, err := s.LastList(ctx, 1, 1); err != nil || list.Job != job.Job || len(list.Conversations) != 1 {
+		t.Error(list, err)
+	}
+	found := must[any](t)(s.Written(ctx, 1, 1, "h1"))
+	if got := fmt.Sprintf("%+v", found); got != "&{Base:b State:done Verdict:ok Pending:1 Unread:[go.sum] Busy:false}" {
+		t.Error(got)
+	}
+	// Nothing that is reviewed is new in the next commit, so the review also holds for that one, but for no other.
+	add(t, s, Order{Repository: 1, Number: 1, Head: "h2", Ready: start})
+	if err := s.KeepSame(ctx, claim(t, s, start).Lease, "b2", nil, "nothing new"); err != nil {
+		t.Fatal(err)
+	}
+	for head, base := range map[string]string{"h1": "b", "h2": "b2", "h3": ""} {
+		if found, err := s.Written(ctx, 1, 1, head); err != nil || found.Base != base {
+			t.Error(head, found, err)
+		}
+	}
+}
+
+func TestSkippedOrderReplacesNothingThatHasBegun(t *testing.T) {
+	for _, paid := range []bool{true, false} {
+		s, _ := filled(t, 1)
+		job := claim(t, s, start)
+		if paid {
+			if err := s.KeepAnswer(ctx, job.Lease, 0, 0, []byte("x")); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := s.Postpone(ctx, job.Lease, start, "later"); err != nil {
+			t.Fatal(err)
+		}
+		skipped := add(t, s, Order{Repository: 1, Number: 1, Head: "x", Skip: "paused", Ready: start})
+		want := "superseded"
+		if paid {
+			want = "waiting"
+		}
+		if got := state(t, s, job.Job); got != want || state(t, s, skipped) != "skipped" {
+			t.Error(paid, got, state(t, s, skipped))
+		}
+		dropped, err := s.DropWaiting(ctx, 1, nil, "closed")
+		if len(dropped) != 0 || err != nil {
+			t.Error("a review that has begun is dropped:", dropped, err)
+		}
+		if going, err := s.Hurry(ctx, job.Job, 5, "", false, start); going != paid || err != nil {
+			t.Error(going, err)
+		}
+	}
+}
+
+func TestNotesNeverReachAnotherRepository(t *testing.T) {
+	s, _ := filled(t)
+	if err := s.AddNote(ctx, 1, 3, "secret", start); err != nil {
+		t.Fatal(err)
+	}
+	if note, err := s.NextNote(ctx, lab, start); note != nil || err != nil {
+		t.Error("on another platform:", note, err)
+	}
+	if note, err := s.NextNote(ctx, hub, start); note == nil || note.Repository != "a/b" || err != nil {
+		t.Error(note, err)
+	}
+	see(t, s, hub, 999, "a/b")
+	if note, err := s.NextNote(ctx, hub, start); note != nil || err != nil {
+		t.Error("would be written for somebody else:", note, err)
+	}
+}
+
+// Two platforms can give their comments the same number.
+func TestCommandsBelongToTheirRepository(t *testing.T) {
+	s, _ := filled(t)
+	if err := s.FinishCommand(ctx, 1, 77, 3, "review", "mole", "", start); err != nil {
+		t.Fatal(err)
+	}
+	for repository, want := range map[int64]bool{1: true, 2: false} {
+		if done := must[bool](t)(s.CommandDone(ctx, repository, 77)); done != want {
+			t.Error(repository, done)
+		}
+	}
+}

@@ -1,0 +1,1784 @@
+{
+ "paths": [
+  "",
+  "a.md",
+  "A.MD",
+  "docs",
+  "docs/a",
+  "Docs/a/b.md",
+  "x/docs/a",
+  ".github/workflows/x.yml",
+  ".clawdigger.yml",
+  ".clawdigger/rules/a.md",
+  "a/.clawdigger.yml",
+  "db/migrations/1",
+  "q.SQL",
+  "a/b.tf",
+  "abc",
+  "a/c",
+  "ab",
+  "bb",
+  "]x",
+  "a*b",
+  "\\",
+  "[",
+  "a/b",
+  "x/y",
+  "q/x/1/2/y",
+  "x.y+z(1)|{2}$^",
+  "xXyYz",
+  "äö/1",
+  "a\nb.md",
+  "&x",
+  "a b/ c",
+  "b]",
+  "a-",
+  "1"
+ ],
+ "patterns": [
+  {
+   "covers": [
+    ".github/workflows/x.yml"
+   ],
+   "pattern": ".github/**"
+  },
+  {
+   "covers": [
+    ".clawdigger.yml"
+   ],
+   "pattern": ".clawdigger.yml"
+  },
+  {
+   "covers": [
+    ".clawdigger/rules/a.md"
+   ],
+   "pattern": ".clawdigger/**"
+  },
+  {
+   "covers": [
+    "db/migrations/1"
+   ],
+   "pattern": "**/migrations/**"
+  },
+  {
+   "covers": [
+    "q.SQL"
+   ],
+   "pattern": "**/*.sql"
+  },
+  {
+   "covers": [
+    "a/b.tf"
+   ],
+   "pattern": "**/*.tf"
+  },
+  {
+   "covers": [
+    "a.md",
+    "A.MD",
+    "a\nb.md"
+   ],
+   "pattern": "*.md"
+  },
+  {
+   "covers": [
+    "docs",
+    "docs/a",
+    "Docs/a/b.md"
+   ],
+   "pattern": "docs/"
+  },
+  {
+   "covers": [
+    "docs/a",
+    "Docs/a/b.md"
+   ],
+   "pattern": "docs/*"
+  },
+  {
+   "covers": [
+    "",
+    "a.md",
+    "A.MD",
+    "docs",
+    "docs/a",
+    "Docs/a/b.md",
+    "x/docs/a",
+    ".github/workflows/x.yml",
+    ".clawdigger.yml",
+    ".clawdigger/rules/a.md",
+    "a/.clawdigger.yml",
+    "db/migrations/1",
+    "q.SQL",
+    "a/b.tf",
+    "abc",
+    "a/c",
+    "ab",
+    "bb",
+    "]x",
+    "a*b",
+    "\\",
+    "[",
+    "a/b",
+    "x/y",
+    "q/x/1/2/y",
+    "x.y+z(1)|{2}$^",
+    "xXyYz",
+    "äö/1",
+    "a\nb.md",
+    "&x",
+    "a b/ c",
+    "b]",
+    "a-",
+    "1"
+   ],
+   "pattern": "**"
+  },
+  {
+   "covers": [
+    "abc"
+   ],
+   "pattern": "a?c"
+  },
+  {
+   "covers": [
+    "a.md",
+    "A.MD",
+    "a/.clawdigger.yml",
+    "a/b.tf",
+    "abc",
+    "a/c",
+    "ab",
+    "bb",
+    "a*b",
+    "a/b",
+    "a\nb.md",
+    "a b/ c",
+    "b]",
+    "a-"
+   ],
+   "pattern": "[ab]*"
+  },
+  {
+   "covers": [
+    "db/migrations/1",
+    "bb"
+   ],
+   "pattern": "[!a]b"
+  },
+  {
+   "covers": [
+    "db/migrations/1",
+    "bb"
+   ],
+   "pattern": "[^a]b"
+  },
+  {
+   "covers": [
+    "]x"
+   ],
+   "pattern": "[]a]x"
+  },
+  {
+   "covers": [
+    "",
+    "a.md",
+    "A.MD",
+    "docs",
+    "docs/a",
+    "Docs/a/b.md",
+    "x/docs/a",
+    ".github/workflows/x.yml",
+    ".clawdigger.yml",
+    ".clawdigger/rules/a.md",
+    "a/.clawdigger.yml",
+    "db/migrations/1",
+    "q.SQL",
+    "a/b.tf",
+    "abc",
+    "a/c",
+    "ab",
+    "bb",
+    "]x",
+    "a*b",
+    "\\",
+    "[",
+    "a/b",
+    "x/y",
+    "q/x/1/2/y",
+    "x.y+z(1)|{2}$^",
+    "xXyYz",
+    "äö/1",
+    "a\nb.md",
+    "&x",
+    "a b/ c",
+    "b]",
+    "a-",
+    "1"
+   ],
+   "pattern": "[z-a]"
+  },
+  {
+   "covers": [
+    "",
+    "a.md",
+    "A.MD",
+    "docs",
+    "docs/a",
+    "Docs/a/b.md",
+    "x/docs/a",
+    ".github/workflows/x.yml",
+    ".clawdigger.yml",
+    ".clawdigger/rules/a.md",
+    "a/.clawdigger.yml",
+    "db/migrations/1",
+    "q.SQL",
+    "a/b.tf",
+    "abc",
+    "a/c",
+    "ab",
+    "bb",
+    "]x",
+    "a*b",
+    "\\",
+    "[",
+    "a/b",
+    "x/y",
+    "q/x/1/2/y",
+    "x.y+z(1)|{2}$^",
+    "xXyYz",
+    "äö/1",
+    "a\nb.md",
+    "&x",
+    "a b/ c",
+    "b]",
+    "a-",
+    "1"
+   ],
+   "pattern": "[[:digit:]]"
+  },
+  {
+   "covers": [
+    "a*b"
+   ],
+   "pattern": "a\\*b"
+  },
+  {
+   "covers": [
+    "\\"
+   ],
+   "pattern": "\\"
+  },
+  {
+   "covers": [
+    "["
+   ],
+   "pattern": "["
+  },
+  {
+   "covers": [],
+   "pattern": "[]"
+  },
+  {
+   "covers": [],
+   "pattern": "[!]"
+  },
+  {
+   "covers": [
+    "a/b"
+   ],
+   "pattern": "a[/]b"
+  },
+  {
+   "covers": [
+    "x/y",
+    "q/x/1/2/y"
+   ],
+   "pattern": "**/x/**/y"
+  },
+  {
+   "covers": [
+    "ab",
+    "a*b",
+    "a/b",
+    "a b/ c"
+   ],
+   "pattern": "a**b"
+  },
+  {
+   "covers": [
+    "x.y+z(1)|{2}$^"
+   ],
+   "pattern": "x.y+z(1)|{2}$^"
+  },
+  {
+   "covers": [],
+   "pattern": "[a-c]?[\\]]"
+  },
+  {
+   "covers": [
+    "äö/1"
+   ],
+   "pattern": "ÄÖ/*"
+  },
+  {
+   "covers": [
+    "x/docs/a",
+    "x/y"
+   ],
+   "pattern": "[&&x]"
+  },
+  {
+   "covers": [
+    "",
+    "a.md",
+    "A.MD",
+    "docs",
+    "docs/a",
+    "Docs/a/b.md",
+    "x/docs/a",
+    ".github/workflows/x.yml",
+    ".clawdigger.yml",
+    ".clawdigger/rules/a.md",
+    "a/.clawdigger.yml",
+    "db/migrations/1",
+    "q.SQL",
+    "a/b.tf",
+    "abc",
+    "a/c",
+    "ab",
+    "bb",
+    "]x",
+    "a*b",
+    "\\",
+    "[",
+    "a/b",
+    "x/y",
+    "q/x/1/2/y",
+    "x.y+z(1)|{2}$^",
+    "xXyYz",
+    "äö/1",
+    "a\nb.md",
+    "&x",
+    "a b/ c",
+    "b]",
+    "a-",
+    "1"
+   ],
+   "pattern": "*/"
+  },
+  {
+   "covers": [
+    "a b/ c"
+   ],
+   "pattern": "a b/ c"
+  },
+  {
+   "covers": [
+    "x/docs/a",
+    "a/.clawdigger.yml",
+    "a/b.tf",
+    "a/c",
+    "\\",
+    "a/b",
+    "x/y",
+    "q/x/1/2/y"
+   ],
+   "pattern": "[a\\-z]"
+  },
+  {
+   "covers": [
+    "",
+    "a.md",
+    "A.MD",
+    "docs",
+    "docs/a",
+    "Docs/a/b.md",
+    "x/docs/a",
+    ".github/workflows/x.yml",
+    ".clawdigger.yml",
+    ".clawdigger/rules/a.md",
+    "a/.clawdigger.yml",
+    "db/migrations/1",
+    "q.SQL",
+    "a/b.tf",
+    "abc",
+    "a/c",
+    "ab",
+    "bb",
+    "]x",
+    "a*b",
+    "\\",
+    "[",
+    "a/b",
+    "x/y",
+    "q/x/1/2/y",
+    "x.y+z(1)|{2}$^",
+    "xXyYz",
+    "äö/1",
+    "a\nb.md",
+    "&x",
+    "a b/ c",
+    "b]",
+    "a-",
+    "1"
+   ],
+   "pattern": "**/"
+  },
+  {
+   "covers": [
+    ""
+   ],
+   "pattern": "/"
+  },
+  {
+   "covers": [],
+   "pattern": "]^.(/"
+  },
+  {
+   "covers": [],
+   "pattern": "*\\ü/|"
+  },
+  {
+   "covers": [],
+   "pattern": "^"
+  },
+  {
+   "covers": [],
+   "pattern": "]bB*[]ü"
+  },
+  {
+   "covers": [],
+   "pattern": "-+**B\\**/\n"
+  },
+  {
+   "covers": [
+    "["
+   ],
+   "pattern": "["
+  },
+  {
+   "covers": [],
+   "pattern": "\n?"
+  },
+  {
+   "covers": [],
+   "pattern": "!\n"
+  },
+  {
+   "covers": [],
+   "pattern": "|/?\n["
+  },
+  {
+   "covers": [],
+   "pattern": "!^??"
+  },
+  {
+   "covers": [],
+   "pattern": "!"
+  },
+  {
+   "covers": [],
+   "pattern": "B*.^!(a"
+  },
+  {
+   "covers": [],
+   "pattern": "?\\?"
+  },
+  {
+   "covers": [],
+   "pattern": "\n*x"
+  },
+  {
+   "covers": [],
+   "pattern": "-b-^(\\."
+  },
+  {
+   "covers": [],
+   "pattern": "\n[xüü"
+  },
+  {
+   "covers": [],
+   "pattern": "a|]"
+  },
+  {
+   "covers": [],
+   "pattern": "**/x+|"
+  },
+  {
+   "covers": [
+    "\\"
+   ],
+   "pattern": "\\"
+  },
+  {
+   "covers": [
+    "["
+   ],
+   "pattern": "["
+  },
+  {
+   "covers": [],
+   "pattern": "Bü^üb"
+  },
+  {
+   "covers": [],
+   "pattern": ".!+"
+  },
+  {
+   "covers": [],
+   "pattern": "?.\n?**\n"
+  },
+  {
+   "covers": [],
+   "pattern": "ü*x^]"
+  },
+  {
+   "covers": [],
+   "pattern": "-**ü*a("
+  },
+  {
+   "covers": [],
+   "pattern": "\nb"
+  },
+  {
+   "covers": [],
+   "pattern": "/+"
+  },
+  {
+   "covers": [
+    "x/docs/a",
+    "a/.clawdigger.yml",
+    "a/b.tf",
+    "a/c",
+    "\\",
+    "[",
+    "a/b",
+    "x/y",
+    "q/x/1/2/y",
+    "1"
+   ],
+   "pattern": "?"
+  },
+  {
+   "covers": [],
+   "pattern": "?(!"
+  },
+  {
+   "covers": [],
+   "pattern": "ü/?a"
+  },
+  {
+   "covers": [],
+   "pattern": ".!]\\"
+  },
+  {
+   "covers": [],
+   "pattern": "**/("
+  },
+  {
+   "covers": [],
+   "pattern": "\n/a^**"
+  },
+  {
+   "covers": [],
+   "pattern": "aba"
+  },
+  {
+   "covers": [],
+   "pattern": "+"
+  },
+  {
+   "covers": [],
+   "pattern": "^B*!b.("
+  },
+  {
+   "covers": [],
+   "pattern": "+.!"
+  },
+  {
+   "covers": [],
+   "pattern": "/B*"
+  },
+  {
+   "covers": [],
+   "pattern": "+!]!a"
+  },
+  {
+   "covers": [],
+   "pattern": "+^/x(^"
+  },
+  {
+   "covers": [],
+   "pattern": "?|\\^^**/\n"
+  },
+  {
+   "covers": [],
+   "pattern": "(ü"
+  },
+  {
+   "covers": [],
+   "pattern": "]**.-"
+  },
+  {
+   "covers": [],
+   "pattern": "+B/-/"
+  },
+  {
+   "covers": [],
+   "pattern": "|]\n[B/?"
+  },
+  {
+   "covers": [],
+   "pattern": "./*\\[****/"
+  },
+  {
+   "covers": [],
+   "pattern": "\nab"
+  },
+  {
+   "covers": [],
+   "pattern": "\\^BB"
+  },
+  {
+   "covers": [],
+   "pattern": "x^"
+  },
+  {
+   "covers": [],
+   "pattern": "-]-"
+  },
+  {
+   "covers": [],
+   "pattern": "."
+  },
+  {
+   "covers": [],
+   "pattern": "^*B**b"
+  },
+  {
+   "covers": [],
+   "pattern": "ü!^"
+  },
+  {
+   "covers": [],
+   "pattern": "-("
+  },
+  {
+   "covers": [],
+   "pattern": "b\\?-a["
+  },
+  {
+   "covers": [],
+   "pattern": "B^"
+  },
+  {
+   "covers": [],
+   "pattern": "***/bB**//"
+  },
+  {
+   "covers": [],
+   "pattern": "^\\[!\n"
+  },
+  {
+   "covers": [],
+   "pattern": "-(?B"
+  },
+  {
+   "covers": [],
+   "pattern": "\na-!\na"
+  },
+  {
+   "covers": [
+    "a.md",
+    "A.MD",
+    "docs",
+    "docs/a",
+    "Docs/a/b.md",
+    "x/docs/a",
+    ".github/workflows/x.yml",
+    ".clawdigger.yml",
+    ".clawdigger/rules/a.md",
+    "a/.clawdigger.yml",
+    "db/migrations/1",
+    "q.SQL",
+    "a/b.tf",
+    "abc",
+    "a/c",
+    "ab",
+    "bb",
+    "]x",
+    "a*b",
+    "\\",
+    "[",
+    "a/b",
+    "x/y",
+    "q/x/1/2/y",
+    "x.y+z(1)|{2}$^",
+    "xXyYz",
+    "äö/1",
+    "a\nb.md",
+    "&x",
+    "a b/ c",
+    "b]",
+    "a-",
+    "1"
+   ],
+   "pattern": "?*/"
+  },
+  {
+   "covers": [],
+   "pattern": "]***/-"
+  },
+  {
+   "covers": [],
+   "pattern": "b]ü+"
+  },
+  {
+   "covers": [],
+   "pattern": "a("
+  },
+  {
+   "covers": [],
+   "pattern": "\n!B\\/B"
+  },
+  {
+   "covers": [],
+   "pattern": "|***/].B"
+  },
+  {
+   "covers": [],
+   "pattern": "b\\^xB*"
+  },
+  {
+   "covers": [],
+   "pattern": "b.**/"
+  },
+  {
+   "covers": [],
+   "pattern": "b*+-B."
+  },
+  {
+   "covers": [],
+   "pattern": "/|(\\.x"
+  },
+  {
+   "covers": [],
+   "pattern": "\\x!"
+  },
+  {
+   "covers": [],
+   "pattern": "."
+  },
+  {
+   "covers": [],
+   "pattern": "B/\\!"
+  },
+  {
+   "covers": [
+    "ab"
+   ],
+   "pattern": "ab"
+  },
+  {
+   "covers": [],
+   "pattern": "\nb-b"
+  },
+  {
+   "covers": [
+    "",
+    "a.md",
+    "A.MD",
+    "docs",
+    "docs/a",
+    "Docs/a/b.md",
+    "x/docs/a",
+    ".github/workflows/x.yml",
+    ".clawdigger.yml",
+    ".clawdigger/rules/a.md",
+    "a/.clawdigger.yml",
+    "db/migrations/1",
+    "q.SQL",
+    "a/b.tf",
+    "abc",
+    "a/c",
+    "ab",
+    "bb",
+    "]x",
+    "a*b",
+    "\\",
+    "[",
+    "a/b",
+    "x/y",
+    "q/x/1/2/y",
+    "x.y+z(1)|{2}$^",
+    "xXyYz",
+    "äö/1",
+    "a\nb.md",
+    "&x",
+    "a b/ c",
+    "b]",
+    "a-",
+    "1"
+   ],
+   "pattern": "**"
+  },
+  {
+   "covers": [
+    "]x"
+   ],
+   "pattern": "]**"
+  },
+  {
+   "covers": [
+    ""
+   ],
+   "pattern": "/"
+  },
+  {
+   "covers": [],
+   "pattern": "!"
+  },
+  {
+   "covers": [],
+   "pattern": "\n\n.**"
+  },
+  {
+   "covers": [],
+   "pattern": "**/B(**/|\n."
+  },
+  {
+   "covers": [],
+   "pattern": "?B-?"
+  },
+  {
+   "covers": [
+    "x/docs/a",
+    "x/y"
+   ],
+   "pattern": "[b/x]"
+  },
+  {
+   "covers": [],
+   "pattern": "Bx|**/\\"
+  },
+  {
+   "covers": [],
+   "pattern": ".a^"
+  },
+  {
+   "covers": [],
+   "pattern": "^**.?/a"
+  },
+  {
+   "covers": [],
+   "pattern": "b[**[("
+  },
+  {
+   "covers": [],
+   "pattern": "a**/["
+  },
+  {
+   "covers": [],
+   "pattern": "\\-**/"
+  },
+  {
+   "covers": [
+    ""
+   ],
+   "pattern": "/"
+  },
+  {
+   "covers": [],
+   "pattern": "B"
+  },
+  {
+   "covers": [
+    "",
+    "a.md",
+    "A.MD",
+    "docs",
+    "docs/a",
+    "Docs/a/b.md",
+    "x/docs/a",
+    ".github/workflows/x.yml",
+    ".clawdigger.yml",
+    ".clawdigger/rules/a.md",
+    "a/.clawdigger.yml",
+    "db/migrations/1",
+    "q.SQL",
+    "a/b.tf",
+    "abc",
+    "a/c",
+    "ab",
+    "bb",
+    "]x",
+    "a*b",
+    "\\",
+    "[",
+    "a/b",
+    "x/y",
+    "q/x/1/2/y",
+    "x.y+z(1)|{2}$^",
+    "xXyYz",
+    "äö/1",
+    "a\nb.md",
+    "&x",
+    "a b/ c",
+    "b]",
+    "a-",
+    "1"
+   ],
+   "pattern": "**"
+  },
+  {
+   "covers": [
+    "a/.clawdigger.yml",
+    "a/b.tf",
+    "a/c",
+    "a/b"
+   ],
+   "pattern": "a"
+  },
+  {
+   "covers": [],
+   "pattern": "]|a!"
+  },
+  {
+   "covers": [],
+   "pattern": "bb-(ü\\+"
+  },
+  {
+   "covers": [],
+   "pattern": "**/\n/(**//"
+  },
+  {
+   "covers": [],
+   "pattern": "(!ü"
+  },
+  {
+   "covers": [],
+   "pattern": "^-**/(/+"
+  },
+  {
+   "covers": [],
+   "pattern": "\n^*\n"
+  },
+  {
+   "covers": [],
+   "pattern": "x-"
+  },
+  {
+   "covers": [
+    "",
+    "a.md",
+    "A.MD",
+    "docs",
+    "docs/a",
+    "Docs/a/b.md",
+    "x/docs/a",
+    ".github/workflows/x.yml",
+    ".clawdigger.yml",
+    ".clawdigger/rules/a.md",
+    "a/.clawdigger.yml",
+    "db/migrations/1",
+    "q.SQL",
+    "a/b.tf",
+    "abc",
+    "a/c",
+    "ab",
+    "bb",
+    "]x",
+    "a*b",
+    "\\",
+    "[",
+    "a/b",
+    "x/y",
+    "q/x/1/2/y",
+    "x.y+z(1)|{2}$^",
+    "xXyYz",
+    "äö/1",
+    "a\nb.md",
+    "&x",
+    "a b/ c",
+    "b]",
+    "a-",
+    "1"
+   ],
+   "pattern": "*"
+  },
+  {
+   "covers": [
+    "["
+   ],
+   "pattern": "[*"
+  },
+  {
+   "covers": [],
+   "pattern": "/^-!"
+  },
+  {
+   "covers": [],
+   "pattern": "ü!\\[/"
+  },
+  {
+   "covers": [],
+   "pattern": "^"
+  },
+  {
+   "covers": [],
+   "pattern": "|\\b**/"
+  },
+  {
+   "covers": [],
+   "pattern": "?![a*ü^"
+  },
+  {
+   "covers": [],
+   "pattern": "."
+  },
+  {
+   "covers": [],
+   "pattern": "\\(?+!\\"
+  },
+  {
+   "covers": [],
+   "pattern": "x?"
+  },
+  {
+   "covers": [],
+   "pattern": "xB"
+  },
+  {
+   "covers": [],
+   "pattern": "**-\n^!\\"
+  },
+  {
+   "covers": [],
+   "pattern": "**\n\\"
+  },
+  {
+   "covers": [],
+   "pattern": "].ü/\\\n*"
+  },
+  {
+   "covers": [
+    "\\"
+   ],
+   "pattern": "\\"
+  },
+  {
+   "covers": [],
+   "pattern": "-*b\na^"
+  },
+  {
+   "covers": [
+    "x/docs/a",
+    "x/y"
+   ],
+   "pattern": "x"
+  },
+  {
+   "covers": [],
+   "pattern": "|a"
+  },
+  {
+   "covers": [],
+   "pattern": "**]**-"
+  },
+  {
+   "covers": [
+    "",
+    "a.md",
+    "A.MD",
+    "docs",
+    "docs/a",
+    "Docs/a/b.md",
+    "x/docs/a",
+    ".github/workflows/x.yml",
+    ".clawdigger.yml",
+    ".clawdigger/rules/a.md",
+    "a/.clawdigger.yml",
+    "db/migrations/1",
+    "q.SQL",
+    "a/b.tf",
+    "abc",
+    "a/c",
+    "ab",
+    "bb",
+    "]x",
+    "a*b",
+    "\\",
+    "[",
+    "a/b",
+    "x/y",
+    "q/x/1/2/y",
+    "x.y+z(1)|{2}$^",
+    "xXyYz",
+    "äö/1",
+    "a\nb.md",
+    "&x",
+    "a b/ c",
+    "b]",
+    "a-",
+    "1"
+   ],
+   "pattern": "**"
+  },
+  {
+   "covers": [],
+   "pattern": "-!***\n?a"
+  },
+  {
+   "covers": [],
+   "pattern": "?[ü+"
+  },
+  {
+   "covers": [],
+   "pattern": "b"
+  },
+  {
+   "covers": [],
+   "pattern": "B("
+  },
+  {
+   "covers": [],
+   "pattern": "/\\"
+  },
+  {
+   "covers": [],
+   "pattern": "ab^"
+  },
+  {
+   "covers": [],
+   "pattern": "**/*x.|\n"
+  },
+  {
+   "covers": [],
+   "pattern": "**/!**+("
+  },
+  {
+   "covers": [],
+   "pattern": "**/b\\"
+  },
+  {
+   "covers": [],
+   "pattern": "**\\B]**."
+  },
+  {
+   "covers": [],
+   "pattern": "."
+  },
+  {
+   "covers": [],
+   "pattern": "!^**/-!xb"
+  },
+  {
+   "covers": [],
+   "pattern": "/xB"
+  },
+  {
+   "covers": [],
+   "pattern": "?.+*"
+  },
+  {
+   "covers": [],
+   "pattern": "."
+  },
+  {
+   "covers": [],
+   "pattern": "**/+b"
+  },
+  {
+   "covers": [
+    "b]"
+   ],
+   "pattern": "**?]"
+  },
+  {
+   "covers": [],
+   "pattern": "!*bx***/"
+  },
+  {
+   "covers": [],
+   "pattern": "(\\"
+  },
+  {
+   "covers": [],
+   "pattern": "üB["
+  },
+  {
+   "covers": [],
+   "pattern": "**/[^?"
+  },
+  {
+   "covers": [],
+   "pattern": "(x**/b?"
+  },
+  {
+   "covers": [],
+   "pattern": "?+\\\\^\\"
+  },
+  {
+   "covers": [
+    "\\"
+   ],
+   "pattern": "\\\\"
+  },
+  {
+   "covers": [],
+   "pattern": "**.?\\"
+  },
+  {
+   "covers": [],
+   "pattern": "B**/(-"
+  },
+  {
+   "covers": [
+    "["
+   ],
+   "pattern": "["
+  },
+  {
+   "covers": [
+    "",
+    "a.md",
+    "A.MD",
+    "docs",
+    "docs/a",
+    "Docs/a/b.md",
+    "x/docs/a",
+    ".github/workflows/x.yml",
+    ".clawdigger.yml",
+    ".clawdigger/rules/a.md",
+    "a/.clawdigger.yml",
+    "db/migrations/1",
+    "q.SQL",
+    "a/b.tf",
+    "abc",
+    "a/c",
+    "ab",
+    "bb",
+    "]x",
+    "a*b",
+    "\\",
+    "[",
+    "a/b",
+    "x/y",
+    "q/x/1/2/y",
+    "x.y+z(1)|{2}$^",
+    "xXyYz",
+    "äö/1",
+    "a\nb.md",
+    "&x",
+    "a b/ c",
+    "b]",
+    "a-",
+    "1"
+   ],
+   "pattern": "*"
+  },
+  {
+   "covers": [],
+   "pattern": "[.^\\["
+  },
+  {
+   "covers": [],
+   "pattern": "[b^x]^]"
+  },
+  {
+   "covers": [],
+   "pattern": "((B-?("
+  },
+  {
+   "covers": [],
+   "pattern": "-**-x"
+  },
+  {
+   "covers": [],
+   "pattern": "|[+"
+  },
+  {
+   "covers": [
+    "ab"
+   ],
+   "pattern": "a\\b"
+  },
+  {
+   "covers": [],
+   "pattern": "+"
+  },
+  {
+   "covers": [],
+   "pattern": ".**/B/"
+  },
+  {
+   "covers": [],
+   "pattern": "-!*!-\\."
+  },
+  {
+   "covers": [],
+   "pattern": "\\+Bü"
+  },
+  {
+   "covers": [],
+   "pattern": ".b+^B"
+  },
+  {
+   "covers": [],
+   "pattern": "+[!*+B"
+  },
+  {
+   "covers": [],
+   "pattern": "xx!ü]x**"
+  },
+  {
+   "covers": [],
+   "pattern": "**\n!^+üB"
+  },
+  {
+   "covers": [],
+   "pattern": "[a|]\n"
+  },
+  {
+   "covers": [],
+   "pattern": "-\n.^x"
+  },
+  {
+   "covers": [],
+   "pattern": "|üB-**/"
+  },
+  {
+   "covers": [],
+   "pattern": "|.\n]**/!"
+  },
+  {
+   "covers": [],
+   "pattern": "]/|?/+["
+  },
+  {
+   "covers": [],
+   "pattern": "b"
+  },
+  {
+   "covers": [],
+   "pattern": "(|x--b"
+  },
+  {
+   "covers": [],
+   "pattern": "!]"
+  },
+  {
+   "covers": [],
+   "pattern": "|!-?!"
+  },
+  {
+   "covers": [],
+   "pattern": "B??B/"
+  },
+  {
+   "covers": [],
+   "pattern": "!**ü**/a**"
+  },
+  {
+   "covers": [],
+   "pattern": "(/"
+  },
+  {
+   "covers": [],
+   "pattern": "|B"
+  },
+  {
+   "covers": [],
+   "pattern": "a**/[?**?B"
+  },
+  {
+   "covers": [],
+   "pattern": "B"
+  },
+  {
+   "covers": [],
+   "pattern": "x(+."
+  },
+  {
+   "covers": [],
+   "pattern": "\n/\n**/**/"
+  },
+  {
+   "covers": [
+    "["
+   ],
+   "pattern": "["
+  },
+  {
+   "covers": [],
+   "pattern": "^\\."
+  },
+  {
+   "covers": [],
+   "pattern": "+]ü\\*\n"
+  },
+  {
+   "covers": [
+    "a-"
+   ],
+   "pattern": "**/*-"
+  },
+  {
+   "covers": [],
+   "pattern": "ü**x"
+  },
+  {
+   "covers": [],
+   "pattern": ".*(\nx["
+  },
+  {
+   "covers": [],
+   "pattern": "-!a"
+  },
+  {
+   "covers": [],
+   "pattern": "+****/-ü**"
+  },
+  {
+   "covers": [],
+   "pattern": "**-[/"
+  },
+  {
+   "covers": [
+    "x/docs/a",
+    "a/.clawdigger.yml",
+    "a/b.tf",
+    "a/c",
+    "\\",
+    "[",
+    "a/b",
+    "x/y",
+    "q/x/1/2/y",
+    "1"
+   ],
+   "pattern": "?"
+  },
+  {
+   "covers": [],
+   "pattern": "b"
+  },
+  {
+   "covers": [],
+   "pattern": "\nb-ü"
+  },
+  {
+   "covers": [
+    "\\"
+   ],
+   "pattern": "\\"
+  },
+  {
+   "covers": [],
+   "pattern": "(*"
+  },
+  {
+   "covers": [],
+   "pattern": "**/(*b\n|**"
+  },
+  {
+   "covers": [],
+   "pattern": "[+"
+  },
+  {
+   "covers": [
+    "\\"
+   ],
+   "pattern": "\\"
+  },
+  {
+   "covers": [],
+   "pattern": "\n"
+  },
+  {
+   "covers": [],
+   "pattern": "\n.a**-"
+  },
+  {
+   "covers": [],
+   "pattern": "a|ü/BB["
+  },
+  {
+   "covers": [],
+   "pattern": "+-|("
+  },
+  {
+   "covers": [],
+   "pattern": "*(?^"
+  },
+  {
+   "covers": [],
+   "pattern": "+-\n"
+  },
+  {
+   "covers": [],
+   "pattern": "[-]"
+  },
+  {
+   "covers": [],
+   "pattern": "^*/+"
+  },
+  {
+   "covers": [],
+   "pattern": "\\**-||[*"
+  },
+  {
+   "covers": [],
+   "pattern": "a!\\\\**^B"
+  },
+  {
+   "covers": [
+    "x/docs/a",
+    "a/.clawdigger.yml",
+    "a/b.tf",
+    "a/c",
+    "\\",
+    "[",
+    "a/b",
+    "x/y",
+    "q/x/1/2/y",
+    "1"
+   ],
+   "pattern": "?"
+  },
+  {
+   "covers": [],
+   "pattern": "****//^"
+  },
+  {
+   "covers": [],
+   "pattern": "?a"
+  },
+  {
+   "covers": [],
+   "pattern": "b]**/-!ü"
+  },
+  {
+   "covers": [],
+   "pattern": "B\n]b]"
+  },
+  {
+   "covers": [],
+   "pattern": "*-[/**"
+  },
+  {
+   "covers": [],
+   "pattern": "+"
+  },
+  {
+   "covers": [],
+   "pattern": "[x[!"
+  },
+  {
+   "covers": [],
+   "pattern": "a*-^*!\\"
+  },
+  {
+   "covers": [],
+   "pattern": "**/üb]BB"
+  },
+  {
+   "covers": [],
+   "pattern": "\n!?ü"
+  },
+  {
+   "covers": [
+    ""
+   ],
+   "pattern": "/"
+  },
+  {
+   "covers": [
+    "x/docs/a",
+    "x/y"
+   ],
+   "pattern": "x"
+  },
+  {
+   "covers": [],
+   "pattern": "/**/a(^"
+  },
+  {
+   "covers": [],
+   "pattern": "**/^ab"
+  },
+  {
+   "covers": [
+    "bb",
+    "b]"
+   ],
+   "pattern": "b*"
+  },
+  {
+   "covers": [],
+   "pattern": "**^?\n]]"
+  },
+  {
+   "covers": [],
+   "pattern": "?**/]*]?+"
+  },
+  {
+   "covers": [],
+   "pattern": "]|\\|?**/"
+  },
+  {
+   "covers": [],
+   "pattern": "|"
+  },
+  {
+   "covers": [
+    "bb",
+    "b]"
+   ],
+   "pattern": "b**"
+  },
+  {
+   "covers": [],
+   "pattern": "B./*--b"
+  },
+  {
+   "covers": [],
+   "pattern": "B[ü**/"
+  },
+  {
+   "covers": [
+    "x/docs/a",
+    "x/y"
+   ],
+   "pattern": "x"
+  },
+  {
+   "covers": [],
+   "pattern": "****\\/|"
+  },
+  {
+   "covers": [],
+   "pattern": "(\n.]-!"
+  },
+  {
+   "covers": [],
+   "pattern": "!*xa"
+  },
+  {
+   "covers": [],
+   "pattern": "\\?[]"
+  },
+  {
+   "covers": [],
+   "pattern": "[**^**-"
+  },
+  {
+   "covers": [],
+   "pattern": "a-[ü?"
+  },
+  {
+   "covers": [],
+   "pattern": "\\Bü?]"
+  },
+  {
+   "covers": [],
+   "pattern": "aü[]"
+  },
+  {
+   "covers": [],
+   "pattern": "-+"
+  },
+  {
+   "covers": [],
+   "pattern": "!B[-(aa"
+  },
+  {
+   "covers": [],
+   "pattern": "/\n**/+^**/"
+  },
+  {
+   "covers": [],
+   "pattern": "]x?+b?"
+  },
+  {
+   "covers": [],
+   "pattern": "x]-"
+  },
+  {
+   "covers": [],
+   "pattern": "|!!"
+  },
+  {
+   "covers": [],
+   "pattern": "-|**"
+  },
+  {
+   "covers": [
+    "",
+    "a.md",
+    "A.MD",
+    "docs",
+    "docs/a",
+    "Docs/a/b.md",
+    "x/docs/a",
+    ".github/workflows/x.yml",
+    ".clawdigger.yml",
+    ".clawdigger/rules/a.md",
+    "a/.clawdigger.yml",
+    "db/migrations/1",
+    "q.SQL",
+    "a/b.tf",
+    "abc",
+    "a/c",
+    "ab",
+    "bb",
+    "]x",
+    "a*b",
+    "\\",
+    "[",
+    "a/b",
+    "x/y",
+    "q/x/1/2/y",
+    "x.y+z(1)|{2}$^",
+    "xXyYz",
+    "äö/1",
+    "a\nb.md",
+    "&x",
+    "a b/ c",
+    "b]",
+    "a-",
+    "1"
+   ],
+   "pattern": "*****"
+  },
+  {
+   "covers": [],
+   "pattern": "|a**/-[*"
+  },
+  {
+   "covers": [],
+   "pattern": "b/.!^"
+  },
+  {
+   "covers": [
+    "\\"
+   ],
+   "pattern": "\\"
+  },
+  {
+   "covers": [
+    "x/docs/a",
+    "a/.clawdigger.yml",
+    "a/b.tf",
+    "a/c",
+    "\\",
+    "[",
+    "a/b",
+    "x/y",
+    "q/x/1/2/y",
+    "1"
+   ],
+   "pattern": "?"
+  }
+ ]
+}
