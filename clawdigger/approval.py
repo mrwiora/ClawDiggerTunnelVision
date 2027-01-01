@@ -1,6 +1,6 @@
 """Decides whether the service approves a pull request. Only fixed rules, no model is asked.
 
-@relation(REV-011, REV-088, PROP-046, scope=file)
+@relation(REV-011, scope=file)
 """
 
 from __future__ import annotations
@@ -33,6 +33,8 @@ class Decision:
 def decide(platform: Platform, repository: str, pull: Pull, review: Mapping[str, Any] | None,
            settings: ReviewSettings) -> Decision:
     """``review`` is from ``Store.written_review``. What costs no request comes first."""
+    if settings.only_people_approve:
+        return Decision("no", "As long as there is an unknown entry under approve, only a person approves pull requests here.")
     if pull.fork:
         return Decision("no", "The pull request comes from a fork.")
     if pull.draft:
@@ -49,6 +51,7 @@ def decide(platform: Platform, repository: str, pull: Pull, review: Mapping[str,
 
 def _of_reviewed(platform: Platform, repository: str, pull: Pull, review: Mapping[str, Any], settings: ReviewSettings,
                  wait: Decision | None) -> Decision:
+    """@relation(REV-088, REV-129, scope=function)"""
     if not wait and (review["state"] != "done" or not review["verdict"]):
         return Decision("no", "There is no finished review of this commit.")
     if review["state"] == "done" and review["pending"]:
@@ -68,6 +71,7 @@ def _of_reviewed(platform: Platform, repository: str, pull: Pull, review: Mappin
 
 
 def _checks(found: Mapping[str, str]) -> Decision:
+    """@relation(REV-129, scope=function)"""
     if failed := [name for name, state in found.items() if state == "failed"]:
         return Decision("no", "The checks are not green.", failed[0])
     if "running" in found.values():
@@ -82,6 +86,8 @@ def matches(path: str, patterns: Iterable[str]) -> bool:
 
     Covers at least what git covers with the same pattern in ``ignore``, a test compares both. In addition, a pattern always covers everything
     below a folder, and upper and lower case count as the same. So in doubt a person decides.
+
+    @relation(REV-129, scope=function)
     """
     return any(_covers(pattern, path) for pattern in patterns)
 

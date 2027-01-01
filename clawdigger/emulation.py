@@ -36,7 +36,7 @@ _CROSS = re.compile(r"\bcross\s+(?:\+\S+\s+)?(?:test|run|bench)\b(?:[^\\\n;&|]|\
 
 
 def _pairs(node: yaml.Node | None) -> list[tuple[str, yaml.Node]]:
-    """Names and values of a mapping. In YAML, a list or a mapping can also be a name, but never in a workflow."""
+    """Names and values of a mapping. In YAML a name can also be a list or a mapping. GitHub knows no such names."""
     pairs = node.value if isinstance(node, yaml.MappingNode) else ()
     return [(name.value, value) for name, value in pairs if isinstance(name, yaml.ScalarNode)]
 
@@ -186,13 +186,6 @@ def _places(step: yaml.Node, around: list[yaml.Node], row: dict[str, str], qemu:
 def check(data: bytes) -> list[tuple[int, str]]:
     """Line and text of every place."""
     try:
-        return _check(data)
-    except RecursionError:  # a value that contains itself, which no workflow can have
-        return []
-
-
-def _check(data: bytes) -> list[tuple[int, str]]:
-    try:
         root = yaml.compose(data, Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader))
     except (yaml.YAMLError, RecursionError):
         return []  # actionlint reports it
@@ -200,7 +193,11 @@ def _check(data: bytes) -> list[tuple[int, str]]:
     found = set()
     jobs = _get(root, "jobs")
     for _name, job in _pairs(jobs):
-        for row in _rows(_get(job, "strategy", "matrix")):
+        try:
+            rows = _rows(_get(job, "strategy", "matrix"))
+        except RecursionError:  # an alias that contains itself
+            continue
+        for row in rows:
             if not _x86(job, row):
                 continue
             around = [job, root]

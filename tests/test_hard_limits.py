@@ -1,6 +1,6 @@
 """Hard and soft limits. Every answer of the invented model costs 0.20 $, and the estimate of a small review is 0.70 $.
 
-@relation(REV-109, scope=file)
+@relation(REV-902, scope=file)
 """
 
 from __future__ import annotations
@@ -46,6 +46,10 @@ def test_settings() -> None:
     for wrong in ("[day]", "month", "true", "[month"):
         with pytest.raises(SettingsError):
             installation(f"{text}limits: {{hard: {wrong}}}\n")
+    for unknown in ("hart: [month]", "hard: [day]", "hard: [month, mnth]", "moth: 5"):
+        with pytest.raises(SettingsError, match="line 7: unknown entry for the limits: limits"):
+            installation(f"{text}colour: red\nlimits: {{{unknown}}}\n")
+    assert [entry.name for entry in installation(f"{text}colour: red\n").unknown] == ["colour"]
 
 
 def test_force_only_exceeds_soft_limits() -> None:

@@ -3,9 +3,10 @@
 // The file of the installation is trusted. The file .clawdigger.yml of a repository, or .clawdigger/config.yml, comes from
 // its target branch. It can change how a review works, but it cannot extend limits, people or the list of allowed models.
 //
-// Every error names the line, because a typing error must not silently switch off a restriction.
+// Every error names the line, because a typing error must not silently switch off a restriction. Names that this version
+// does not know are left out and reported, so that both files can be newer. Only for the limits, they stay errors.
 //
-// @relation(REV-018, REV-030, REV-105, REV-106, REV-109, scope=file)
+// @relation(REV-030, REV-105, REV-136, scope=file)
 package config
 
 import (
@@ -46,7 +47,7 @@ var (
 		"IHP", "OCP", "TDA", "LOD", "IRD", "YAGNI", "COMP"}
 
 	// Packs are additional rules for special fields. Each has to be switched on.
-	Packs = []string{"kicad", "vhdl", "embedded", "freertos", "arduino", "automotive", "ears", "sophist", "incose", "iso29148"}
+	Packs = []string{"kicad", "vhdl", "embedded", "freertos", "arduino", "automotive", "ears", "sophist", "incose", "iso29148", "openssf"}
 
 	// Generated are files that programs write. They are not reviewed.
 	Generated = []string{"**/*.lock", "**/package-lock.json", "**/npm-shrinkwrap.json", "**/pnpm-lock.yaml", "**/go.sum",
@@ -80,6 +81,47 @@ type OwnRules struct {
 	Text string   `json:"text"` // from the target branch, see WithOwnRules
 }
 
+// StatusNames are what the requirements of a repository call the stages that the service knows. Upper and lower case are
+// the same. A requirement whose status is not listed is not judged.
+type StatusNames struct {
+	Proposed    []string `json:"proposed"`
+	Agreed      []string `json:"agreed"`
+	Implemented []string `json:"implemented"`
+	Verified    []string `json:"verified"`
+}
+
+var stages = []struct {
+	name string
+	of   func(*StatusNames) *[]string
+}{
+	{"proposed", func(s *StatusNames) *[]string { return &s.Proposed }},
+	{"agreed", func(s *StatusNames) *[]string { return &s.Agreed }},
+	{"implemented", func(s *StatusNames) *[]string { return &s.Implemented }},
+	{"verified", func(s *StatusNames) *[]string { return &s.Verified }},
+}
+
+// with the lists of a file. A name in them leaves the lists that the file does not have.
+func (s StatusNames) with(found block) StatusNames {
+	given := []string{}
+	for _, stage := range stages {
+		names, _ := found[stage.name].([]string)
+		given = append(given, names...)
+	}
+	for _, stage := range stages {
+		to := stage.of(&s)
+		if _, ok := found[stage.name]; ok {
+			set(to, found, stage.name)
+			continue
+		}
+		*to = slices.DeleteFunc(slices.Clone(*to), func(name string) bool { return containsFold(given, name) })
+	}
+	return s
+}
+
+func containsFold(names []string, name string) bool {
+	return slices.ContainsFunc(names, func(other string) bool { return strings.EqualFold(other, name) })
+}
+
 // Review is what a repository can change.
 type Review struct {
 	Enabled     bool       `json:"enabled"`
@@ -97,6 +139,12 @@ type Review struct {
 	Approve     bool       `json:"approve"`
 	NotApproved []string   `json:"not_approved"`
 	Overruled   string     `json:"overruled"` // a second settings file in the repository, which has no effect
+
+	CheckStatus bool        `json:"check_status"` // whether the status of requirements has to fit the change
+	StatusNames StatusNames `json:"status_names"`
+
+	OnlyPeopleApprove bool      `json:"only_people_approve"` // an unknown entry may forbid approvals, whatever Approve says
+	Unknown           []Unknown `json:"unknown"`             // entries that were left out
 }
 
 // Limits in dollars.
@@ -160,14 +208,17 @@ type Settings struct {
 	Password       *PasswordSignIn `json:"password"`
 	OpenToEveryone bool            `json:"open_to_everyone"` // the web page works without a sign-in
 
-	Limits Limits `json:"limits"`
-	Review Review `json:"review"`
+	Limits  Limits    `json:"limits"`
+	Review  Review    `json:"review"`
+	Unknown []Unknown `json:"unknown"` // entries of the file that were left out
 }
 
 func reviewDefaults() Review {
 	return Review{Enabled: true, Language: "English", Model: "claude-sonnet-5-6", Effort: "medium", CleanCode: true,
 		Principles: Principles, Ignore: Generated, Batch: []string{"outside"}, AfterPush: true, Rules: []string{},
-		OwnRules: []OwnRules{}, NotApproved: NotApproved}
+		OwnRules: []OwnRules{}, NotApproved: NotApproved, Unknown: []Unknown{},
+		StatusNames: StatusNames{[]string{"Proposed", "Draft"}, []string{"Agreed", "Approved", "Accepted"}, []string{"Implemented"},
+			[]string{"Verified"}}}
 }
 
 var (
@@ -181,7 +232,7 @@ var (
 		{"effort", choice(model.Efforts...)},
 		{"clean_code", mapping([]setting{{"enabled", truth}, {"principles", list[string](choice(Principles...), 1)}})},
 		{"ignore", list[string](glob, 0)},
-		{"requirements", mapping([]setting{{"need_parent", list[string](pattern(`\S+`, "a pattern of UIDs, such as SYS-*"), 0)}})},
+		{"requirements", mapping([]setting{{"need_parent", list[string](pattern(`\S+`, "a pattern of UIDs, such as SYS-*"), 0)}, {"status", status}})},
 		{"batch", anyGroup},
 		{"after_push", truth},
 		{"rules", list[string](packs, 0)},
@@ -234,6 +285,27 @@ var (
 	}, "file")
 )
 
+var ofStatus = mapping([]setting{{"enabled", truth}, {"proposed", list[string](text, 0)}, {"agreed", list[string](text, 0)},
+	{"implemented", list[string](text, 0)}, {"verified", list[string](text, 0)}})
+
+func status(node *yaml.Node) (any, error) {
+	found, err := ofStatus(node)
+	if err != nil {
+		return nil, err
+	}
+	names := []string{}
+	for _, stage := range stages {
+		more, _ := found.(block)[stage.name].([]string)
+		names = append(names, more...)
+	}
+	for i, name := range names {
+		if containsFold(names[i+1:], name) {
+			return nil, fail(node, "the status '%s' is listed twice", strings.ToLower(name))
+		}
+	}
+	return found, nil
+}
+
 func isRuleFile(path string) bool {
 	rest, below := strings.CutPrefix(path, Folder+"/rules/")
 	if !below || !regexp.MustCompile(`[^/]\.md$`).MatchString(rest) {
@@ -257,6 +329,9 @@ func rules(node *yaml.Node) (any, error) {
 			found["packs"] = add(found["packs"].([]string), name.(string))
 			continue
 		}
+		if names := namesIn(item); !slices.Contains(names, "file") && slices.ContainsFunc(names, func(name string) bool { return name != "paths" }) {
+			return nil, unknown(item, "unknown kind of rules, expected a name or a file")
+		}
 		value, err := ofOwnRules(item)
 		if err != nil {
 			return nil, err
@@ -272,6 +347,14 @@ func rules(node *yaml.Node) (any, error) {
 	return found, nil
 }
 
+func namesIn(node *yaml.Node) []string {
+	names := []string{}
+	for i := 0; i < len(node.Content); i += 2 {
+		names = append(names, node.Content[i].Value)
+	}
+	return names
+}
+
 func (r Review) with(found block) Review {
 	set(&r.Enabled, found, "enabled")
 	set(&r.Language, found, "language")
@@ -280,6 +363,10 @@ func (r Review) with(found block) Review {
 	set(&r.CleanCode, found.in("clean_code"), "enabled")
 	set(&r.Principles, found.in("clean_code"), "principles")
 	set(&r.NeedParent, found.in("requirements"), "need_parent")
+	if status := found.in("requirements").in("status"); len(status) > 0 {
+		set(&r.CheckStatus, status, "enabled")
+		r.StatusNames = r.StatusNames.with(status)
+	}
 	set(&r.Batch, found, "batch")
 	set(&r.AfterPush, found, "after_push")
 	set(&r.Rules, found, "rules")
@@ -293,6 +380,19 @@ func (r Review) with(found block) Review {
 	var ignore []string
 	set(&ignore, found, "ignore")
 	r.Ignore = add(r.Ignore, ignore...) // so that generated files stay excluded
+	return r
+}
+
+var (
+	aboutApproval = regexp.MustCompile(`^(review\.)?approve\b`)
+	aboutLimits   = regexp.MustCompile(`^limits\b`)
+)
+
+// closed lets only people approve if one of the entries may forbid an approval.
+func (r Review) closed(left []Unknown) Review {
+	if slices.ContainsFunc(left, func(one Unknown) bool { return aboutApproval.MatchString(one.Name) }) {
+		r.OnlyPeopleApprove = true
+	}
 	return r
 }
 
@@ -316,18 +416,23 @@ func Load(path string) (Settings, error) {
 
 // Parse reads the text of the file of the installation.
 func Parse(text string) (Settings, error) {
-	found, err := read(text, ofInstallation)
+	found, left, exists, err := read(text, ofInstallation)
 	if err != nil {
 		return Settings{}, err
 	}
-	if len(found) == 0 {
+	if !exists {
 		return Settings{}, errors.New("line 1: the file is empty")
+	}
+	for _, one := range left { // nobody should find out from the bill that one of them had no effect
+		if aboutLimits.MatchString(one.Name) {
+			return Settings{}, fmt.Errorf("line %d: unknown entry for the limits: %s", one.Line, one.Name)
+		}
 	}
 	s := Settings{URL: GitHub, GuideModel: "claude-haiku-5-5", DeepModel: "claude-opus-5-6", Data: "/data", Control: "/control",
 		Lists: "/lists", Wake: "/wake", Actions: "/actions", Tokens: "/tokens", Broker: "/run/broker/broker.sock",
 		PollSeconds: 60, QuietMinutes: 5, QuietMinutesAnswered: 1, WholeStart: "04:00", Authors: []string{"maintainers"},
 		Allow: []Account{}, Block: []Account{}, Commands: []string{"maintainers"}, Deep: []string{"maintainers"},
-		Publish: []string{}, WebNames: []string{}, APINames: []string{},
+		Publish: []string{}, Unknown: left, WebNames: []string{}, APINames: []string{},
 		Limits: Limits{6 * money.Dollar, 23 * money.Dollar, 100 * money.Dollar, 1, []string{}}}
 
 	github := found.in("github")
@@ -368,9 +473,13 @@ func Parse(text string) (Settings, error) {
 	set(&s.GuideModel, found.in("guide"), "model")
 	set(&s.DeepModel, found.in("deep"), "model")
 	delete(found.in("review"), "language") // older versions had it, only the repository decides
-	s.Review = reviewDefaults().with(found.in("review"))
+	s.Review = reviewDefaults().with(found.in("review")).closed(left)
 	s.Models = []string{s.Review.Model}
 	set(&s.Models, found, "models")
+	modelLeft := slices.ContainsFunc(left, func(one Unknown) bool { return strings.HasPrefix(one.Name, "review.model:") })
+	if modelLeft && !slices.Contains(s.Models, s.Review.Model) {
+		s.Review.Model = s.Models[0] // the default is not allowed here
+	}
 	if !slices.Contains(s.Models, s.Review.Model) {
 		return Settings{}, fmt.Errorf("review.model %s is missing in the list of models", s.Review.Model)
 	}
@@ -420,12 +529,26 @@ func (s *Settings) web(found block) error {
 func (s Settings) ForRepository(path, text string) (Review, error) {
 	allowed := slices.Clone(ofReview)
 	allowed[slices.IndexFunc(allowed, func(one setting) bool { return one.name == "rules" })].check = rules
-	allowed = slices.Concat([]setting{{"enabled", truth}}, allowed, []setting{{"model", choice(s.Models...)}})
-	found, err := read(text, mapping(allowed))
+	allowed = slices.Concat([]setting{{"enabled", truth}}, allowed, []setting{{"model", s.allowed}})
+	found, left, exists, err := read(text, mapping(allowed))
 	if err != nil {
 		return Review{}, fmt.Errorf("%s, %w", path, err)
 	}
-	return s.Review.with(found), nil
+	if !exists {
+		return s.Review, nil
+	}
+	review := s.Review.with(found).closed(slices.Concat(s.Unknown, left))
+	review.Unknown = left
+	return review, nil
+}
+
+// allowed checks a model that a repository chooses. Only the installation can allow others.
+func (s Settings) allowed(node *yaml.Node) (any, error) {
+	value, err := choice(model.Names...)(node)
+	if err == nil && !slices.Contains(s.Models, value.(string)) {
+		return nil, fail(node, "the installation does not allow %s, possible: %s", value, strings.Join(s.Models, ", "))
+	}
+	return value, err
 }
 
 // WithOwnRules adds the texts of the rules. read gives a file of the target branch, and whether there is one. A missing

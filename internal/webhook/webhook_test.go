@@ -1,6 +1,6 @@
 package webhook
 
-// @relation(REV-002, REV-019, PROP-040, scope=file)
+// @relation(REV-002, REV-019, REV-123, scope=file)
 
 import (
 	"crypto/hmac"

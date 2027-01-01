@@ -1,7 +1,7 @@
 // Package webhook receives the webhooks of GitHub. It is the only part that the internet can reach, so it knows
 // nothing but the secret of the webhook, and only leaves the name of a repository for the service.
 //
-// @relation(REV-002, REV-019, PROP-040, scope=file)
+// @relation(REV-002, REV-019, REV-123, scope=file)
 package webhook
 
 import (

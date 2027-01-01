@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -37,6 +38,9 @@ func build(file string) (http.Handler, error) {
 	settings, err := config.Load(file)
 	if err != nil {
 		return nil, err
+	}
+	for _, one := range settings.Unknown {
+		slog.Warn("left out, because this version does not know it", "file", file, "line", one.Line, "entry", one.Name)
 	}
 	if settings.ModelKeyFile == "" {
 		return nil, errors.New("anthropic.api_key_file is missing in the settings")

@@ -2,6 +2,7 @@ package config
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -31,8 +32,111 @@ func fail(node *yaml.Node, format string, values ...any) error {
 	return fmt.Errorf("line %d: %s", max(1, node.Line), fmt.Sprintf(format, values...))
 }
 
-// read checks the whole text. An empty file gives an empty block.
-func read(text string, check check) (block, error) {
+// unknownError is about a name that another version may know.
+type unknownError struct {
+	node *yaml.Node
+	text string
+}
+
+func (e *unknownError) Error() string { return e.text }
+
+func unknown(node *yaml.Node, format string, values ...any) error {
+	return &unknownError{node, fail(node, format, values...).Error()}
+}
+
+// Unknown is an entry in a settings file that this version does not know.
+type Unknown struct {
+	Line int
+	Name string // such as "clean_code.colour" or "rules: cobol"
+}
+
+// MarshalJSON writes both in a list.
+func (u Unknown) MarshalJSON() ([]byte, error) { return json.Marshal([]any{u.Line, u.Name}) }
+
+const maxUnknown = 50
+
+// read gives what check finds without the entries that it does not know, and these entries. exists is false for a file
+// without any content.
+func read(text string, check check) (found block, left []Unknown, exists bool, err error) {
+	root, err := compose(text)
+	if err != nil || root == nil {
+		return nil, nil, false, err
+	}
+	left = []Unknown{}
+	for {
+		value, err := check(root)
+		if err == nil {
+			return value.(block), left, true, nil
+		}
+		var strange *unknownError
+		if !errors.As(err, &strange) {
+			return nil, nil, true, err
+		}
+		if len(left) == maxUnknown { // every one needs another pass
+			return nil, nil, true, fail(strange.node, "more than %d unknown entries", maxUnknown)
+		}
+		place, _ := takeOut(root, strange.node)
+		name := []rune(strings.Join(strings.Fields(place), " "))
+		left = append(left, Unknown{strange.node.Line, string(name[:min(len(name), 80)])})
+	}
+}
+
+// takeOut removes the name or value gone below node, and gives its place. A list that has nothing left goes as well, so
+// that the default holds instead of an empty list.
+func takeOut(node, gone *yaml.Node) (place string, found bool) {
+	switch node.Kind {
+	case yaml.SequenceNode:
+		if i := slices.Index(node.Content, gone); i >= 0 {
+			node.Content = slices.Delete(slices.Clone(node.Content), i, i+1)
+			return ": " + shown(gone), true
+		}
+		for _, item := range node.Content {
+			if place, found := takeOut(item, gone); found {
+				return place, true
+			}
+		}
+	case yaml.MappingNode:
+		for i := 0; i+1 < len(node.Content); i += 2 {
+			key, value := node.Content[i], node.Content[i+1]
+			remove := func() { node.Content = slices.Delete(slices.Clone(node.Content), i, i+2) }
+			if key == gone {
+				remove()
+				return shown(key), true
+			}
+			if value == gone {
+				remove()
+				return shown(key) + ": " + shown(value), true
+			}
+			if inner, found := takeOut(value, gone); found {
+				if value.Kind == yaml.SequenceNode && len(value.Content) == 0 {
+					remove()
+				}
+				if inner != "" && !strings.HasPrefix(inner, ":") {
+					inner = "." + inner
+				}
+				return shown(key) + inner, true
+			}
+		}
+	}
+	return "", false
+}
+
+func shown(node *yaml.Node) string {
+	switch node.Kind {
+	case yaml.ScalarNode:
+		return node.Value
+	case yaml.MappingNode:
+		names := []string{}
+		for i := 0; i < len(node.Content); i += 2 {
+			names = append(names, shown(node.Content[i]))
+		}
+		return "{" + strings.Join(names, ", ") + "}"
+	}
+	return "?"
+}
+
+// compose reads the YAML of the whole text, nil if there is none.
+func compose(text string) (*yaml.Node, error) {
 	if !utf8.ValidString(text) {
 		return nil, errors.New("line 1: the file is not UTF-8")
 	}
@@ -42,7 +146,7 @@ func read(text string, check check) (block, error) {
 	var document, second yaml.Node
 	decoder := yaml.NewDecoder(bytes.NewReader([]byte(text)))
 	if err := decoder.Decode(&document); errors.Is(err, io.EOF) {
-		return block{}, nil
+		return nil, nil
 	} else if err != nil {
 		return nil, syntax(err)
 	}
@@ -55,12 +159,7 @@ func read(text string, check check) (block, error) {
 	if alias := aliasIn(&document); alias != nil {
 		return nil, fail(alias, "aliases are not possible")
 	}
-	node := document.Content[0]
-	found, err := check(node)
-	if err != nil {
-		return nil, err
-	}
-	return found.(block), nil
+	return document.Content[0], nil
 }
 
 var yamlLine = regexp.MustCompile(`^yaml: (?:line (\d+): )?`)
@@ -138,7 +237,7 @@ func choice(values ...string) check {
 			return nil, err
 		}
 		if !slices.Contains(values, value.(string)) {
-			return nil, fail(node, "unknown value '%s', possible: %s", value, strings.Join(values, ", "))
+			return nil, unknown(node, "unknown value '%s', possible: %s", value, strings.Join(values, ", "))
 		}
 		return value, nil
 	}
@@ -240,7 +339,7 @@ func mapping(settings []setting, required ...string) check {
 			}
 			place := slices.Index(names, name)
 			if place < 0 {
-				return nil, fail(key, "unknown setting '%s', possible: %s", name, possible)
+				return nil, unknown(key, "unknown setting '%s', possible: %s", name, possible)
 			}
 			if _, twice := found[name]; twice {
 				return nil, fail(key, "'%s' is set twice", name)

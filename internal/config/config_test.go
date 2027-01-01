@@ -1,6 +1,6 @@
 package config
 
-// @relation(REV-018, REV-030, REV-105, REV-106, REV-109, scope=file)
+// @relation(REV-030, REV-105, REV-136, scope=file)
 
 import (
 	"encoding/json"

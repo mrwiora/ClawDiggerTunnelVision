@@ -3,7 +3,7 @@
 This writes down what Python says to many files, and ``internal/config`` has to say the same. After a change of the
 settings: ``CLAWDIGGER_WRITE_CASES=1 pytest tests/test_go_settings.py``.
 
-@relation(REV-018, REV-030, REV-105, REV-109, scope=file)
+@relation(REV-030, REV-105, REV-136, scope=file)
 """
 
 from __future__ import annotations
@@ -63,7 +63,11 @@ INSTALLATIONS = [
         "web: {sign_in: {github: {client_id: Iv1, client_secret_file: /s, accounts: [1]}}}",
         "web: {address: 'http://a.lan', sign_in: {github: {client_id: Iv1, client_secret_file: /s, accounts: [1, Mole]}}}",
         "web: {address: 'http://a.lan', sign_in: {github: {client_id: Iv1, accounts: []}}}", "web: {address: 'http://a.lan', sign_in: {github: {client_id: Iv1}}}",
-        "nonsense: 1", "Data: /d")),
+        "nonsense: 1", "Data: /d", "limits: {hart: [month]}", "limits: {hard: [month, mnth]}", "Limits: {hard: [month]}", "review: {approve: {never: true}}",
+        "approve: {enabled: true}", "review: {model: claude-next-9}", "models: [claude-next-9]", "models: [claude-next-9, claude-opus-5-6]",
+        "models: [claude-opus-5-6]\nreview: {model: claude-next-9}", "web: {sign_in: {passkey: {}}}", "web: {open_to_everyon: true}",
+        "people: {authors: [friends, outside]}", "github2: {a: 1}\nx: [1]\nreview: {colour: 1, clean_code: {colour: {b: [c]}}, rules: [cobol, kicad]}",
+        "deep: {model: x}\nguide: {model: [1]}", "\n".join(f"x{number}: 1" for number in range(50)), "\n".join(f"x{number}: 1" for number in range(51)))),
 ]
 
 REPOSITORIES = [
@@ -83,6 +87,13 @@ REPOSITORIES = [
     *(f"rules: [{{file: {path}}}]\n" for path in (
         "rules/a.md", ".clawdigger/rules/../a.md", ".clawdigger/rules/./a.md", ".clawdigger/rules/b/../a.md", ".clawdigger/rules/.md", ".clawdigger/rules/a.txt",
         ".clawdigger/rules/..a.md", ".clawdigger/rules/a..md", ".clawdigger/rules/x/.md", ".clawdigger/rules//a.md", "/etc/passwd.md", "1")),
+    "rules: [cobol]\n", "rules: [cobol, kicad, fortran]\n", "rules: [{server: company}]\n", "rules: [{server: company, paths: [a]}, ears]\n",
+    "rules: [{server: a, file: .clawdigger/rules/a.md}]\n", "clean_code: {colour: red}\n", "clean_code: {principles: [XY]}\n", "effort: huge\n",
+    "approve: {never: true}\n", "approve: {enabled: true, until: {a: 1}}\n", "approval: false\n", "batch: [friends]\n", "batch: [friends, outside]\n",
+    "? {a: b}\n: 1\n", "a b\\nc: 1\n", f"{'n' * 100}: 1\n", "x: 1\ny: 2\nz: [\n", "x: 1\nenabled: 7\n", "rules: [openssf]\n",
+    "requirements: {status: {}}\n", "requirements: {status: {enabled: true}}\n", "requirements: {status: {agreed: [draft, Ready]}}\n",
+    "requirements: {status: {proposed: [], verified: [Done]}}\n", "requirements: {status: {proposed: [a], agreed: [A]}}\n",
+    "requirements: {status: {proposed: [a, A]}}\n", "requirements: {status: {later: [x], enabled: true}}\n", "requirements: {status: true}\n",
 ]
 
 #: What YAML itself refuses. Two libraries find other words for it, and sometimes another line.

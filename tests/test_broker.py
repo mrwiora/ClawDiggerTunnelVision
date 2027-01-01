@@ -131,6 +131,15 @@ def test_service_has_no_keys() -> None:
     assert [name for name, one in services.items() if "broker" in one.get("networks", [])] == ["broker"]
 
 
+def test_checkers_have_no_network_and_no_keys() -> None:
+    """@relation(REV-108, scope=function)"""
+    checkers = yaml.safe_load((ROOT / "deploy" / "compose.yml").read_text(encoding="utf-8"))["services"]["checkers"]
+    assert checkers["network_mode"] == "none"
+    assert "environment" not in checkers and "env_file" not in checkers
+    assert checkers["volumes"] == ["socket:/run/clawdigger", "lists:/lists:ro"]
+    assert checkers["entrypoint"][0] == "clawdigger-sandbox"
+
+
 def test_purposes_are_those_of_the_broker() -> None:
     text = (ROOT / "internal" / "broker" / "broker.go").read_text(encoding="utf-8")
     table = text[text.index("var purposes"):text.index("// What is still possible")]

@@ -5,7 +5,7 @@
 // So this program is the first process of the container: after every job it ends all others and empties all
 // folders that can be written. If that does not work, it ends itself, and with it the container.
 //
-// @relation(REV-019, PROP-001, scope=file)
+// @relation(REV-019, REV-108, scope=file)
 package sandbox
 
 import (
