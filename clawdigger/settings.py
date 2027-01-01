@@ -8,8 +8,6 @@ allowed models.
 Every error names the line, because a typing error must not silently switch off
 a restriction. Names that this version does not know are left out and reported, so
 that both files can be newer than the service.
-
-@relation(REV-030, scope=file)
 """
 
 from __future__ import annotations
@@ -625,7 +623,7 @@ def installation(text: str) -> Settings:
 def for_repository(settings: Settings, text: str | None, path: str = REPO_FILE) -> ReviewSettings:
     """The settings for one repository. ``text`` is its file ``path`` from the target branch.
 
-    @relation(REV-136, scope=function)
+    @relation(REV-030, REV-136, scope=function)
     """
     if text is None:
         return settings.review
