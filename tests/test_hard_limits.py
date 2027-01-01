@@ -1,6 +1,6 @@
 """Hard and soft limits. Every answer of the invented model costs 0.20 $, and the estimate of a small review is 0.70 $.
 
-@relation(REV-105, scope=file)
+@relation(REV-109, scope=file)
 """
 
 from __future__ import annotations
