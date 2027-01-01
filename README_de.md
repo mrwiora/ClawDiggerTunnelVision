@@ -65,9 +65,9 @@ Der Verbrauch auf der Webseite, mit Beispieldaten:
   Arduino und Automotive, dazu EARS, SOPHIST, INCOSE und ISO/IEC/IEEE 29148 für
   geschriebene Anforderungen. Sie sind ausgeschaltet, bis eine
   [Einstellung](docs/installation_de.md#zusätzliche-regeln-für-hardware-eingebettete-systeme-und-fahrzeuge) sie nennt.
-- **Kriterien der OpenSSF:** Eingeschaltet melden sie, wenn ein Pull Request einen Schutz entfernt,
+- **Kriterien der OpenSSF:** Ein Pull Request bekommt einen Befund, wenn er einen Schutz entfernt,
   etwa die Sicherheitsrichtlinie oder das Signieren von Releases, oder ein kompiliertes Programm
-  hinzufügt. Das Review eines ganzen Repositorys zeigt,
+  hinzufügt. Du kannst das ausschalten. Das Review eines ganzen Repositorys zeigt,
   [welche Kriterien fehlen](docs/installation_de.md#kriterien-der-openssf).
 - **Anforderungen in StrictDoc:** Eine feste Prüfung ohne Modell findet doppelte
   UIDs, fehlende Parents, Kreise und Anforderungen, die kein Code mehr nennt.
@@ -194,6 +194,8 @@ clawdigger dry-run --language German --repo ../projekt --base "$(git -C ../proje
   Ergebnis nennt die, die nicht liefen. opengrep und gitleaks sind noch nicht angebunden.
 - **Clean Code:** `--principles DRY KISS` prüft nur diese Prinzipien, `--principles`
   ohne Kürzel keine. Die [Liste der Prinzipien](docs/clean-code_de.md) erklärt alle Kürzel.
+- **Zusätzliche Regeln:** `--rules openssf kicad vhdl` schaltet sie ein. Die Liste ersetzt die
+  Vorgabe `openssf`. `--rules` ohne Namen schaltet alle aus.
 - **Erzeugte Dateien** wie Lock-Dateien und minifizierte Skripte bleiben außen vor.
 
 ## Aufbau

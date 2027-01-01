@@ -12,7 +12,7 @@ The rules that ClawDiggerTunnelVision gives to the model. They are the default o
 | [`requirements.md`](requirements.md) | What the sets for written requirements have in common. Goes with each of them |
 | [`status.md`](status.md) | Whether the status of a requirement fits the change. Only with the setting `requirements: status` |
 | [`scope.md`](scope.md) | Whether a `@relation` marker covers a sensible amount of code. Only with the setting `requirements: scope` |
-| [`packs`](packs) | Additional rules for special fields, switched off by default: KiCad, VHDL, embedded systems, FreeRTOS, Arduino, automotive, for written requirements EARS, SOPHIST, INCOSE and ISO/IEC/IEEE 29148, and for the criteria of the OpenSSF |
+| [`packs`](packs) | Additional rules for special fields. Only the last one is switched on by default: KiCad, VHDL, embedded systems, FreeRTOS, Arduino, automotive, for written requirements EARS, SOPHIST, INCOSE and ISO/IEC/IEEE 29148, and for the criteria of the OpenSSF |
 | [`SOURCES.md`](SOURCES.md) | Source of every rule, with its license |
 
 A repository can add [rules of its own](../../docs/installation.md#your-own-rules) without a change here.
