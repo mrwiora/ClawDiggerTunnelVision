@@ -164,6 +164,10 @@ deploy/install.sh app      # die GitHub App neu anlegen oder eine andere nutzen
 
 Wenn du Rechte auf GitHub änderst, musst du sie auch für die Installation der App annehmen.
 
+Jedes Repository kann eigene Einstellungen haben, in der `.clawdigger.yml` oder im Ordner `.clawdigger`. Dort kann es auch
+[eigene Prüfregeln](installation_de.md#eigene-regeln) ablegen. Beides zählt erst, wenn es im Ziel-Branch steht. Ein Pull
+Request kann also die Regeln für sich selbst nicht ändern.
+
 ## Wie werde ich es wieder los?
 
 1. Stoppe ClawDigger und lösche seine Daten und Images. **Das löscht auch alle gespeicherten Reviews:**

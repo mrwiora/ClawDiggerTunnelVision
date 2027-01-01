@@ -159,6 +159,10 @@ deploy/install.sh app      # create the GitHub App again, or use another one
 
 If you change permissions on GitHub, you also have to accept them for the installation of the app.
 
+Every repository can have settings of its own, in `.clawdigger.yml` or in the folder `.clawdigger`. There it can also keep
+[its own review rules](installation.md#your-own-rules). Both only count once they are on the target branch, so a pull
+request cannot change the rules for itself.
+
 ## How do I get rid of it?
 
 1. Stop ClawDigger, and delete its data and images. **This also deletes all stored reviews:**
