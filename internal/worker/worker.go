@@ -43,6 +43,7 @@ type Platform interface {
 	Pull(ctx context.Context, name string, number int) (platform.Pull, error)
 	NewestCommit(ctx context.Context, name, branch string) (string, error)
 	OwnName(ctx context.Context) (string, error)
+	File(ctx context.Context, name, path string) (content string, exists bool, err error)
 }
 
 // Worker reviews. Several of its loops can run side by side.
@@ -246,8 +247,8 @@ func (r *review) tell(ctx context.Context, limit, hard bool, text string, values
 		return nil
 	}
 	language := r.language
-	if language == "" {
-		language = "English"
+	if language == "" { // it has ended before its settings were read
+		language = w.languageOf(ctx, r.repository)
 	}
 	translated, err := w.Store.Texts(ctx, language)
 	if err != nil {
@@ -272,6 +273,25 @@ func (r *review) tell(ctx context.Context, limit, hard bool, text string, values
 		return w.Store.AddNoteOnce(ctx, job.Repository, job.Number, text, answer, job.Requested, w.Now())
 	}
 	return w.Store.AddNote(ctx, job.Repository, job.Number, answer, w.Now())
+}
+
+// languageOf a repository, by the settings file of its default branch.
+func (w *Worker) languageOf(ctx context.Context, name string) string {
+	for _, path := range config.Files {
+		content, exists, err := w.Platform.File(ctx, name, path)
+		if err == nil && !exists {
+			continue
+		}
+		if err == nil {
+			var settings config.Review
+			if settings, err = w.Settings.ForRepository(path, content); err == nil {
+				return settings.Language
+			}
+		}
+		slog.Warn("a note is written in the usual language", "repository", name, "error", err)
+		break
+	}
+	return w.Settings.Review.Language
 }
 
 // plain keeps what a text from elsewhere could do in a comment: mention people, format, or add a line.

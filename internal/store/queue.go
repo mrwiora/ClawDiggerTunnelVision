@@ -218,14 +218,15 @@ func (s *Store) Alive(ctx context.Context, lease Lease, now time.Time, longer ti
 	return s.held(ctx, lease, "lease_until = ?", millis(now.Add(longer)))
 }
 
-// Postpone gives the job back. It goes on with the answers so far, except if a newer job has come in the meantime.
+// Postpone gives the job back. It goes on with the answers so far, except if a newer job has come in the meantime. Without an
+// answer it reserves nothing any more. Otherwise two that wait could hold up each other.
 func (s *Store) Postpone(ctx context.Context, lease Lease, ready time.Time, reason string) error {
 	return postpone(ctx, s.db, lease, ready, reason)
 }
 
 func postpone(ctx context.Context, db execer, lease Lease, ready time.Time, reason string) error {
 	return held(ctx, db, lease, "crashes = 0, ready = ?, (state, reason, estimate) = (SELECT IIF(newer, 'superseded', 'waiting'), "+
-		"IIF(newer, 'a newer job replaced it', ?), IIF(newer, 0, jobs.estimate) FROM (SELECT EXISTS (SELECT 1 FROM jobs AS other "+
+		"IIF(newer, 'a newer job replaced it', ?), IIF(newer OR NOT "+begun+", 0, jobs.estimate) FROM (SELECT EXISTS (SELECT 1 FROM jobs AS other "+
 		"WHERE other.repository = jobs.repository AND other.number = jobs.number AND other.state = 'waiting' "+
 		"AND other.queued > jobs.queued) AS newer))", millis(ready), reason)
 }
