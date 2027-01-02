@@ -449,7 +449,9 @@ func TestOnlyTheResultIsMissing(t *testing.T) {
 	if found := must[*Whole](t)(s.Whole(ctx, next)); found.Done != 1 || found.Total != 1 || states(t, s, next) != "" {
 		t.Errorf("%+v", found)
 	}
-	if err := s.StartWhole(ctx, next, Start{At: start}, half, start); err != nil {
+	// That is free, so it also works for a token that has used more than its budget.
+	spent := &Budget{Name: "x", Limit: Limit{Amount: -1}, MonthStartsOn: 1, Payer: "t"}
+	if err := s.StartWhole(ctx, next, Start{At: start, Payer: "t", Way: "api", Budget: spent}, half, start); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.KeepReview(ctx, claim(t, s, start).Lease, Review{Data: []byte(`{}`)}, false, start); err != nil {
