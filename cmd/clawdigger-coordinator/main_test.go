@@ -471,6 +471,9 @@ func TestService(t *testing.T) {
 	if out, err := w.command("publish", "2"); err != nil {
 		t.Error(out, err)
 	}
+	if out, err := w.command("publish", "1"); err == nil || !strings.Contains(err.Error(), "has no review") && !strings.Contains(err.Error(), "does not exist") {
+		t.Error(out, err)
+	}
 	for _, wrong := range [][]string{{"show", "1"}, {"show"}, {"show", "x"}, {"review", "a/b"}, {"review", "c/d#5"}, {"dance"}, {"status", "-x"}} {
 		if out, err := w.command(wrong...); err == nil {
 			t.Error(wrong, out)

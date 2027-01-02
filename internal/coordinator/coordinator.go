@@ -13,7 +13,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
@@ -199,15 +198,9 @@ func (c *Coordinator) tell(ctx context.Context) {
 // keep a part working. A bug in one of them does not end the others.
 func keep(ctx context.Context, name string, work func(context.Context)) {
 	for ctx.Err() == nil {
-		func() {
-			defer func() {
-				if problem := recover(); problem != nil {
-					slog.Error("a bug", "part", name, "problem", problem, "stack", string(debug.Stack()))
-					rest(ctx, again)
-				}
-			}()
-			work(ctx)
-		}()
+		if err := run.Safely(name, func() error { work(ctx); return nil }); err != nil {
+			rest(ctx, again)
+		}
 	}
 }
 
@@ -267,12 +260,19 @@ func (c *Coordinator) showChecks(ctx context.Context) error {
 			return err
 		}
 		id, err := c.store.Repository(ctx, c.settings.URL, name)
-		if errors.Is(err, store.ErrUnknown) || !publishes { // nobody has looked there yet
+		if errors.Is(err, store.ErrUnknown) { // nobody has looked there yet
 			continue
 		} else if err != nil {
 			return err
 		}
-		show(name, id, false)
+		if !publishes { // a person can have chosen that while an entry still said that a review runs
+			if open, err := c.store.HasOpenChecks(ctx, id); err != nil {
+				return err
+			} else if !open {
+				continue
+			}
+		}
+		show(name, id, !publishes)
 	}
 	ending, err := c.repositories.Ending(ctx)
 	if err != nil {

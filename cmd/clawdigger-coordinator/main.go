@@ -26,6 +26,7 @@ import (
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/coordinator"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/life"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/order"
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/rights"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/run"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/store"
 )
@@ -110,6 +111,9 @@ func command(ctx context.Context, settings config.Settings, outside coordinator.
 			_, err := fmt.Fprintf(out, "%s\n\n%s\n", clean(title), clean(text))
 			return err
 		}
+		if err := mayWrite(ctx, s, settings, job); err != nil {
+			return err
+		}
 		if err := s.WriteAgain(ctx, job, 0, false, outside.Now()); err != nil {
 			return err
 		}
@@ -123,6 +127,24 @@ func command(ctx context.Context, settings config.Settings, outside coordinator.
 		return review(ctx, s, settings, outside, flags.Args(), store.Order{Deep: *deep, Force: *force}, out)
 	}
 	return fmt.Errorf("unknown command %q, there are status, show, review and publish", arguments[0])
+}
+
+// mayWrite says at once why the service would not write a review.
+func mayWrite(ctx context.Context, s *store.Store, settings config.Settings, job int64) error {
+	name, hasNewer, err := s.WhereFrom(ctx, job)
+	if err != nil {
+		return err
+	}
+	publishes, err := rights.NewRepositories(settings, s).Publishes(ctx, name)
+	switch {
+	case err != nil:
+		return err
+	case !publishes:
+		return fmt.Errorf("the service does not write into %s", name)
+	case hasNewer:
+		return fmt.Errorf("a newer review of the same pull request of %s stands there already", name)
+	}
+	return nil
 }
 
 func number(arguments []string) (int64, error) {

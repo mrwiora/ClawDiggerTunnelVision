@@ -148,9 +148,18 @@ func (s *Store) change(ctx context.Context, id int64, change string, values ...a
 func (s *Store) IsBusy(ctx context.Context, id int64) (busy bool, err error) {
 	err = s.db.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM jobs WHERE repository = ?1 AND (state = 'running' OR state = 'waiting' AND "+underWay+
 		" OR EXISTS (SELECT 1 FROM batches WHERE job = jobs.id) OR EXISTS (SELECT 1 FROM posts WHERE job = jobs.id AND state = 'waiting') "+
-		"OR EXISTS (SELECT 1 FROM checks WHERE job = jobs.id AND run > 0 AND json_extract(shown, '$.status') <> 'completed')))", id).Scan(&busy)
+		"OR EXISTS (SELECT 1 FROM checks WHERE job = jobs.id AND "+isOpen+")))", id).Scan(&busy)
 	return busy, err
 }
+
+// HasOpenChecks says whether an entry among the checks still says that a review waits or runs.
+func (s *Store) HasOpenChecks(ctx context.Context, id int64) (open bool, err error) {
+	err = s.db.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM jobs JOIN checks ON job = id WHERE repository = ? AND "+isOpen+")", id).Scan(&open)
+	return open, err
+}
+
+// isOpen chooses entries among the checks that say that something is not finished.
+const isOpen = "run > 0 AND json_extract(shown, '$.status') <> 'completed'"
 
 // FirstAccount keeps the number of an account for this name if there is none yet, and gives the one that it has.
 func (s *Store) FirstAccount(ctx context.Context, name string, number int64) (kept int64, err error) {

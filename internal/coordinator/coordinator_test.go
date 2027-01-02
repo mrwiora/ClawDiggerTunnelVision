@@ -2,6 +2,7 @@ package coordinator
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -127,6 +128,48 @@ func TestChecksEndWithTheRepository(t *testing.T) {
 			shown := at.shown
 			if err := c.showChecks(ctx); err != nil || at.shown != shown {
 				t.Error("again and again", at.shown-shown, err)
+			}
+		})
+	}
+}
+
+// A person can choose that the service only shows its results, while an entry still says that a review waits.
+//
+// @relation(REV-044, REV-128, scope=function)
+func TestChecksEndInAQuietRepository(t *testing.T) {
+	for name, isActive := range map[string]bool{"active": true, "deactivated again": false} {
+		t.Run(name, func(t *testing.T) {
+			ctx := t.Context()
+			s, err := store.Open(ctx, filepath.Join(t.TempDir(), "x.db"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer s.Close()
+			now, at := time.Now(), &hub{}
+			settings := config.Settings{URL: "https://github.com", Limits: config.Limits{MonthStartsOn: 1}, Review: config.Review{Language: "English"}}
+			c := New(settings, s, Outside{Platform: at, Now: func() time.Time { return now }})
+			step := func(problems ...error) {
+				t.Helper()
+				if err := errors.Join(problems...); err != nil {
+					t.Fatal(err)
+				}
+			}
+			step(s.KeepInstalled(ctx, settings.URL, []platform.Installed{{Number: 7, Name: "a/b"}}, now), s.Activate(ctx, 1, store.Publish))
+			_, _, err = s.Add(ctx, store.Order{Repository: 1, Number: 5, Head: "h", Ready: now.Add(time.Hour)}, now)
+			step(err, c.showChecks(ctx), s.Deactivate(ctx, 1, now), s.Activate(ctx, 1, store.Quiet))
+			if at.status != "queued" {
+				t.Fatal(at.status)
+			}
+			if !isActive {
+				step(s.Deactivate(ctx, 1, now))
+			}
+			step(c.showChecks(ctx))
+			if open, err := s.HasOpenChecks(ctx, 1); at.status != "completed" || open || err != nil {
+				t.Error(at.status, open, err)
+			}
+			shown := at.shown
+			if step(c.showChecks(ctx)); at.shown != shown {
+				t.Error("again and again")
 			}
 		})
 	}

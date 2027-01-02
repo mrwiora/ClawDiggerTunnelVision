@@ -674,10 +674,19 @@ func TestGuide(t *testing.T) {
 	if post := w.post(); post == nil || post.Guide != `{"summary":"It adds.","parts":[]}` {
 		t.Errorf("%+v", post)
 	}
-	w.engine += "x" // no sandbox
 	if err := w.Store.WriteAgain(t.Context(), job, 7, true, w.now); err != nil {
 		t.Fatal(err)
 	}
+	right := w.engine
+	w.engine += "x" // without its container, nothing is a failure
+	for range len(retries) + 2 {
+		w.next()
+		w.now = w.now.Add(time.Minute)
+	}
+	if w.post() != nil {
+		t.Error("gives up without a container")
+	}
+	w.engine, w.Platform = right, nil // a bug is a failure, and ends nothing else
 	for _, pause := range retries {
 		w.next()
 		if w.post() != nil {
@@ -744,6 +753,18 @@ func TestTranslatesOnce(t *testing.T) {
 	w.state("skipped", "x", "")
 }
 
+func latest(w *world) store.Seen {
+	id, err := w.Store.Repository(context.Background(), "https://github.com", "a/b")
+	if err != nil {
+		w.Fatal(err)
+	}
+	found, err := w.Store.Latest(context.Background(), id, 5)
+	if err != nil {
+		w.Fatal(err)
+	}
+	return *found
+}
+
 // A container that does not answer, such as during its restart, is no failure of the review, and its loop takes none away.
 //
 // @relation(REV-905, scope=function)
@@ -758,17 +779,30 @@ func TestMissingContainerCostsNoAttempt(t *testing.T) {
 		w.state("waiting", "does not answer", "")
 		w.now = w.now.Add(time.Minute)
 	}
-	ctx, stop := context.WithTimeout(t.Context(), 20*time.Second)
-	defer stop()
-	go func() {
-		id, _ := w.Store.Repository(ctx, "https://github.com", "a/b")
-		for ctx.Err() == nil {
-			if found, err := w.Store.Latest(ctx, id, 5); err == nil && found.State == "done" {
-				stop()
+	if found := latest(w); strings.Contains(found.Reason, w.folder) {
+		t.Error("the address of the container stands in the pull request", found.Reason)
+	}
+	// Alone, neither a missing container nor one that has left its socket behind takes anything away.
+	if err := os.WriteFile(w.engine, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	before, short := latest(w), func(socket string, pause time.Duration, until func() bool) {
+		ctx, stop := context.WithTimeout(t.Context(), pause)
+		defer stop()
+		go func() {
+			for ctx.Err() == nil && !until() {
+				time.Sleep(20 * time.Millisecond)
 			}
-			time.Sleep(50 * time.Millisecond)
-		}
-	}()
-	w.Worker.Run(ctx, []string{w.engine, right})
+			stop()
+		}()
+		w.Worker.Run(ctx, []string{socket})
+	}
+	never := func() bool { return false }
+	short(w.engine, 300*time.Millisecond, never)
+	short(w.engine+"y", 300*time.Millisecond, never)
+	if after := latest(w); !reflect.DeepEqual(after, before) {
+		t.Errorf("%+v\n%+v", after, before)
+	}
+	short(right, 20*time.Second, func() bool { return latest(w).State == "done" })
 	w.state("done", "", "")
 }
