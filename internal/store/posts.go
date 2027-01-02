@@ -59,15 +59,19 @@ func (s *Store) EndPost(ctx context.Context, job int64, state, reason string) er
 	return err
 }
 
-// EarlierGuide is the last one that a model has written for an earlier review of this pull request, or empty.
+// EarlierGuide is that of the last review before this one that has read the code. It is empty if the model gave none, because
+// an older one would not fit what has changed since.
 func (s *Store) EarlierGuide(ctx context.Context, post *Post) (guide string, err error) {
-	err = s.db.QueryRowContext(ctx, "SELECT guide FROM posts JOIN jobs ON jobs.id = posts.job WHERE repository = ? AND number = ? AND queued < (SELECT queued FROM jobs WHERE id = ?) "+
-		"AND guide NOT IN ('', 'null') ORDER BY queued DESC LIMIT 1", post.RepositoryID, post.Number, post.Job).Scan(&guide)
+	err = s.db.QueryRowContext(ctx, "SELECT IIF(guide = 'null', '', COALESCE(guide, '')) FROM reviews JOIN jobs ON jobs.id = reviews.job LEFT JOIN posts ON posts.job = jobs.id "+
+		"WHERE repository = ? AND number = ? AND queued < (SELECT queued FROM jobs WHERE id = ?) AND ("+hasRead+" OR guide NOT IN ('', 'null')) ORDER BY queued DESC LIMIT 1", post.RepositoryID, post.Number, post.Job).Scan(&guide)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = nil
 	}
 	return guide, err
 }
+
+// hasRead: the model has read the code for this review. Otherwise only packages were compared.
+const hasRead = "COALESCE(json_extract(data, '$.usage.calls'), 0) > 0"
 
 // GuideOrder is a finished review for which the model still has to write the guide.
 type GuideOrder struct {
@@ -101,17 +105,17 @@ func (s *Store) ClaimGuide(ctx context.Context, now time.Time, lease time.Durati
 	return found, err
 }
 
-// FinishGuide keeps what the model has written, as JSON, and lets the result be written. An empty one keeps an earlier guide.
+// FinishGuide keeps what the model has written, as JSON, and lets the result be written. An empty one changes nothing.
 func (s *Store) FinishGuide(ctx context.Context, lease Lease, guide string) error {
-	result, err := s.db.ExecContext(ctx, "UPDATE posts SET new_guide = 0, guide_until = 0, attempts = 0, guide = CASE WHEN ?1 <> '' THEN ?1 WHEN guide = '' THEN 'null' ELSE guide END "+
+	result, err := s.db.ExecContext(ctx, "UPDATE posts SET new_guide = 0, guide_until = 0, attempts = 0, guide = IIF(?1 <> '', ?1, guide) "+
 		"WHERE job = ?2 AND guide_lease = -?3 AND new_guide = 1", guide, lease.Job, lease.number)
 	return changed(result, err, ErrLeaseLost)
 }
 
-// RetryGuide later, after a failure.
-func (s *Store) RetryGuide(ctx context.Context, lease Lease, ready time.Time) error {
-	result, err := s.db.ExecContext(ctx, "UPDATE posts SET guide_until = 0, attempts = attempts + 1, ready = ? WHERE job = ? AND guide_lease = -? AND new_guide = 1",
-		millis(ready), lease.Job, lease.number)
+// RetryGuide later. failed counts as an attempt.
+func (s *Store) RetryGuide(ctx context.Context, lease Lease, ready time.Time, failed bool) error {
+	result, err := s.db.ExecContext(ctx, "UPDATE posts SET guide_until = 0, attempts = attempts + ?, ready = ? WHERE job = ? AND guide_lease = -? AND new_guide = 1",
+		failed, millis(ready), lease.Job, lease.number)
 	return changed(result, err, ErrLeaseLost)
 }
 

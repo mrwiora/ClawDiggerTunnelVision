@@ -208,7 +208,8 @@ def work(channel: Channel, folder: Path) -> dict[str, Any]:
     _unpack(channel, job["pack"], folder)
     settings = stored_settings(job["settings"])
     if job["only_guide"]:
-        return {"guide": describe(channel, Snapshot.open(folder, job["base"], job["head"], settings.ignore), settings, job)}
+        changed = Snapshot.open(folder, job["base"], job["head"], settings.ignore)
+        return {"guide": describe(channel, changed, settings, job) if changed.touched_files else None}
     snapshot = Snapshot.open(folder, job["base"], job["head"], settings.ignore, job["since"])
     earlier = [Finding.stored(item) for item in job["earlier"]]
     # The names are compared as they were shown.

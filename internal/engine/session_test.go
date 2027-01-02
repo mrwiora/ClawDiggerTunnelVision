@@ -168,7 +168,7 @@ func TestGuideHasRulesOfItsOwn(t *testing.T) {
 	}
 	for name, lines := range map[string][]string{
 		"before the plan": {good}, "the large model": {planned, strings.Replace(good, "claude-haiku-5-5", "claude-opus-5-6", 1)}, "tools": {planned, withTools},
-		"an unreadable guide": {planned, strings.Replace(end, `"summary"`, `"text"`, 1)}, "another kind": {planned, strings.Replace(end, `{"summary":"x","parts":[]}`, `[]`, 1)},
+		"an unreadable guide": {planned, strings.Replace(end, `"summary"`, `"text"`, 1)}, "an unreadable price": {planned, strings.Replace(end, `"parts"`, `"dollars":"5","parts"`, 1)}, "another kind": {planned, strings.Replace(end, `{"summary":"x","parts":[]}`, `[]`, 1)},
 	} {
 		if result, err, _ := play(t, &host{}, lines...); result != nil || !errors.Is(err, ErrBroken) {
 			t.Errorf("%s: %v %v", name, result, err)

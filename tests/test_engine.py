@@ -257,3 +257,10 @@ def test_only_a_guide(repo: Path) -> None:  # noqa: F811
     done = world.run(job(shown.base, shown.head, guide=HAIKU, only_guide=True), pack(repo, shown.base, shown.head))["result"]
     assert list(done) == ["guide"] and done["guide"]["summary"] == "It adds."
     assert [one["ask"] for one in world.asked] == ["message"]
+
+
+def test_no_guide_for_files_that_nobody_reads(repo: Path) -> None:  # noqa: F811
+    shown = change(repo, {"x.lock": "1\n"})
+    world = Coordinator([])
+    done = world.run(job(shown.base, shown.head, guide=HAIKU, only_guide=True), pack(repo, shown.base, shown.head))["result"]
+    assert done == {"guide": None} and world.asked == []

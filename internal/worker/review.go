@@ -212,11 +212,7 @@ func (r *review) decide() error {
 	if r.begun {
 		r.kept = job.Kept
 	} else {
-		marker := make([]byte, 8)
-		if _, err := rand.Read(marker); err != nil {
-			return err
-		}
-		r.kept = store.Kept{Model: r.settings.Model, Marker: hex.EncodeToString(marker)}
+		r.kept = store.Kept{Model: r.settings.Model, Marker: newMarker()}
 		if job.Deep {
 			r.kept.Model = w.Settings.DeepModel
 		}
@@ -233,6 +229,16 @@ func (r *review) decide() error {
 	r.small = w.small(job.Lease, limits, forGuide)
 	return err
 }
+
+// newMarker separates text of strangers in the requests.
+func newMarker() string {
+	marker := make([]byte, 8)
+	_, _ = rand.Read(marker) // never fails, see its documentation
+	return hex.EncodeToString(marker)
+}
+
+// describedBy is what the author says about the change.
+func describedBy(job *store.Job) string { return job.Title + "\n\n" + job.Body }
 
 func (r *review) batched() bool { return !r.kept.Batched.IsZero() }
 
@@ -267,7 +273,7 @@ func (r *review) task(ctx context.Context, repository *mirror.Repository) (engin
 		return engine.Job{}, err
 	}
 	task := engine.Job{Base: base, Head: job.Head, Settings: settings, Earlier: json.RawMessage("[]"), Unread: []string{},
-		Description: job.Title + "\n\n" + job.Body, Marker: r.kept.Marker, CacheHour: r.batched()}
+		Description: describedBy(job), Marker: r.kept.Marker, CacheHour: r.batched()}
 	if publishes, err := w.repositories().Publishes(ctx, r.repository); err != nil {
 		return engine.Job{}, err
 	} else if publishes {

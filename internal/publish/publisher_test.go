@@ -518,3 +518,53 @@ func TestProblemOfTheDatabaseIsNoDecision(t *testing.T) {
 		t.Error("the review is given up", err)
 	}
 }
+
+func TestGuideOfAReviewWithoutTheModel(t *testing.T) {
+	b := begin(t)
+	ctx := t.Context()
+	has := func(want string) {
+		t.Helper()
+		b.write()
+		if len(b.comments) != 1 || !strings.Contains(b.comments[0].Text, want) {
+			t.Errorf("no %q in %+v", want, b.comments)
+		}
+	}
+	b.reviewed("aaa", nil)
+	has("It adds.")
+	b.calls, b.guide = 0, ""
+	job := b.reviewed("bbb", nil)
+	has("It adds.")
+	// A list is written anew, and nobody asks the model for it.
+	if err := b.Store.WriteAgain(ctx, job, 77, false, b.now); err != nil {
+		t.Fatal(err)
+	}
+	if order, err := b.Store.ClaimGuide(ctx, b.now, time.Hour); order != nil || err != nil {
+		t.Error("the model is asked about packages", order, err)
+	}
+	has("It adds.")
+	// Somebody wants a new one, and the model gives no answer.
+	if err := b.Store.WriteAgain(ctx, job, 78, true, b.now); err != nil {
+		t.Fatal(err)
+	}
+	order, err := b.Store.ClaimGuide(ctx, b.now, time.Hour)
+	if err != nil || order == nil {
+		t.Fatal(order, err)
+	}
+	if err := b.Store.RetryGuide(ctx, order.Lease, b.now, false); err != nil {
+		t.Fatal(err)
+	}
+	if order, err = b.Store.ClaimGuide(ctx, b.now, time.Hour); err != nil || order == nil || order.Attempts != 0 {
+		t.Fatal("the end of the service counts as a failure", order, err)
+	}
+	if err := b.Store.FinishGuide(ctx, order.Lease, ""); err != nil {
+		t.Fatal(err)
+	}
+	has("It adds.")
+	// The code has changed since, and there is no description of that.
+	b.calls, b.guide = 2, "null"
+	b.reviewed("ccc", nil)
+	has("There is no description")
+	b.calls, b.guide = 0, ""
+	b.reviewed("ddd", nil)
+	has("Only generated files or data are new.")
+}
