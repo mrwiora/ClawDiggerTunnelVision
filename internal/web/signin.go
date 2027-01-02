@@ -120,8 +120,7 @@ func (p *passwordSignIn) isRight(name, password string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	given, wanted := sha256.Sum256([]byte(name)), sha256.Sum256([]byte(p.name))
-	right := subtle.ConstantTimeCompare(key, p.expected)&subtle.ConstantTimeCompare(given[:], wanted[:]) == 1
+	right := subtle.ConstantTimeCompare(key, p.expected)&subtle.ConstantTimeCompare([]byte(name), []byte(p.name)) == 1
 	if right {
 		p.wrong = 0
 	} else if p.wrong++; p.wrong >= freeAttempts {
