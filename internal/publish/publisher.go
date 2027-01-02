@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"time"
@@ -86,7 +87,7 @@ func (p *Publisher) Next(ctx context.Context) (bool, error) {
 	case post.Newer:
 		return true, p.Store.EndPost(ctx, post.Job, "superseded", "a newer review replaced it")
 	}
-	posted, err := p.write(ctx, post)
+	posted, err := p.safely(ctx, post)
 	if err == nil {
 		log.Info("the review is written")
 		return true, p.Store.FinishPost(ctx, post.Job, *posted)
@@ -99,6 +100,17 @@ func (p *Publisher) Next(ctx context.Context) (bool, error) {
 		return true, p.Store.EndPost(ctx, post.Job, "failed", err.Error())
 	}
 	return true, p.Store.PostponePost(ctx, post.Job, p.Now().Add(retries[post.Attempts]), err.Error())
+}
+
+// safely lets the other results go on, whatever one of them does.
+func (p *Publisher) safely(ctx context.Context, post *store.Post) (posted *store.Posted, err error) {
+	defer func() {
+		if problem := recover(); problem != nil {
+			slog.Error("a bug", "job", post.Job, "problem", problem, "stack", string(debug.Stack()))
+			err = errors.New("a bug in the publisher, the log of the service says where")
+		}
+	}()
+	return p.write(ctx, post)
 }
 
 // writing is the work on one pull request.
@@ -383,10 +395,10 @@ type entry struct {
 }
 
 // ShowChecks brings the entries among the checks of the commits up to date with the queue. Only here, and not at every change of
-// a job. So an entry is right again after any interruption.
+// a job. So an entry is right again after any interruption. ends: the repository is not active any more.
 //
 // @relation(REV-044, scope=function)
-func (p *Publisher) ShowChecks(ctx context.Context, name string, id int64) error {
+func (p *Publisher) ShowChecks(ctx context.Context, name string, id int64, ends bool) error {
 	if p.Now().Before(p.noChecks[id]) {
 		return nil
 	}
@@ -429,7 +441,11 @@ func (p *Publisher) ShowChecks(ctx context.Context, name string, id int64) error
 		if wanted == nil || job.Shown != "" && before == (entry{*wanted, language}) {
 			continue
 		}
-		if stop, err := p.show(ctx, name, id, job, address, entry{*wanted, language}); stop || err != nil {
+		stop, err := p.show(ctx, name, id, job, address, entry{*wanted, language})
+		if err == nil && stop && ends {
+			return p.Store.GiveUpChecks(ctx, id)
+		}
+		if stop || err != nil {
 			return err
 		}
 	}

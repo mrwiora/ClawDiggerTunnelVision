@@ -114,6 +114,10 @@ repositories:
 #     enabled: false
 #     not_files: [.github/**, CODEOWNERS, docs/CODEOWNERS, .clawdigger.yml, .clawdigger/**, "**/migrations/**", "**/*.sql", "**/*.tf"]
 
+# Reviews at the same time, from 1 to 4. More of them only help if many pull requests wait. Each can use up
+# to 2 GB of memory while it runs. All of them together keep to the limits. This version does not use it yet.
+# reviews_at_once: 2
+
 # Seconds between two questions to GitHub, and minutes without a push before a review.
 # poll_seconds: 60
 # quiet_minutes: 5

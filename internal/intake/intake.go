@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"runtime/debug"
 	"time"
 
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/approval"
@@ -131,6 +132,17 @@ func (i *Intake) Run(ctx context.Context) {
 	}
 }
 
+// safely lets the other repositories go on, whatever happens in one.
+func safely(name string, work func() error) (err error) {
+	defer func() {
+		if problem := recover(); problem != nil {
+			slog.Error("a bug", "repository", name, "problem", problem, "stack", string(debug.Stack()))
+			err = errors.New("a bug in the intake, the log of the service says where")
+		}
+	}()
+	return work()
+}
+
 // Poll is the regular look at every repository. If webhooks arrive for one, the platform is asked less often.
 //
 // @relation(REV-123, scope=function)
@@ -142,12 +154,20 @@ func (i *Intake) Poll(ctx context.Context) {
 		}
 		if about := i.of(name); !i.now().Before(about.setup) {
 			about.setup = i.now().Add(setupAge)
-			if err := i.setUp(ctx, name); err != nil && ctx.Err() == nil {
+			if err := safely(name, func() error { return i.setUp(ctx, name) }); err != nil && ctx.Err() == nil {
 				slog.Warn("the settings file is not looked for", "repository", name, "error", err)
 			}
 		}
 	}
+	if ctx.Err() == nil {
+		if err := i.store.Sign(ctx, Sign, i.now()); err != nil {
+			slog.Error("no sign of life", "error", err)
+		}
+	}
 }
+
+// Sign is the name of the sign of life after every regular look.
+const Sign = "poll"
 
 // Wake looks at once at the repositories that a webhook has named.
 //
@@ -193,7 +213,11 @@ func (i *Intake) of(name string) *known {
 func (i *Intake) look(ctx context.Context, name string, again bool) {
 	about := i.of(name)
 	about.look = time.Time{} // after any failure, the next round asks again
-	settled, err := i.lookAt(ctx, name)
+	var settled bool
+	err := safely(name, func() (err error) {
+		settled, err = i.lookAt(ctx, name)
+		return err
+	})
 	if err != nil {
 		if ctx.Err() == nil {
 			slog.Error("the look at a repository failed", "repository", name, "error", err)

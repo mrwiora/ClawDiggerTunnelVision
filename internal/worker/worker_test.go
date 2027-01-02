@@ -126,8 +126,13 @@ func (w *world) commit(branch string, files map[string]string) string {
 	return w.git("rev-parse", "HEAD")
 }
 
+var parallel sync.Map // tests that run side by side already
+
 func begin(t *testing.T, settings string) *world {
 	t.Helper()
+	if _, known := parallel.LoadOrStore(t, true); !known && os.Getenv("CLAWDIGGER_ENGINE") == "" { // there is only one real engine
+		t.Parallel()
+	}
 	w := &world{T: t, folder: t.TempDir(), now: time.Now().Truncate(time.Second)}
 	w.git("init", "-q", "-b", "main")
 	w.git("config", "uploadpack.allowAnySHA1InWant", "true")
@@ -737,4 +742,33 @@ func TestTranslatesOnce(t *testing.T) {
 	w.add(nil)
 	w.next()
 	w.state("skipped", "x", "")
+}
+
+// A container that does not answer, such as during its restart, is no failure of the review, and its loop takes none away.
+//
+// @relation(REV-905, scope=function)
+func TestMissingContainerCostsNoAttempt(t *testing.T) {
+	w := begin(t, "")
+	w.script, w.answers = w.reviewed, []string{`1`, `2`}
+	w.add(nil)
+	right := w.engine
+	w.engine += "x"
+	for range len(retries) + 2 {
+		w.next()
+		w.state("waiting", "does not answer", "")
+		w.now = w.now.Add(time.Minute)
+	}
+	ctx, stop := context.WithTimeout(t.Context(), 20*time.Second)
+	defer stop()
+	go func() {
+		id, _ := w.Store.Repository(ctx, "https://github.com", "a/b")
+		for ctx.Err() == nil {
+			if found, err := w.Store.Latest(ctx, id, 5); err == nil && found.State == "done" {
+				stop()
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	}()
+	w.Worker.Run(ctx, []string{w.engine, right})
+	w.state("done", "", "")
 }

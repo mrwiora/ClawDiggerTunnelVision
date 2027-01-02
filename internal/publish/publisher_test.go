@@ -375,7 +375,7 @@ func TestChecks(t *testing.T) {
 	show := func() {
 		t.Helper()
 		b.checks = nil
-		if err := b.ShowChecks(ctx, "a/b", id); err != nil {
+		if err := b.ShowChecks(ctx, "a/b", id, false); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -410,7 +410,7 @@ func TestChecks(t *testing.T) {
 	}
 	b.now = b.now.Add(checksPause)
 	b.fail["ShowCheck"] = errors.New("down")
-	if err := b.ShowChecks(ctx, "a/b", id); err == nil {
+	if err := b.ShowChecks(ctx, "a/b", id, false); err == nil {
 		t.Error("a problem is silent")
 	}
 	show()

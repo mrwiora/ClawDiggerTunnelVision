@@ -134,7 +134,7 @@ func (r *review) guideAlone(ctx context.Context, base string) (string, error) {
 	} else if err != nil {
 		return "", err
 	}
-	limits, err := limitsOf(w.Settings.Limits)
+	limits, err := Limits(w.Settings.Limits)
 	if err != nil {
 		return "", err
 	}

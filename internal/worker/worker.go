@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"os"
 	"runtime/debug"
 	"strings"
 	"sync"
@@ -70,7 +71,18 @@ func (w *Worker) Run(ctx context.Context, engines []string) {
 	var all sync.WaitGroup
 	for _, socket := range engines {
 		all.Go(func() {
+			isMissing := false
 			for ctx.Err() == nil {
+				// Without its container, this loop would only take the reviews away from the others.
+				if _, err := os.Stat(socket); err != nil {
+					if !isMissing {
+						slog.Error("a container for reviews is missing", "socket", socket, "error", err)
+					}
+					isMissing = true
+					rest(ctx, idle)
+					continue
+				}
+				isMissing = false
 				worked, err := w.Next(ctx, socket)
 				if err != nil && ctx.Err() == nil {
 					slog.Error("the queue", "error", err)
@@ -263,7 +275,7 @@ func (r *review) tell(ctx context.Context, limit, hard bool, text string, values
 	}
 	language := r.language
 	if language == "" { // it has ended before its settings were read
-		language = w.languageOf(ctx, r.repository)
+		language = w.Language(ctx, r.repository)
 	}
 	translated, err := w.Store.Texts(ctx, language)
 	if err != nil {
@@ -290,8 +302,8 @@ func (r *review) tell(ctx context.Context, limit, hard bool, text string, values
 	return w.Store.AddNote(ctx, job.Repository, job.Number, answer, w.Now())
 }
 
-// languageOf a repository, by the settings file of its default branch.
-func (w *Worker) languageOf(ctx context.Context, name string) string {
+// Language of a repository now, by the settings file of its default branch.
+func (w *Worker) Language(ctx context.Context, name string) string {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second) // the note itself still needs some time
 	defer cancel()
 	for _, path := range config.Files {

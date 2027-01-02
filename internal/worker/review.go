@@ -232,7 +232,7 @@ func (r *review) decide() error {
 		}
 	}
 	r.settings.Model = r.kept.Model
-	limits, err := limitsOf(w.Settings.Limits)
+	limits, err := Limits(w.Settings.Limits)
 	r.payer = &engine.Payer{
 		Store: w.Store, Claude: w.Claude, Lease: job.Lease, Limits: limits, Model: r.kept.Model, Now: w.Now, Batch: r.batched(),
 		Hurry: job.Requested || r.batched() && w.Now().Sub(r.kept.Batched) > batchPatience,
@@ -253,7 +253,8 @@ func describedBy(job *store.Job) string { return job.Title + "\n\n" + job.Body }
 
 func (r *review) batched() bool { return !r.kept.Batched.IsZero() }
 
-func limitsOf(from config.Limits) (store.Limits, error) {
+// Limits of the settings, as the database needs them.
+func Limits(from config.Limits) (store.Limits, error) {
 	to := store.Limits{FiveHours: store.Limit{Amount: from.FiveHours}, Week: store.Limit{Amount: from.Week},
 		Month: store.Limit{Amount: from.Month}, MonthStartsOn: from.MonthStartsOn}
 	for _, name := range from.Hard {
@@ -374,7 +375,11 @@ func (r *review) session(ctx context.Context, repository *mirror.Repository, tas
 	defer cancel()
 	connection, err := (&net.Dialer{}).DialContext(within, "unix", r.socket)
 	if err != nil {
-		return nil, fmt.Errorf("the sandbox for reviews does not answer: %w", err)
+		if within.Err() != nil {
+			return nil, err
+		}
+		// Such as during its restart. That is no failure of this review, and another worker can take it.
+		return nil, &engine.Pause{Until: r.worker.Now().Add(time.Minute), Reason: "the sandbox for reviews does not answer: " + err.Error()}
 	}
 	return engine.Run(within, connection, task, pack, engine.Policy{Model: r.kept.Model, Effort: r.settings.Effort, Hour: task.CacheHour}, r)
 }

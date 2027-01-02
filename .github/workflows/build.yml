@@ -187,7 +187,7 @@ jobs:
           "${run[@]}" analysers
       - name: Check that the analysers leave nothing behind
         run: tests/sandbox.sh clawdigger:test
-      - name: Review in the container of its own, with an invented coordinator
+      - name: Review in the container of its own, and the whole way with an invented GitHub
         run: |
           python3 -m venv .venv
           .venv/bin/pip install --quiet --require-hashes -r requirements-dev.txt
@@ -196,6 +196,11 @@ jobs:
           docker run --rm --volume "$PWD:/source" --workdir /source --env CGO_ENABLED=0 --env GOFLAGS=-buildvcs=false "$go" \
             go test -c -o worker.test ./internal/worker
           tests/engine.sh clawdigger:test .venv/bin/python ./worker.test
+          docker run --rm --volume "$PWD:/source" --workdir /source --env CGO_ENABLED=0 --env GOFLAGS=-buildvcs=false "$go" \
+            go test -c -o coordinator.test ./cmd/clawdigger-coordinator
+          docker buildx build --file deploy/go.Dockerfile --target coordinator --tag clawdigger-coordinator:test --load .
+          if docker run --rm --read-only --network none clawdigger-coordinator:test; then exit 1; fi
+          tests/coordinator.sh clawdigger-coordinator:test clawdigger:test ./coordinator.test
       - name: Check API in its container
         run: |
           docker run --detach --name api --read-only --tmpfs /tmp --publish 127.0.0.1:8082:8082 \
