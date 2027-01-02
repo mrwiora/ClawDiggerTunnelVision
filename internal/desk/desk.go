@@ -219,7 +219,7 @@ func (d *Desk) review(ctx context.Context, from customer, about store.Known, num
 		besides := int64(0) // to go on with the same review takes nothing more from the budget
 		if latest, err := d.store.Latest(ctx, about.ID, number); err != nil {
 			return "", 0, err
-		} else if latest != nil && latest.Head == pull.Head && latest.Deep == deep {
+		} else if order.GoesOn(latest, pull, deep) {
 			besides = latest.ID
 		}
 		if left, err := d.store.Left(ctx, own, d.now(), besides); err != nil {

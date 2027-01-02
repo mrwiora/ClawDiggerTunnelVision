@@ -10,6 +10,8 @@ import (
 	"net"
 	"slices"
 	"time"
+
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/described"
 )
 
 const (
@@ -315,14 +317,9 @@ func areParts(parts []Part) bool {
 
 // isGuide reads what the publisher will read. null is one, too: the model gave no answer.
 func isGuide(raw json.RawMessage) bool {
-	var found *struct {
-		Summary *string `json:"summary"`
-		Parts   []struct {
-			Title, Text string
-			Files       []string
-		} `json:"parts"`
-	}
-	return raw != nil && json.Unmarshal(raw, &found) == nil && (found == nil || found.Summary != nil)
+	var found *described.Guide
+	var has struct{ Summary *string }
+	return raw != nil && json.Unmarshal(raw, &found) == nil && json.Unmarshal(raw, &has) == nil && (found == nil || has.Summary != nil)
 }
 
 func (s *session) read() (*line, error) {

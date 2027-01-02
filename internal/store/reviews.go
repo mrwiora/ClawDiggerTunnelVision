@@ -163,10 +163,10 @@ func (s *Store) LastReview(ctx context.Context, repository int64, number int) (j
 
 // WriteAgain lets a review wait to be written. newGuide: the model writes the guide again. comment is the one with the
 // command, 0: no person has asked for it, and then no model is asked either. It is also asked if a person has ordered this and
-// there is no guide, because the review was not written before, or the model gave no answer.
+// the review has read the code, but there is no guide: it was not written before, or the model gave no answer.
 func (s *Store) WriteAgain(ctx context.Context, job, comment int64, newGuide bool, now time.Time) error {
-	_, err := s.db.ExecContext(ctx, "INSERT INTO posts (job, ready, comment, new_guide) VALUES (?1, ?2, ?3, ?4 OR ?3 <> 0) ON CONFLICT (job) DO UPDATE "+
-		"SET state = 'waiting', reason = '', attempts = 0, ready = ?2, comment = ?3, new_guide = MAX(new_guide, ?4, ?3 <> 0 AND guide IN ('', 'null'))",
+	_, err := s.db.ExecContext(ctx, "INSERT INTO posts (job, ready, comment, new_guide) SELECT job, ?2, ?3, ?4 OR ?3 <> 0 AND "+hasRead+" FROM reviews WHERE job = ?1 ON CONFLICT (job) DO UPDATE "+
+		"SET state = 'waiting', reason = '', attempts = 0, ready = ?2, comment = ?3, new_guide = MAX(new_guide, ?4, excluded.new_guide AND guide IN ('', 'null'))",
 		job, millis(now), comment, newGuide)
 	return err
 }

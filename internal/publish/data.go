@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/described"
 )
 
 // Finding of a review, as the engine writes it.
@@ -64,18 +66,12 @@ type Report struct {
 	Messages []json.RawMessage `json:"messages"`
 }
 
-// Usage in tokens.
-type Usage struct {
-	Input      int64 `json:"input"`
-	Output     int64 `json:"output"`
-	CacheWrite int64 `json:"cache_write"`
-	CacheRead  int64 `json:"cache_read"`
-	Calls      int64 `json:"calls"`
-}
-
-func (u Usage) plus(other Usage) Usage {
-	return Usage{u.Input + other.Input, u.Output + other.Output, u.CacheWrite + other.CacheWrite, u.CacheRead + other.CacheRead, u.Calls + other.Calls}
-}
+// What the engine writes.
+type (
+	Usage     = described.Usage
+	Described = described.Guide
+	Part      = described.Part
+)
 
 // Review as the engine writes it.
 type Review struct {
@@ -101,23 +97,6 @@ type Criterion struct {
 	Name  string   `json:"name"`
 	State string   `json:"state"`
 	Note  string   `json:"note"`
-	Files []string `json:"files"`
-}
-
-// Described is the reviewer's guide of the small model.
-type Described struct {
-	Summary string  `json:"summary"`
-	Parts   []Part  `json:"parts"`
-	Cut     bool    `json:"cut"` // whether it covers only the first part of the change
-	Model   string  `json:"model"`
-	Dollars float64 `json:"dollars"`
-	Usage   Usage   `json:"usage"`
-}
-
-// Part of a change, in the order in which it is best read.
-type Part struct {
-	Title string   `json:"title"`
-	Text  string   `json:"text"`
 	Files []string `json:"files"`
 }
 

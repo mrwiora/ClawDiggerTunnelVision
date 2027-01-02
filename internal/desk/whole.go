@@ -68,33 +68,19 @@ func (d *Desk) continueWhole(ctx context.Context, about store.Known) (string, in
 
 // startWhole confirms an estimate. A program always has to say how much it may cost.
 //
-// @relation(REV-073, REV-074, REV-075, REV-100, scope=function)
+// @relation(REV-073, REV-100, scope=function)
 func (d *Desk) startWhole(ctx context.Context, from customer, about store.Known, offer store.Offered, what Order) (string, int64, error) {
 	now := d.now()
-	how := store.Start{At: now, Batch: what.Batch, Way: from.way}
+	how := store.Start{Batch: what.Batch, Way: from.way}
 	if offer.State != "offered" {
 		return "", 0, Refusal("This review does not wait for a start.")
 	}
 	if !about.Paused.IsZero() {
 		return "", 0, Refusal("The repository is paused.")
 	}
-	const far = 1 << 40 // seconds, so that no calculation with a time can overflow
-	if what.StartAt < 0 || what.StartAt > far || what.FinishBy < 0 || what.FinishBy > far {
-		return "", 0, Refusal("The times must lie within a day, and the end after the start.")
-	}
-	if what.StartAt != 0 {
-		if how.At = time.Unix(what.StartAt, 0); how.At.Before(now) {
-			how.At = now
-		}
-	}
-	if what.FinishBy != 0 {
-		how.FinishBy = time.Unix(what.FinishBy, 0)
-		if !what.Batch {
-			return "", 0, Refusal("finish_by is only for the Batch API.")
-		}
-	}
-	if how.At.After(now.Add(planned)) || !how.FinishBy.IsZero() && (!how.FinishBy.After(how.At) || how.FinishBy.After(how.At.Add(planned))) {
-		return "", 0, Refusal("The times must lie within a day, and the end after the start.")
+	var err error
+	if how.At, how.FinishBy, err = d.times(what); err != nil {
+		return "", 0, err
 	}
 	dollars := offer.Estimate
 	if what.Batch {
@@ -113,7 +99,7 @@ func (d *Desk) startWhole(ctx context.Context, from customer, about store.Known,
 		own := rights.Budget(*from.token, d.settings.Limits.MonthStartsOn)
 		how.Payer, how.Budget = from.token.ID, &own
 	}
-	err := d.store.StartWhole(ctx, what.Number, how, model.InBatch, now)
+	err = d.store.StartWhole(ctx, what.Number, how, model.InBatch, now)
 	var over *store.OverBudget
 	switch {
 	case errors.As(err, &over):
@@ -124,6 +110,36 @@ func (d *Desk) startWhole(ctx context.Context, from customer, about store.Known,
 		return "", 0, err
 	}
 	return fmt.Sprintf("The review is ordered and will probably cost %s.", shown(dollars)), what.Number, nil
+}
+
+// times at which a review starts and should be finished, zero: whenever it is ready.
+//
+// @relation(REV-074, REV-075, scope=function)
+func (d *Desk) times(what Order) (start, finish time.Time, err error) {
+	const wrong Refusal = "The times must lie within a day, and the end after the start."
+	const far = 1 << 40 // seconds, so that no calculation with a time can overflow
+	start = d.now()
+	latest := start.Add(planned)
+	if what.StartAt < 0 || what.StartAt > far || what.FinishBy < 0 || what.FinishBy > far {
+		return start, finish, wrong
+	}
+	if at := time.Unix(what.StartAt, 0); at.After(start) {
+		start = at
+	}
+	if start.After(latest) {
+		return start, finish, wrong
+	}
+	if what.FinishBy == 0 {
+		return start, finish, nil
+	}
+	if !what.Batch {
+		return start, finish, Refusal("finish_by is only for the Batch API.")
+	}
+	finish = time.Unix(what.FinishBy, 0)
+	if !finish.After(start) || finish.After(start.Add(planned)) {
+		return start, finish, wrong
+	}
+	return start, finish, nil
 }
 
 // shown is an amount as people see it, so that nobody is refused for a fraction of a cent.

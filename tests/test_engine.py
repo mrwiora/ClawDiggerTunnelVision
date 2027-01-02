@@ -289,3 +289,10 @@ def test_steps_of_a_whole_repository(repo: Path) -> None:  # noqa: F811
     assert {name: whole["review"][name] for name in about} == about
     assert whole["review"]["usage"]["calls"] == 5 and all(one["ask"] != "message" for one in world.asked)
     assert "SnapshotError" in world.run(job("", head, settings, whole="part", files=["gone.py"]), data)["failed"]
+
+
+def test_no_guide_for_files_that_nobody_reads(repo: Path) -> None:  # noqa: F811
+    shown = change(repo, {"x.lock": "1\n"})
+    world = Coordinator([])
+    done = world.run(job(shown.base, shown.head, guide=HAIKU, only_guide=True), pack(repo, shown.base, shown.head))["result"]
+    assert done == {"guide": None} and world.asked == []

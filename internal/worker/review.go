@@ -248,6 +248,9 @@ func newMarker() string {
 	return hex.EncodeToString(marker)
 }
 
+// describedBy is what the author says about the change.
+func describedBy(job *store.Job) string { return job.Title + "\n\n" + job.Body }
+
 func (r *review) batched() bool { return !r.kept.Batched.IsZero() }
 
 func limitsOf(from config.Limits) (store.Limits, error) {
@@ -281,7 +284,7 @@ func (r *review) task(ctx context.Context, repository *mirror.Repository) (engin
 		return engine.Job{}, err
 	}
 	task := engine.Job{Base: base, Head: job.Head, Settings: settings, Earlier: json.RawMessage("[]"), Unread: []string{},
-		Description: job.Title + "\n\n" + job.Body, Marker: r.kept.Marker, CacheHour: r.batched()}
+		Description: describedBy(job), Marker: r.kept.Marker, CacheHour: r.batched()}
 	if publishes, err := w.repositories().Publishes(ctx, r.repository); err != nil {
 		return engine.Job{}, err
 	} else if publishes {

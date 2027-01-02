@@ -97,13 +97,13 @@ func (w *Worker) describe(ctx context.Context, socket string) (bool, error) {
 	case errors.Is(failed, store.ErrLeaseLost):
 		return true, nil
 	case ctx.Err() != nil: // the service ends, which is no failure
-		return true, w.Store.RetryGuide(last, order.Lease, w.Now())
+		return true, w.Store.RetryGuide(last, order.Lease, w.Now(), false)
 	}
 	slog.Error("no new guide", "job", order.Job.Job, "name", r.label, "error", failed)
 	if order.Attempts >= len(retries) {
 		return true, w.Store.FinishGuide(last, order.Lease, "")
 	}
-	return true, w.Store.RetryGuide(last, order.Lease, w.Now().Add(retries[order.Attempts]))
+	return true, w.Store.RetryGuide(last, order.Lease, w.Now().Add(retries[order.Attempts]), true)
 }
 
 // guideAlone lets the engine write only the guide. Gives it as JSON, or an empty text if the model gave no answer. Then an
@@ -154,7 +154,7 @@ func (r *review) guideAlone(ctx context.Context, base string) (string, error) {
 	}
 	// With a new marker, the answer is a new one, too.
 	result, err := engine.Run(ctx, connection, engine.Job{Base: base, Head: job.Head, Settings: settings, Earlier: json.RawMessage("[]"), Unread: []string{},
-		Description: job.Title + "\n\n" + job.Body, Marker: newMarker(), Guide: w.Settings.GuideModel, OnlyGuide: true, Pack: size}, pack, engine.Policy{}, r)
+		Description: describedBy(job), Marker: newMarker(), Guide: w.Settings.GuideModel, OnlyGuide: true, Pack: size}, pack, engine.Policy{}, r)
 	if err != nil || string(result.Guide) == "null" {
 		return "", err
 	}
