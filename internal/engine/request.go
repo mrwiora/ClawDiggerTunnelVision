@@ -1,5 +1,5 @@
 // Package engine leads a review that runs in a container without network, keys and database. The program there is
-// clawdigger/engine.py. It reads files of strangers, so one of them could take it over. Here every wish of it is checked.
+// clawdigger-engine. It reads files of strangers, so one of them could take it over. Here every wish of it is checked.
 //
 // @relation(REV-903, scope=file)
 package engine

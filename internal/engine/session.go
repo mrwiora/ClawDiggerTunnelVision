@@ -99,8 +99,9 @@ type Answer struct {
 
 // Check is the work for one analyser.
 type Check struct {
-	Number int               `json:"number"`
-	Files  map[string]string `json:"files"` // in Base64
+	Number int `json:"number"`
+	// Files have their content in Base64. Nothing here reads them: a name that is no text would change, and two become one.
+	Files json.RawMessage `json:"files"`
 }
 
 // Host gives the engine what it cannot get by itself. An error of the type Refused is told to the engine, which can go on
@@ -298,7 +299,7 @@ func (s *session) find(ctx context.Context, asked *line) (any, error) {
 		}
 		return send(ctx, request)
 	case "check":
-		if asked.Job == nil || asked.Job.Number < 0 {
+		if asked.Job == nil || asked.Job.Number < 0 || !isObject(asked.Job.Files) {
 			return nil, fmt.Errorf("%w: no analyser", ErrBroken)
 		}
 		return s.host.Check(ctx, *asked.Job)

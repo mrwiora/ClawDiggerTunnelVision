@@ -38,7 +38,7 @@ func (h *host) Message(context.Context, *Request) (*Answer, error) {
 }
 
 func (h *host) Check(_ context.Context, check Check) (json.RawMessage, error) {
-	h.note("check %v", check)
+	h.note("check {%d %s}", check.Number, check.Files)
 	return json.RawMessage(`{"rows":[]}`), h.reply
 }
 
@@ -87,7 +87,7 @@ const planned = `{"ask":"plan","unread":["a"],"same":false,"free":false,"skip":"
 
 func TestSession(t *testing.T) {
 	message := `{"ask":"message","request":` + string(requests(t)[0].Request) + `}`
-	check := `{"ask":"check","job":{"number":3,"files":{"a.py":"eA=="}}}`
+	check := `{"ask":"check","job":{"number":3,"files":{"\udcff.py":"eA==","\udcfe.py":""}}}`
 	list := `{"ask":"list","name":"rustsec"}`
 	with := &host{}
 	result, err, answers := play(t, with, planned, `{"tell":"progress","progress":{"steps":["a"],"done":1,"found":[],"dropped":[],"decided":false}}`, message, check, list,
@@ -95,7 +95,7 @@ func TestSession(t *testing.T) {
 	if err != nil || result.Text != "T" || result.Lines != 7 || result.Findings != 2 || string(result.Review) != `{"findings":[{},{"a":1}]}` {
 		t.Fatal(result, err)
 	}
-	if want := []string{"plan {Unread:[a] Same:false Free:false Skip: Lines:7}", "progress 1", "message", "check {3 map[a.py:eA==]}", "list rustsec"}; !reflect.DeepEqual(with.seen, want) {
+	if want := []string{"plan {Unread:[a] Same:false Free:false Skip: Lines:7}", "progress 1", "message", `check {3 {"\udcff.py":"eA==","\udcfe.py":""}}`, "list rustsec"}; !reflect.DeepEqual(with.seen, want) {
 		t.Errorf("%q", with.seen)
 	}
 	if !strings.HasSuffix(answers[0], `"pack":4,"whole":""}`+"\nPACK") || !reflect.DeepEqual(answers[1:], []string{`{"answer":{"texts":{"new":"neu"}}}`,
@@ -132,7 +132,7 @@ func TestHostileEngine(t *testing.T) {
 		"no finding": {planned, `{"result":{"review":{"findings":[null]},"findings":1}}`}, "other findings": {planned, `{"result":{"review":{"findings":[{}]},"findings":2}}`},
 		"findings of another kind": {planned, `{"result":{"review":{"findings":{}},"findings":0}}`},
 		"negative":                 {planned, `{"result":{"review":{},"findings":-1}}`}, "goes on": {planned, `{"result":{"skip":"x"}}`, message},
-		"negative plan": {`{"ask":"plan","lines":-1}`}, "no analyser": {planned, `{"ask":"check"}`}, "bad analyser": {planned, `{"ask":"check","job":{"number":-1}}`},
+		"negative plan": {`{"ask":"plan","lines":-1}`}, "no analyser": {planned, `{"ask":"check"}`}, "no files": {planned, `{"ask":"check","job":{"number":1}}`}, "files in a list": {planned, `{"ask":"check","job":{"number":1,"files":[]}}`}, "bad analyser": {planned, `{"ask":"check","job":{"number":-1}}`},
 		"bad request": {planned, `{"ask":"message","request":{"tools":[{"type":"web_fetch_20260318"}]}}`}, "only a result": {planned, `{"result":null}`}, "many": many,
 	} {
 		with := &host{}
