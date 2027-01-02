@@ -25,6 +25,7 @@ import (
 
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/config"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/coordinator"
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/platform"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/run"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/store"
 )
@@ -471,9 +472,6 @@ func TestService(t *testing.T) {
 	if out, err := w.command("publish", "2"); err != nil {
 		t.Error(out, err)
 	}
-	if out, err := w.command("publish", "1"); err == nil || !strings.Contains(err.Error(), "has no review") && !strings.Contains(err.Error(), "does not exist") {
-		t.Error(out, err)
-	}
 	for _, wrong := range [][]string{{"show", "1"}, {"show"}, {"show", "x"}, {"review", "a/b"}, {"review", "c/d#5"}, {"dance"}, {"status", "-x"}} {
 		if out, err := w.command(wrong...); err == nil {
 			t.Error(wrong, out)
@@ -534,6 +532,40 @@ func TestStatusWithoutALookIsNotHealthy(t *testing.T) {
 		}
 		if _, err := w.command("status", "-healthy"); (err == nil) != one.alive {
 			t.Error(one.ago, err)
+		}
+	}
+}
+
+func TestPublishSaysWhyNot(t *testing.T) {
+	ctx, now := t.Context(), time.Now()
+	settings, err := config.Parse("github: {app_id: 1, private_key_file: /k}\nrepositories: [a/b, a/quiet]\npublish: [a/b]\ndata: " + t.TempDir() + "\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := store.Open(ctx, coordinator.Database(settings))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if err := s.KeepInstalled(ctx, settings.URL, []platform.Installed{{Number: 1, Name: "a/b"}, {Number: 2, Name: "a/quiet"}}, now); err != nil {
+		t.Fatal(err)
+	}
+	for _, one := range []store.Order{{Repository: 1, Number: 5, Head: "old"}, {Repository: 1, Number: 5, Head: "new"}, {Repository: 2, Number: 5, Head: "x"}} {
+		if _, _, err := s.Add(ctx, one, now); err != nil {
+			t.Fatal(err)
+		}
+		held, err := s.Claim(ctx, now, time.Hour)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.KeepReview(ctx, held.Lease, store.Review{Data: []byte("{}"), Settings: []byte("{}")}, one.Repository == 1, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for job, want := range map[string]string{"1": "a newer review", "2": "", "3": "does not write into a/quiet", "9": "has no review"} {
+		err := command(ctx, settings, coordinator.Outside{Now: time.Now}, []string{"publish", job}, io.Discard)
+		if (err == nil) != (want == "") || err != nil && !strings.Contains(err.Error(), want) {
+			t.Error(job, err)
 		}
 	}
 }

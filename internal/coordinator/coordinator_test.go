@@ -71,14 +71,16 @@ type hub struct {
 	status string
 	fail   error
 	shown  int
+	heads  []string // commits with an entry
 }
 
 func (h *hub) OwnName(context.Context) (string, error) { return "digger[bot]", nil }
 
 func (h *hub) File(context.Context, string, string) (string, bool, error) { return "", false, nil }
 
-func (h *hub) ShowCheck(_ context.Context, _, _ string, _, _ int64, _ string, check platform.Check) (int64, error) {
+func (h *hub) ShowCheck(_ context.Context, _, head string, _, _ int64, _ string, check platform.Check) (int64, error) {
 	h.shown++
+	h.heads = append(h.heads, head)
 	if h.fail == nil {
 		h.status = check.Status
 	}
@@ -160,10 +162,19 @@ func TestChecksEndInAQuietRepository(t *testing.T) {
 			if at.status != "queued" {
 				t.Fatal(at.status)
 			}
-			if !isActive {
+			// What runs by now must not appear there.
+			_, _, err = s.Add(ctx, store.Order{Repository: 1, Number: 6, Head: "new", Ready: now}, now)
+			if step(err); !isActive {
+				if _, err := s.Claim(ctx, now, time.Hour); err != nil {
+					t.Fatal(err)
+				}
 				step(s.Deactivate(ctx, 1, now))
 			}
+			at.heads = nil
 			step(c.showChecks(ctx))
+			if !reflect.DeepEqual(at.heads, []string{"h"}) {
+				t.Error("there are entries for", at.heads)
+			}
 			if open, err := s.HasOpenChecks(ctx, 1); at.status != "completed" || open || err != nil {
 				t.Error(at.status, open, err)
 			}
