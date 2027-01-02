@@ -130,6 +130,7 @@ jobs:
         run: |
           go test -fuzz=FuzzRepositoryOf -fuzztime=30s ./internal/webhook
           go test -fuzz=FuzzParse -fuzztime=30s ./internal/config
+          go test -fuzz=FuzzForRepository -fuzztime=30s ./internal/config
       - name: Known vulnerabilities
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
 

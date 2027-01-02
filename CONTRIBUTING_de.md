@@ -67,6 +67,9 @@ möglichst die Standardbibliothek: Jedes weitere Modul braucht einen guten Grund
 gofmt -l cmd internal && go vet ./cmd/... ./internal/... && go test -race ./cmd/... ./internal/...
 ```
 
+Solange es die Einstellungen in Python und in Go gibt, müssen beide jede Datei gleich lesen. Lass Python nach einer
+Änderung die Fälle für Go aufschreiben: `CLAWDIGGER_WRITE_CASES=1 pytest tests/test_go_settings.py`.
+
 Für die Arbeit an den Anforderungen:
 
 ```sh
