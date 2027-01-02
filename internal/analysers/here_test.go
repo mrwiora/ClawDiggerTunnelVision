@@ -193,6 +193,21 @@ func TestAnswerIsJSON(t *testing.T) {
 	}
 }
 
+// oxlint writes its messages in another order on every run.
+func TestMessagesOfOxlintAreSorted(t *testing.T) {
+	message := func(file string, line int, text string) string {
+		return fmt.Sprintf(`{"filename": %q, "labels": [{"span": {"line": %d}}], "code": "c", "message": %q}`, file, line, text)
+	}
+	a, b, c, d := message("a.js", 2, "x"), message("a.js", 10, "a"), message("a.js", 10, "b"), message("b.js", 1, "x")
+	for _, order := range [][]string{{a, b, c, d}, {d, c, b, a}, {c, a, d, b}} {
+		program(t, "oxlint", "echo '{\"diagnostics\": ["+strings.Join(order, ",")+"]}'")
+		rows, err := CheckHere(t.Context(), numberOf("oxlint"), map[string][]byte{"a.js": nil, "b.js": nil}, "")
+		if want := []Row{{"a.js", 2, "c", "x"}, {"a.js", 10, "c", "a"}, {"a.js", 10, "c", "b"}, {"b.js", 1, "c", "x"}}; err != nil || !slices.Equal(rows, want) {
+			t.Errorf("%v %v", rows, err)
+		}
+	}
+}
+
 // The library does not export where an error is. If this fails after an update of it, see stateOf.
 func TestPlaceInYAML(t *testing.T) {
 	reader := yaml.NewDecoder(strings.NewReader("a: 1\nb: 2\nc: @x\n"))

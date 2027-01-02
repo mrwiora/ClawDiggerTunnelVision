@@ -26,6 +26,7 @@ type Analyser struct {
 	oneByOne  bool     // it checks only the first file of a call
 	needs     string   // another program that it starts
 	everyLine bool     // it names every line of a place. Only the first changed one becomes a message
+	anyOrder  bool     // its messages come in another order on every run
 	settings  []string // files for {config}
 }
 
@@ -77,7 +78,7 @@ var All = []Analyser{
 	{Name: "ghdl", Applies: suffix(".vhd", ".vhdl"), Pack: "vhdl", needs: "ghdl", parse: own("", "text"), command: []string{"", "vhdl"}},
 	{Name: "hadolint", Applies: isDockerfile, found: 1, parse: plain("file", "line", "code", "message"),
 		command: []string{"hadolint", "--no-fail", "--disable-ignore-pragma", "--format=json"}},
-	{Name: "oxlint", Applies: suffix(".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".vue", ".svelte", ".astro"), found: 1,
+	{Name: "oxlint", Applies: suffix(".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".vue", ".svelte", ".astro"), found: 1, anyOrder: true,
 		parse: oxlint, command: []string{"oxlint", "-c", "{config}/oxlint.json", "--format=json"}, settings: []string{"oxlint.json"}},
 	{Name: "cppcheck", Applies: suffix(".c"), parse: cppcheck, command: cppcheckWith("c")},
 	// Headers are read as C++, because C++ in a header read as C is a syntax error.

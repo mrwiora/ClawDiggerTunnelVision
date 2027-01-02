@@ -31,6 +31,9 @@ func TestCostAsInPython(t *testing.T) {
 		if more := float64(got) - one.Dollars*1e6; err != nil || more < -1e-6 || more > 1+1e-6 {
 			t.Errorf("%+v: %d, %v", one, got, err)
 		}
+		if whole := Dollars(one.Model, one.Usage, 1); !one.Batched && whole != one.Dollars {
+			t.Errorf("%+v: %v dollars", one, whole)
+		}
 	}
 }
 

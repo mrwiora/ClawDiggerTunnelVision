@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"reflect"
 	"slices"
 	"testing"
@@ -87,6 +88,7 @@ func TestAsInPython(t *testing.T) {
 			}
 			return must(found, err)
 		}
+		const end = math.MaxInt
 		of := func(paths []string, err error) any { return shown(must(paths, err).([]string)) }
 		tree, all := [][]any{}, must(s.Tree()).(map[string]Entry)
 		for _, name := range must(s.Names()).([]string) {
@@ -132,9 +134,9 @@ func TestAsInPython(t *testing.T) {
 			"unread": of(s.UnreadFiles([]string{"sub/x.lock", "a.py"})), "renamed": renamed, "lines": lines, "removed": append([]string{}, removed...),
 			"diff": must(s.Diff(5)), "diff0": must(s.Diff(0)), "word": hits, "contents": contents,
 			"touches": []any{must(s.Touches([]string{"**/*.py"})), must(s.Touches([]string{"*.txt", "nothing"})), must(s.Touches([]string{"sub/**"})), must(s.Touches([]string{"nothing"}))},
-			"read": []any{said(s.Read("a.py", 1, 0)), said(s.Read("many.txt", 1, 0)), said(s.Read("many.txt", 440, 9999)), said(s.Read("many.txt", -4, 2)),
-				said(s.Read("many.txt", 9000, 0)), said(s.Read("bin.dat", 1, 0)), said(s.Read("new.py", 1, 0)), said(s.Read("gone.py", 1, 0)), said(s.Read("link", 1, 0)),
-				said(s.Read("empty.py", 1, 0))},
+			"read": []any{said(s.Read("a.py", 1, end)), said(s.Read("many.txt", 1, end)), said(s.Read("many.txt", 440, 9999)), said(s.Read("many.txt", -4, 2)),
+				said(s.Read("many.txt", 9000, end)), said(s.Read("bin.dat", 1, end)), said(s.Read("new.py", 1, end)), said(s.Read("gone.py", 1, end)), said(s.Read("link", 1, end)),
+				said(s.Read("empty.py", 1, end)), said(s.Read("a.py", 2, 0))},
 			"search": []any{said(s.Search("^line [0-9]+$", "")), said(s.Search("a = [0-9]", "")), said(s.Search("a = [0-9]", "a.py")), said(s.Search("nothing at all", "")),
 				said(s.Search("(", "")), said(s.Search("z", "new.py")), said(s.Search("-x", ""))},
 			"list": []any{must(s.List("")), must(s.List("sub")), must(s.List("/sub/")), must(s.List("su"))},

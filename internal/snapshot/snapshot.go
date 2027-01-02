@@ -28,6 +28,7 @@ const (
 	binaryIn  = 8000 // the first bytes tell whether a file is a binary one
 	patience  = time.Minute
 	errorText = 2000
+	maxOutput = 400 << 20 // bytes. A small pack can hold files of any size
 )
 
 // Empty is the tree without any file, which git knows in every repository.
@@ -147,11 +148,14 @@ func (s *Snapshot) run(in []byte, allowed []int, arguments ...string) ([]byte, e
 	within, cancel := context.WithTimeout(s.ctx, timeout)
 	defer cancel()
 	command := exec.CommandContext(within, "git", append([]string{"-C", s.Repository}, arguments...)...)
-	var out, problem bytes.Buffer
+	out, problem := limited{left: maxOutput}, limited{left: maxOutput}
 	command.Stdin, command.Stdout, command.Stderr = bytes.NewReader(in), &out, &problem
 	err := command.Run()
 	if s.ctx.Err() != nil {
 		return nil, s.ctx.Err()
+	}
+	if out.left < 0 || problem.left < 0 {
+		return nil, &Error{fmt.Sprintf("git %s gives more than %d MB", arguments[0], maxOutput>>20)}
 	}
 	if within.Err() != nil {
 		return nil, &Error{fmt.Sprintf("git %s took longer than %s", arguments[0], timeout)}
@@ -161,10 +165,24 @@ func (s *Snapshot) run(in []byte, allowed []int, arguments ...string) ([]byte, e
 		return nil, err
 	}
 	if !slices.Contains(allowed, command.ProcessState.ExitCode()) {
-		text := strings.TrimSpace(Decode(problem.Bytes()))
+		// The model reads this, and where the repository lies is none of its business.
+		text := strings.ReplaceAll(strings.TrimSpace(Decode(problem.data.Bytes())), s.Repository, "the repository")
 		return nil, &Error{text[:min(len(text), errorText)]}
 	}
-	return out.Bytes(), nil
+	return out.data.Bytes(), nil
+}
+
+// limited keeps the output up to a size. After that, git ends because nobody takes it any more.
+type limited struct {
+	data bytes.Buffer
+	left int
+}
+
+func (l *limited) Write(part []byte) (int, error) {
+	if l.left -= len(part); l.left < 0 {
+		return 0, errors.New("too long")
+	}
+	return l.data.Write(part)
 }
 
 // Tree of the commit by path.
@@ -422,7 +440,16 @@ func (s *Snapshot) Touches(patterns []string) (bool, error) {
 		return false, err
 	}
 	touched, err := s.TouchedFiles()
-	return slices.ContainsFunc(named, func(path string) bool { return slices.Contains(touched, path) }), err
+	known := setOf(touched)
+	return slices.ContainsFunc(named, func(path string) bool { return known[path] }), err
+}
+
+func setOf(names []string) map[string]bool {
+	found := make(map[string]bool, len(names))
+	for _, name := range names {
+		found[name] = true
+	}
+	return found
 }
 
 // AllFiles of the whole change, also those that Ignore leaves out.
@@ -435,10 +462,9 @@ func (s *Snapshot) UnreadFiles(before []string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	known, earlier := setOf(read), setOf(before)
 	all, err := s.AllFiles()
-	return slices.DeleteFunc(all, func(path string) bool {
-		return slices.Contains(read, path) && (s.Since == "" || !slices.Contains(before, path))
-	}), err
+	return slices.DeleteFunc(all, func(path string) bool { return known[path] && (s.Since == "" || !earlier[path]) }), err
 }
 
 // MovedFiles are all that differ from the earlier review, also through the target branch.
@@ -574,7 +600,7 @@ func (s *Snapshot) Diff(context int) (string, error) {
 	return Decode(out), err
 }
 
-// Read gives lines of a file with their numbers. end 0: until the end, but never more than some hundred lines.
+// Read gives lines of a file with their numbers up to the line end, but never more than some hundred.
 func (s *Snapshot) Read(path string, start, end int) (string, error) {
 	data, err := s.Content(path)
 	if err != nil {
@@ -585,11 +611,7 @@ func (s *Snapshot) Read(path string, start, end int) (string, error) {
 	}
 	lines := SplitLines(data)
 	start = max(1, start)
-	last := len(lines)
-	if end != 0 {
-		last = min(last, end)
-	}
-	last = min(last, start+maxLines-1)
+	last := min(len(lines), end, start+maxLines-1)
 	shown := []string{}
 	for number := start; number <= last; number++ {
 		shown = append(shown, fmt.Sprintf("%d\t%s", number, lines[number-1]))
