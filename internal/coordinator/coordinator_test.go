@@ -2,6 +2,9 @@ package coordinator
 
 import (
 	"context"
+	"database/sql"
+	"errors"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -129,5 +132,45 @@ func TestChecksEndWithTheRepository(t *testing.T) {
 				t.Error("again and again", at.shown-shown, err)
 			}
 		})
+	}
+}
+
+// keyring knows the repositories of the GitHub App.
+type keyring struct{ found []platform.Installed }
+
+func (k keyring) Repositories(context.Context) ([]platform.Installed, error) { return k.found, nil }
+
+// @relation(REV-903, scope=function)
+func TestEarlierVersionIsTakenOver(t *testing.T) {
+	ctx, folder := t.Context(), t.TempDir()
+	dump, err := os.ReadFile("../store/testdata/former.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, err := sql.Open("sqlite", filepath.Join(folder, "clawdigger.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := old.ExecContext(ctx, string(dump)); err != nil {
+		t.Fatal(err)
+	}
+	settings := config.Settings{URL: "https://github.com", Data: folder, Control: filepath.Join(folder, "none")}
+	s, err := store.Open(ctx, Database(settings))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	c := New(settings, s, Outside{Platform: &hub{}, Keys: keyring{[]platform.Installed{{Number: 7, Name: "a/b"}}}, Now: time.Now})
+	for range 2 { // the second time, nothing happens
+		if err := c.takeOver(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if title, text, err := s.Text(ctx, 4); err != nil || title == "" || text != "text ä" {
+		t.Error(title, text, err)
+	}
+	// Somebody removes what nobody needs any more.
+	if err := errors.Join(old.Close(), os.Remove(filepath.Join(folder, "clawdigger.sqlite3")), c.takeOver(ctx)); err != nil {
+		t.Error(err)
 	}
 }

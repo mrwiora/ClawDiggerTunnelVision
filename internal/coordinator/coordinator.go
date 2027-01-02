@@ -145,6 +145,9 @@ func Engines(settings config.Settings) []string {
 
 // Run until the context ends, or until a part cannot work at all. Call Alone before.
 func (c *Coordinator) Run(ctx context.Context) error {
+	if err := c.takeOver(ctx); err != nil || ctx.Err() != nil {
+		return err
+	}
 	if count, err := c.store.Interrupted(ctx); err != nil {
 		return err
 	} else if count > 0 {
@@ -181,6 +184,38 @@ func (c *Coordinator) Run(ctx context.Context) error {
 		return nil
 	}
 	return context.Cause(within)
+}
+
+// takeOver what the earlier service in Python has left behind. That needs the numbers of the repositories, so nothing else begins
+// before the platform has given them.
+func (c *Coordinator) takeOver(ctx context.Context) error {
+	path := filepath.Join(c.settings.Data, "clawdigger.sqlite3")
+	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if done, err := c.store.HasTakenOver(ctx); err != nil || done {
+		return err
+	}
+	for {
+		err := c.desk.Search(ctx)
+		if err == nil {
+			break
+		}
+		if ctx.Err() != nil {
+			return nil //nolint:nilerr // the container is stopped
+		}
+		slog.Warn("the reviews of the earlier version are not taken over yet, because GitHub does not say which repositories there are", "error", err)
+		rest(ctx, again)
+	}
+	taken, err := c.store.TakeOver(ctx, path, c.settings.Control, c.settings.URL, c.outside.Now())
+	if err != nil {
+		return err
+	}
+	slog.Info("reviews and costs of the earlier version are taken over. Access tokens have to be created again", "jobs", taken.Jobs, "dollars", fmt.Sprintf("%.2f", taken.Dollars))
+	if len(taken.Gone) > 0 {
+		slog.Warn("the GitHub App does not reach these repositories any more, so their reviews are left out", "repositories", strings.Join(taken.Gone, " "))
+	}
+	return nil
 }
 
 func (c *Coordinator) tell(ctx context.Context) {
