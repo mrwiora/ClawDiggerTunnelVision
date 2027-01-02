@@ -81,7 +81,7 @@ PYTHON
 expect "a job ends with its connection, also if it does not want to" "$(job "$look")" "[0, 0]"
 docker rm --force "$name" >/dev/null
 
-start python -I -m clawdigger.checkers
+start clawdigger-checkers
 expect "a real analyser" "$(job '{"number": 0, "files": {"a.py": "aW1wb3J0IG9zCg=="}}' | grep -c '"rows".*F401')" 1
 expect "a path to another folder" "$(job '{"number": 0, "files": {"../a.py": ""}}' | grep -c 'unsafe path')" 1
 

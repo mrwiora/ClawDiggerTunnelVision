@@ -182,9 +182,10 @@ jobs:
         run: docker buildx build --build-arg CLAWDIGGER_VERSION --tag clawdigger:test --load .
       - name: Check program and analysers
         run: |
-          run=(docker run --rm --read-only --tmpfs /tmp --network none clawdigger:test)
-          test "$("${run[@]}" --version)" = "clawdigger ${CLAWDIGGER_VERSION}"
-          "${run[@]}" analysers
+          run=(docker run --rm --read-only --tmpfs /tmp --network none)
+          test "$("${run[@]}" clawdigger:test --version)" = "clawdigger ${CLAWDIGGER_VERSION}"
+          test "$("${run[@]}" --entrypoint clawdigger-engine clawdigger:test -version)" = "clawdigger ${CLAWDIGGER_VERSION}"
+          "${run[@]}" --entrypoint clawdigger-checkers clawdigger:test test
       - name: Check that the analysers leave nothing behind
         run: tests/sandbox.sh clawdigger:test
       - name: Review in the container of its own, and the whole way with an invented GitHub

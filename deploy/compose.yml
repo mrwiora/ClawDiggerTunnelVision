@@ -15,7 +15,7 @@ x-common: &common
 x-engine: &engine
   <<: *common
   image: ghcr.io/the78mole/clawdiggertunnelvision-engine:${CLAWDIGGER_VERSION:-latest}
-  entrypoint: [clawdigger-sandbox, -stream, -timeout, 3h, python, -I, -m, clawdigger.engine]
+  entrypoint: [clawdigger-sandbox, -stream, -timeout, 3h, clawdigger-engine]
   network_mode: none
   tmpfs: [/tmp]
   mem_limit: 2g
@@ -85,7 +85,7 @@ services:
   # the other, and after each one it ends all other processes and empties all folders.
   checkers:
     <<: *engine
-    entrypoint: [clawdigger-sandbox, python, -I, -m, clawdigger.checkers]
+    entrypoint: [clawdigger-sandbox, clawdigger-checkers]
     volumes: [socket:/run/clawdigger, lists:/lists:ro]
 
   # As many of them work as reviews_at_once in clawdigger.yml says.

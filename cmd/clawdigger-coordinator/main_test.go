@@ -93,17 +93,23 @@ func begin(t *testing.T) *world {
 	w.listen("broker.sock", func(listener net.Listener) {
 		_ = http.Serve(listener, http.HandlerFunc(w.broker)) //nolint:gosec // ends with the test
 	})
-	w.listen("checkers.sock", func(listener net.Listener) {
-		for {
-			connection, err := listener.Accept()
-			if err != nil {
-				return
-			}
-			_, _ = io.Copy(io.Discard, connection)
-			_, _ = io.WriteString(connection, `{"missing": true}`)
-			_ = connection.Close()
+	if real := os.Getenv("CLAWDIGGER_CHECKERS"); real != "" {
+		if err := os.Symlink(real, filepath.Join(w.folder, "checkers.sock")); err != nil {
+			t.Fatal(err)
 		}
-	})
+	} else {
+		w.listen("checkers.sock", func(listener net.Listener) {
+			for {
+				connection, err := listener.Accept()
+				if err != nil {
+					return
+				}
+				_, _ = io.Copy(io.Discard, connection)
+				_, _ = io.WriteString(connection, `{"missing": true}`)
+				_ = connection.Close()
+			}
+		})
+	}
 	if real := os.Getenv("CLAWDIGGER_ENGINE"); real != "" {
 		if err := os.Symlink(real, filepath.Join(w.folder, "engines/1/checkers.sock")); err != nil {
 			t.Fatal(err)
@@ -383,8 +389,10 @@ func (w *world) serve(ctx context.Context) error {
 	}
 	arguments := []string{"run", "--rm", "--name", w.container(), "--network", "host", "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--tmpfs", "/tmp",
 		"--user", fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()), "--volume", w.folder + ":" + w.folder, "--env", "SSL_CERT_FILE", "--env", "GIT_SSL_CAINFO"}
-	if real := os.Getenv("CLAWDIGGER_ENGINE"); real != "" {
-		arguments = append(arguments, "--volume", filepath.Dir(real)+":"+filepath.Dir(real))
+	for _, name := range []string{"CLAWDIGGER_ENGINE", "CLAWDIGGER_CHECKERS"} {
+		if real := os.Getenv(name); real != "" {
+			arguments = append(arguments, "--volume", filepath.Dir(real)+":"+filepath.Dir(real))
+		}
 	}
 	program := exec.CommandContext(ctx, "docker", append(arguments, image, "-config", w.settings)...)
 	program.Cancel = func() error { return exec.Command("docker", "stop", "--time", "35", w.container()).Run() }
@@ -422,7 +430,8 @@ func (w *world) command(arguments ...string) (string, error) {
 }
 
 // From the order of a person to the finished review in the pull request, with real git, real sockets and real HTTPS. With
-// CLAWDIGGER_ENGINE, the real engine in its container does the review, see tests/engine.sh.
+// CLAWDIGGER_ENGINE and CLAWDIGGER_CHECKERS, the real engine and the real analysers in their containers do the review, see
+// tests/coordinator.sh.
 //
 // @relation(REV-022, REV-903, REV-904, scope=function)
 func TestService(t *testing.T) {
@@ -469,7 +478,8 @@ func TestService(t *testing.T) {
 	if err != nil || !strings.Contains(out, "a/b#5") || !strings.Contains(out, "done  0.0") || !strings.Contains(out, "5 hours: 0.0") {
 		t.Error(out, err)
 	}
-	if out, err := w.command("show", "2"); err != nil || !strings.HasPrefix(out, "a/b#5 T\n") {
+	if out, err := w.command("show", "2"); err != nil || !strings.HasPrefix(out, "a/b#5 T\n") ||
+		os.Getenv("CLAWDIGGER_CHECKERS") != "" && !strings.Contains(out, "| ruff | 1 | ran | ") {
 		t.Error(out, err)
 	}
 	if out, err := w.command("review", "-deep", "a/b#5"); err != nil || !strings.HasPrefix(out, "job ") {
