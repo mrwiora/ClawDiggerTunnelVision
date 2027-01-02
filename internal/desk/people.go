@@ -326,7 +326,7 @@ func (d *Desk) page(ctx context.Context) (*page, error) {
 
 func (d *Desk) repository(ctx context.Context, about store.Known, total store.Total) (view.Repository, error) {
 	setup, err := d.store.Setup(ctx, about.ID)
-	return view.Repository{Name: about.Name, IsActive: d.isActive(about), IsFixed: d.repositories.IsFixed(about.Name), IsMissing: d.isActive(about) && d.isNotInstalled(about),
+	return view.Repository{Name: about.Name, IsActive: d.isActive(about), IsFixed: d.repositories.IsFixed(about.Name), IsMissing: d.isActive(about) && d.isNotInstalled(about), IsUnknown: about.ID == 0,
 		Publishes: d.publishes(about), Paused: known(about.Paused), HasUnknown: setup != nil && len(setup.Unknown) > 0, Reviews: total.Reviews, Pulls: total.Pulls,
 		Recent: dollars(total.Recent), Cost: dollars(total.Cost)}, err
 }
@@ -600,7 +600,7 @@ func (d *Desk) tokensOf(ctx context.Context, who rights.Creator) (*view.Tokens, 
 	names := map[int64]string{}
 	for _, one := range about.all {
 		names[one.ID] = one.Name
-		if d.isActive(one) {
+		if d.isActive(one) && one.ID != 0 { // a token belongs to the number, which is not known yet
 			shown.Repositories = append(shown.Repositories, one.Name)
 		}
 	}

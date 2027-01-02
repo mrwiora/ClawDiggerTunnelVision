@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -36,7 +37,7 @@ type former struct {
 	old     *sql.DB
 	tx      *sql.Tx
 	folder  string
-	numbers map[string]int64 // of the repositories here, by their names there
+	numbers map[string]int64 // of the repositories here, by their names there in lower case
 	taken   Taken
 }
 
@@ -101,15 +102,19 @@ func (f *former) all(ctx context.Context, platform string) error {
 		what, from, into string
 		change           func([]any) []any
 	}{
-		{"jobs", `SELECT repository, id, number, head, target, title, description, requested, force, deep, author_group, COALESCE(comment, 0),
+		{"jobs", `SELECT repository, id, number, head, target, title, description,
+    -- A commit has one automatic job. With another spelling of the repository, there could be two.
+    requested OR EXISTS (SELECT 1 FROM jobs AS other WHERE lower(other.repository) = lower(jobs.repository) AND other.repository <> jobs.repository
+        AND other.number = jobs.number AND other.head = jobs.head AND other.requested = 0 AND other.id < jobs.id), force, deep, author_group, COALESCE(comment, 0),
     CASE WHEN state NOT IN ('offered', 'waiting', 'running', 'batch') THEN state WHEN number = 0 THEN 'skipped' ELSE 'waiting' END,
     IIF(number = 0 AND state IN ('offered', 'waiting', 'running', 'batch'), ?1, reason),
-    CAST(created * 1000 AS INTEGER), id, CAST(ready_at * 1000 AS INTEGER), model FROM jobs ORDER BY id`,
-			"INSERT INTO jobs (repository, id, number, head, target, title, body, requested, force, deep, author_group, comment, state, reason, created, queued, ready, model) " +
-				"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", nil},
+    CAST(created * 1000 AS INTEGER), id, CAST(ready_at * 1000 AS INTEGER), model,
+    COALESCE((SELECT json_extract(data, '$.base') FROM reviews WHERE job = jobs.id), base), unread FROM jobs ORDER BY id`,
+			"INSERT INTO jobs (repository, id, number, head, target, title, body, requested, force, deep, author_group, comment, state, reason, created, queued, ready, model, base, unread) " +
+				"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", nil},
 		{"reviews", "SELECT repository, job, json_array_length(data, '$.findings'), reviews.model, lines, CAST(at * 1000 AS INTEGER), CAST(data AS BLOB), text FROM reviews JOIN jobs ON jobs.id = job",
 			"INSERT INTO reviews (job, findings, model, lines, at, data, text, settings) VALUES (?, ?, ?, ?, ?, ?, ?, '{}')", noRepository},
-		{"posts", `SELECT repository, posts.job, posts.state, posts.reason, CAST(posts.ready_at * 1000 AS INTEGER), posts.attempts, COALESCE(guide, ''), COALESCE(posts.comment, 0),
+		{"posts", `SELECT repository, posts.job, IIF(posts.state IN ('waiting', 'done', 'superseded', 'failed'), posts.state, 'skipped'), posts.reason, CAST(posts.ready_at * 1000 AS INTEGER), posts.attempts, COALESCE(guide, ''), COALESCE(posts.comment, 0),
     verdict, pending, NULLIF(conversations, '') FROM posts JOIN jobs ON jobs.id = posts.job JOIN reviews ON reviews.job = posts.job`,
 			"INSERT INTO posts (job, state, reason, ready, attempts, guide, comment, verdict, pending, conversations) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", noRepository},
 		{"checks", "SELECT repository, job, run, shown FROM checks JOIN jobs ON jobs.id = job", "INSERT INTO checks (job, run, shown) VALUES (?, ?, ?)", noRepository},
@@ -118,6 +123,10 @@ func (f *former) all(ctx context.Context, platform string) error {
 		{"whole repositories", `SELECT repository, job, left_out, mark, batch, CAST(COALESCE(finish_by, 0) * 1000 AS INTEGER),
     IIF(ended = '' AND state <> 'done', ?1, ended), continues, issue, advisory, refused FROM whole_reviews JOIN jobs ON jobs.id = job ORDER BY job`,
 			"INSERT INTO wholes (job, left_out, mark, batch, finish_by, ended, continues, issue, advisory, refused) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", noRepository},
+		// Nobody waits for their answers any more, but they cost money all the same.
+		{"batches", `SELECT repository, batch, job, model, MAX(10000, CAST(estimate * 1000000 AS INTEGER)) FROM (
+    SELECT id AS batch, job FROM cancelled_batches UNION SELECT json_extract(data, '$.batch'), job FROM conversations) JOIN jobs ON jobs.id = job
+    WHERE batch <> '' AND model <> ''`, "INSERT INTO batches (batch, job, model, most, payer, taken_back) VALUES (?, ?, ?, ?, '', 1)", noRepository},
 		{"parts", "SELECT repository, job, parts.number, lines, files, IIF(data IS NULL, 'left', 'done'), 0, CAST(data AS BLOB) FROM parts JOIN jobs ON jobs.id = job",
 			"INSERT INTO parts (job, number, lines, files, state, estimate, data) VALUES (?, ?, ?, ?, ?, ?, ?)", noRepository},
 	} {
@@ -138,9 +147,11 @@ func (f *former) all(ctx context.Context, platform string) error {
 func noRepository(row []any) []any { return row[1:] }
 
 // repositories get their numbers here by their names, which the platform has just confirmed. What is known of them stays, so that
-// open pull requests are not taken for new ones, and no comment is read twice.
+// open pull requests are not taken for new ones, and no comment is read twice. The earlier service has forgotten those that were
+// deactivated, but not their jobs and costs.
 func (f *former) repositories(ctx context.Context, platform string) error {
-	rows, err := f.old.QueryContext(ctx, "SELECT name, CAST(first_seen * 1000 AS INTEGER), comments_until FROM repositories ORDER BY name")
+	rows, err := f.old.QueryContext(ctx, "SELECT name, CAST(first_seen * 1000 AS INTEGER), comments_until, 1 FROM repositories "+
+		"UNION ALL SELECT MIN(repository), CAST(MIN(created) * 1000 AS INTEGER), '', 0 FROM jobs WHERE lower(repository) NOT IN (SELECT lower(name) FROM repositories) GROUP BY lower(repository) ORDER BY name")
 	if err != nil {
 		return err
 	}
@@ -148,18 +159,19 @@ func (f *former) repositories(ctx context.Context, platform string) error {
 	for rows.Next() {
 		var name, until string
 		var seen, id int64
-		if err := rows.Scan(&name, &seen, &until); err != nil {
+		var looked bool
+		if err := rows.Scan(&name, &seen, &until, &looked); err != nil {
 			return err
 		}
-		err := f.tx.QueryRowContext(ctx, "UPDATE repositories SET first_seen = ?, comments_until = ?, looked = 1 WHERE platform = ? AND key = ? AND installed = 1 RETURNING id",
-			seen, until, platform, strings.ToLower(name)).Scan(&id)
+		err := f.tx.QueryRowContext(ctx, "UPDATE repositories SET first_seen = ?, comments_until = ?, looked = ? WHERE platform = ? AND key = ? AND installed = 1 RETURNING id",
+			seen, until, looked, platform, strings.ToLower(name)).Scan(&id)
 		if errors.Is(err, sql.ErrNoRows) {
 			f.taken.Gone = append(f.taken.Gone, name)
 			continue
 		} else if err != nil {
 			return err
 		}
-		f.numbers[name] = id
+		f.numbers[strings.ToLower(name)] = id // the spelling can have changed
 	}
 	return rows.Err()
 }
@@ -193,7 +205,7 @@ func (f *former) copy(ctx context.Context, from, into string, change func([]any)
 			return 0, err
 		}
 		name, _ := row[0].(string)
-		number, known := f.numbers[name]
+		number, known := f.numbers[strings.ToLower(name)]
 		if !known {
 			continue
 		}
@@ -226,7 +238,7 @@ func (f *former) spending(ctx context.Context) error {
 		if err := rows.Scan(&name, &job, &at, &by.Model, &by.Input, &by.Output, &dollars); err != nil {
 			return err
 		}
-		if _, known := f.numbers[name]; !known {
+		if _, known := f.numbers[strings.ToLower(name)]; !known {
 			continue
 		}
 		if dollars < 0 || dollars > math.MaxInt32 || math.IsNaN(dollars) {
@@ -240,9 +252,10 @@ func (f *former) spending(ctx context.Context) error {
 	return rows.Err()
 }
 
-// choices of people on the web page. Without them, a repository that somebody has paused would cost money again.
+// choices of people on the web page, and which accounts the names in the settings belong to. Without them, a repository that
+// somebody has paused would cost money again, and whoever has taken over a name would get its rights.
 //
-// @relation(REV-049, REV-086, scope=function)
+// @relation(REV-049, REV-086, REV-125, scope=function)
 func (f *former) choices(ctx context.Context) error {
 	files, err := os.ReadDir(f.folder)
 	if errors.Is(err, os.ErrNotExist) {
@@ -253,7 +266,16 @@ func (f *former) choices(ctx context.Context) error {
 	for _, file := range files {
 		kind, quoted, _ := strings.Cut(file.Name(), "-")
 		name, err := url.PathUnescape(quoted)
-		if err != nil || !file.Type().IsRegular() || kind != "pause" && kind != "active" {
+		if err != nil || !file.Type().IsRegular() {
+			continue
+		}
+		if kind == "account" || kind == "blocked" {
+			if err := f.account(ctx, kind, file.Name(), name); err != nil {
+				return err
+			}
+			continue
+		}
+		if kind != "pause" && kind != "active" {
 			continue
 		}
 		about, err := file.Info()
@@ -281,4 +303,24 @@ func (f *former) choices(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// account whose number belongs to a name. That of a blocked one stands behind the name, and otherwise in the file.
+func (f *former) account(ctx context.Context, kind, file, name string) error {
+	query, text := "INSERT INTO blocked (name, number) VALUES (?, ?) ON CONFLICT DO NOTHING", ""
+	if kind == "account" {
+		content, err := os.ReadFile(filepath.Join(f.folder, file))
+		if err != nil {
+			return err
+		}
+		query, text = "INSERT INTO accounts (name, number) VALUES (?, ?) ON CONFLICT DO NOTHING", strings.TrimSpace(string(content))
+	} else if place := strings.LastIndex(name, "-"); place >= 0 {
+		name, text = name[:place], name[place+1:]
+	}
+	number, err := strconv.ParseInt(text, 10, 64)
+	if err != nil || number <= 0 || name == "" {
+		return fmt.Errorf("the file %q has no number of an account", file)
+	}
+	_, err = f.tx.ExecContext(ctx, query, name, number)
+	return err
 }

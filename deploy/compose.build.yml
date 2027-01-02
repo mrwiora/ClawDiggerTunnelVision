@@ -26,6 +26,7 @@ services:
     build: {<<: *go, args: {PROGRAM: clawdigger-setup}}
     pull_policy: never
   # These use the image of the first one.
+  checkers: {pull_policy: never}
   engine-2: {pull_policy: never}
   engine-3: {pull_policy: never}
   engine-4: {pull_policy: never}

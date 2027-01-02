@@ -32,7 +32,8 @@ type world struct {
 	now     time.Time
 	page    http.Handler
 	cookie  string
-	problem error
+	problem error // of the search
+	down    error // for everything else
 	hub     *httptest.Server
 	account string // answer about the one who signs in
 	asked   []string
@@ -44,7 +45,7 @@ func (w *world) Repositories(context.Context) ([]platform.Installed, error) {
 
 func (w *world) NewestCommit(context.Context, string, string) (string, error) { return "base", nil }
 
-func (w *world) DefaultCommit(context.Context, string) (string, error) { return "newest", nil }
+func (w *world) DefaultCommit(context.Context, string) (string, error) { return "newest", w.down }
 
 func (w *world) Number(_ context.Context, name string) (int64, error) {
 	return map[string]int64{"a/b": 1, "c/d": 2, "c/new": 3}[name], nil
@@ -61,7 +62,7 @@ func must[T any](found T, err error) T {
 	return found
 }
 
-func begin(t *testing.T, more string) *world {
+func begin(t *testing.T, more string, repositories ...string) *world {
 	t.Helper()
 	w := &world{T: t, now: time.Date(2027, 1, 20, 12, 0, 0, 0, time.Local), account: `{"id": 7, "login": "mole"}`}
 	folder := t.TempDir()
@@ -82,7 +83,7 @@ func begin(t *testing.T, more string) *world {
 		more = "web: {names: [digger.lan], address: 'https://digger.lan', sign_in: {password: {name: admin, hash: '" + must(HashOf(password)) + "'}, github: {client_id: Iv1.x, client_secret_file: " +
 			filepath.Join(folder, "secret") + ", accounts: [mole]}}}\n"
 	}
-	settings, err := config.Parse("github: {app_id: 1, private_key_file: /k}\nrepositories: [a/b]\npublish: [a/b]\nlimits: {five_hours: 6, week: 23, month: 100, hard: [week]}\ndesk: " +
+	settings, err := config.Parse("github: {app_id: 1, private_key_file: /k}\nrepositories: [" + strings.Join(append([]string{"a/b"}, repositories...), ", ") + "]\npublish: [a/b]\nlimits: {five_hours: 6, week: 23, month: 100, hard: [week]}\ndesk: " +
 		folder + "/desk\nnew_thing: 1\n" + more)
 	if err != nil {
 		t.Fatal(err)
@@ -524,6 +525,9 @@ func TestLanguageAndColours(t *testing.T) {
 			t.Error(header)
 		}
 	}
+	// Without a choice, the page follows the system.
+	w.has(w.get("/web.css"), "color-scheme: light dark;", `:root[data-theme="light"] { color-scheme: light; }`, `:root[data-theme="dark"] { color-scheme: dark; }`)
+	w.has(w.get("/"), `data-theme="auto"`)
 	for theme, known := range map[string]bool{"dark": true, "auto": true, "x": false, "": false} {
 		got := w.send("POST", "/theme", "theme="+theme, func(r *http.Request) { r.Header.Set("Referer", "http://127.0.0.1:8080/jobs/1?show=high") })
 		if (got.status == 303) != known || known && got.head.Get("Location") != "/jobs/1?show=high" {
@@ -621,6 +625,44 @@ func TestEverythingThatNeedsAPerson(t *testing.T) {
 	w.has(page, "things need a person", "a/b#21</a> failed", "the model is gone", "a/b#22</a> could not be written to GitHub", "POST /x: 500 down",
 		"lacks a permission in", "It needs “Pull requests: Read and write”", "The GitHub App is not installed in", "has two settings files", "Only .clawdigger.yml counts, and .clawdigger/settings.yml has no effect", "odd_entry")
 	w.hasNot(page, "Nothing.")
+}
+
+// A typing error in the settings must be seen, although the service has never reached that repository.
+//
+// @relation(REV-950, scope=function)
+func TestRepositoryThatNobodyReaches(t *testing.T) {
+	w := begin(t, "", "a/typo")
+	w.signIn()
+	w.has(w.get("/"), "The GitHub App is not installed in", `href="/repositories/a/typo"`)
+	w.has(w.get("/repositories"), "a/typo")
+	page := w.get("/repositories/a/typo")
+	w.has(page, "a/typo")
+	w.hasNot(page, `value="pause"`, `value="deep"`) // nothing of that would work
+	if page := w.get("/tokens"); strings.Contains(page, "a/typo") {
+		t.Error("a token cannot belong to it")
+	}
+}
+
+func TestFailedOrderSaysSo(t *testing.T) {
+	w := begin(t, "web: {open_to_everyone: true}\n")
+	w.down = errors.New("GitHub is down")
+	got := w.send("POST", "/repositories/a/b", "action=deep", nil)
+	if got.status != 502 || !strings.Contains(got.text, "This did not work") || strings.Contains(got.text, "does not answer") || strings.Contains(got.text, "GitHub is down") {
+		t.Error(got)
+	}
+}
+
+// No statement depends on a colour alone.
+//
+// @relation(REV-953, scope=function)
+func TestSeverityInWords(t *testing.T) {
+	w := begin(t, "web: {open_to_everyone: true}\n")
+	page := w.get(fmt.Sprintf("/jobs/%d", w.reviewed(5, nasty)))
+	for pattern, count := range map[string]int{`<p class="level[^"]*">(?:<svg.*?</svg>|<[^>]*>)*<span class="first">high</span></p>`: 1, `<p class="level">Clean code</p>`: 1, `<li><strong class="first">low</strong>: `: 2} {
+		if found := regexp.MustCompile(pattern).FindAllString(page, -1); len(found) != count {
+			t.Errorf("%s: %d\n%.9000s", pattern, len(found), page[strings.Index(page, "<main"):])
+		}
+	}
 }
 
 // @relation(REV-951, scope=function)

@@ -164,12 +164,6 @@ func (s *Store) FinishAction(ctx context.Context, action Action) error {
 	return changed(result, err, ErrUnknown)
 }
 
-// InterruptActions that ran when the service ended. Nobody knows whether they have happened.
-func (s *Store) InterruptActions(ctx context.Context) error {
-	_, err := s.db.ExecContext(ctx, "UPDATE actions SET state = 'failed', answer = 'The service was interrupted. Look whether it has happened.' WHERE state = 'running'")
-	return err
-}
-
 // Action of this token, or ErrUnknown.
 func (s *Store) Action(ctx context.Context, id, token string) (found Action, err error) {
 	return s.action(ctx, "id = ? AND token = ?", id, token)

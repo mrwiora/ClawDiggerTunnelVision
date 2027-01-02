@@ -5,6 +5,7 @@
 package coordinator
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -34,6 +35,7 @@ import (
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/rights"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/run"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/store"
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/version"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/worker"
 )
 
@@ -103,6 +105,7 @@ func Database(settings config.Settings) string {
 
 // New coordinator.
 func New(settings config.Settings, s *store.Store, outside Outside) *Coordinator {
+	settings.Checkers = Checkers(settings)
 	c := &Coordinator{settings: settings, store: s, outside: outside, repositories: rights.NewRepositories(settings, s), languages: map[string]language{}}
 	c.intake = intake.New(settings, outside.Platform, s, outside.Now)
 	c.worker = &worker.Worker{Settings: settings, Platform: outside.Platform, Store: s, Claude: outside.Claude, Mirror: mirror.New(settings.Mirrors),
@@ -134,6 +137,11 @@ func Alone(settings config.Settings) (*os.File, error) {
 	return file, nil
 }
 
+// Checkers is the socket of the container with the static analysers.
+func Checkers(settings config.Settings) string {
+	return cmp.Or(settings.Checkers, "/run/clawdigger/checkers.sock")
+}
+
 // Engines are the sockets of the containers for reviews that the settings want.
 //
 // @relation(REV-905, scope=function)
@@ -150,7 +158,7 @@ func (c *Coordinator) Run(ctx context.Context) error {
 	if err := c.takeOver(ctx); err != nil || ctx.Err() != nil {
 		return err
 	}
-	if count, err := c.store.Interrupted(ctx); err != nil {
+	if count, err := c.store.Interrupted(ctx, c.outside.Now()); err != nil {
 		return err
 	} else if count > 0 {
 		slog.Info("interrupted reviews go on", "count", count)
@@ -230,7 +238,7 @@ func (c *Coordinator) tell(ctx context.Context) {
 		publishes, err := c.repositories.Publishes(ctx, name)
 		return !publishes || err != nil
 	})
-	slog.Info("the coordinator works", "repositories", len(active), "writes into", strings.Join(writes, " "), "reviews at once", c.settings.ReviewsAtOnce)
+	slog.Info("the coordinator works", "version", version.Number, "repositories", len(active), "writes into", strings.Join(writes, " "), "reviews at once", c.settings.ReviewsAtOnce)
 }
 
 // keep a part working. A bug in one of them does not end the others.

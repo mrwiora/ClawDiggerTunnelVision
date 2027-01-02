@@ -59,8 +59,9 @@ type Worker struct {
 	Mirror   *mirror.Mirror
 	Lists    *lists.Lists
 	Now      func() time.Time
-	down     sync.Map // sockets that did not answer the last time
-	unknown  sync.Map // jobs for which the platform has not told yet whether there is a conflict, and since when
+	checking sync.Mutex // the container with the analysers takes one job after the other
+	down     sync.Map   // sockets that did not answer the last time
+	unknown  sync.Map   // jobs for which the platform has not told yet whether there is a conflict, and since when
 }
 
 func (w *Worker) repositories() rights.Repositories {

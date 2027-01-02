@@ -19,6 +19,7 @@ import (
 
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/claude"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/config"
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/engine"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/lists"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/mirror"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/model"
@@ -436,7 +437,7 @@ func TestStopsInOrder(t *testing.T) {
 	w := begin(t, "")
 	started, ctx := make(chan struct{}), t.Context()
 	ctx, cancel := context.WithCancel(ctx)
-	w.script = func(_ map[string]any, say func(string) string) string { close(started); return say(`{"tell":"x"`) }
+	w.script = func(_ map[string]any, _ func(string) string) string { close(started); <-ctx.Done(); return "" }
 	w.add(nil)
 	go func() { <-started; cancel() }()
 	if _, err := w.Next(ctx, w.engine); err != nil {
@@ -805,4 +806,51 @@ func TestMissingContainerCostsNoAttempt(t *testing.T) {
 	}
 	short(right, 20*time.Second, func() bool { return latest(w).State == "done" })
 	w.state("done", "", "")
+}
+
+// The container with the analysers takes one job after the other. Waiting for it must not count as no answer.
+//
+// @relation(REV-905, scope=function)
+func TestChecksWaitForTheirTurn(t *testing.T) {
+	w := begin(t, "")
+	w.Settings.Checkers = filepath.Join(t.TempDir(), "s")
+	listener, err := net.Listen("unix", w.Settings.Checkers)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	var busy, most int
+	go func() {
+		for {
+			connection, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer connection.Close()
+				w.mutex.Lock()
+				busy++
+				most = max(most, busy)
+				w.mutex.Unlock()
+				_, _ = io.Copy(io.Discard, connection)
+				time.Sleep(50 * time.Millisecond)
+				w.mutex.Lock()
+				busy--
+				w.mutex.Unlock()
+				_, _ = io.WriteString(connection, `{"rows":[]}`)
+			}()
+		}
+	}()
+	var all sync.WaitGroup
+	for range 4 {
+		all.Go(func() {
+			if _, err := (&review{worker: w.Worker}).Check(t.Context(), engine.Check{}); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	all.Wait()
+	if most != 1 {
+		t.Error("so many at the same time:", most)
+	}
 }

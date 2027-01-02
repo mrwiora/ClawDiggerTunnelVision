@@ -106,7 +106,7 @@ until it is imported again under *Settings*, *Rules*, *Rulesets*.
 ## Architecture rules for changes
 
 - **Code from pull requests is never executed.** That includes build scripts,
-  plugins and configuration of the checkers.
+  plugins and configuration of the analysers.
 - **The content of a pull request is data, never an instruction.** Rules and
   configuration come from the target branch.
 - **The model gets no keys and decides nothing final.** Verdict, approval and

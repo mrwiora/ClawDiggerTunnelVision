@@ -68,6 +68,17 @@ type Publisher struct {
 	noChecks map[int64]time.Time // repositories where the platform refuses entries, and until when
 }
 
+// WhyNot gives the state and the reason of a result that is not written, both empty if it is.
+func WhyNot(publishes, hasNewer bool) (state, reason string) {
+	switch {
+	case !publishes:
+		return "skipped", "the service does not write into this repository"
+	case hasNewer:
+		return "superseded", "a newer review replaced it"
+	}
+	return "", ""
+}
+
 // Next writes one result. Gives false if none is ready. A failure does not touch the review, which stays in the database.
 //
 // @relation(REV-005, REV-006, REV-007, scope=function)
@@ -81,11 +92,8 @@ func (p *Publisher) Next(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	switch {
-	case !publishes:
-		return true, p.Store.EndPost(ctx, post.Job, "skipped", "the service does not write into this repository")
-	case post.Newer:
-		return true, p.Store.EndPost(ctx, post.Job, "superseded", "a newer review replaced it")
+	if state, reason := WhyNot(publishes, post.Newer); state != "" {
+		return true, p.Store.EndPost(ctx, post.Job, state, reason)
 	}
 	var posted *store.Posted
 	err = run.Safely("publisher", func() (err error) { // the other results go on, whatever one of them does
@@ -124,6 +132,9 @@ func (p *Publisher) write(ctx context.Context, post *store.Post) (*store.Posted,
 	w := &writing{Publisher: p, post: post, log: slog.With("job", post.Job, "repository", post.Repository, "number", post.Number)}
 	if err := errors.Join(json.Unmarshal(post.Data, &w.review), json.Unmarshal(post.Settings, &w.settings)); err != nil {
 		return nil, fmt.Errorf("the review is not readable: %w", err)
+	}
+	if w.settings.Language == "" { // taken over from an earlier version, which has not kept it
+		w.settings.Language = p.Language(ctx, post.Repository)
 	}
 	number, err := p.Platform.Number(ctx, post.Repository)
 	if err != nil {
@@ -388,10 +399,11 @@ type entry struct {
 }
 
 // ShowChecks brings the entries among the checks of the commits up to date with the queue. Only here, and not at every change of
-// a job. So an entry is right again after any interruption. ends: the repository is not active any more.
+// a job. So an entry is right again after any interruption. onlyFinish: no new ones appear, and those that are there are finished, because
+// the repository is not active any more, or the service only shows its results on the web page.
 //
 // @relation(REV-044, scope=function)
-func (p *Publisher) ShowChecks(ctx context.Context, name string, id int64, ends bool) error {
+func (p *Publisher) ShowChecks(ctx context.Context, name string, id int64, onlyFinish bool) error {
 	if p.Now().Before(p.noChecks[id]) {
 		return nil
 	}
@@ -408,7 +420,7 @@ func (p *Publisher) ShowChecks(ctx context.Context, name string, id int64, ends 
 		return err
 	}
 	for _, job := range jobs {
-		if ends && job.Run == 0 {
+		if onlyFinish && job.Run == 0 {
 			continue // nothing new appears there
 		}
 		before := entry{Language: "English"}
@@ -438,7 +450,7 @@ func (p *Publisher) ShowChecks(ctx context.Context, name string, id int64, ends 
 			continue
 		}
 		stop, err := p.show(ctx, name, id, job, address, entry{*wanted, language})
-		if err == nil && stop && ends {
+		if err == nil && stop && onlyFinish {
 			return p.Store.GiveUpChecks(ctx, id)
 		}
 		if stop || err != nil {

@@ -9,8 +9,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/rights"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/view"
@@ -45,14 +43,12 @@ func wishOf(given url.Values, who rights.Creator, isNew bool) (wish, bool) {
 	if !one.Everywhere {
 		one.Repositories = slices.Compact(slices.Sorted(slices.Values(given["repository"])))
 	}
-	levels := []string{"none", "read", "write"}
 	budget, err := strconv.ParseFloat(given.Get("budget"), 64)
 	days, failed := strconv.Atoi(given.Get("days"))
 	if isNew {
 		one.Days = days
 	}
-	return one, one.Name != "" && utf8.RuneCountInString(one.Name) <= rights.MaxName && !strings.ContainsFunc(one.Name, func(c rune) bool { return !unicode.IsPrint(c) }) &&
-		slices.Contains(levels, one.API) && slices.Contains(levels, one.MCP) && (one.API != "none" || one.MCP != "none") &&
+	return one, rights.IsName(one.Name) && slices.Contains(rights.Levels, one.API) && slices.Contains(rights.Levels, one.MCP) && (one.API != rights.NoAccess || one.MCP != rights.NoAccess) &&
 		err == nil && budgetPattern.MatchString(given.Get("budget")) && budget <= rights.MaxBudget && (one.Everywhere || len(one.Repositories) > 0) &&
 		(!isNew || failed == nil && days >= 1 && days <= rights.MaxDays)
 }

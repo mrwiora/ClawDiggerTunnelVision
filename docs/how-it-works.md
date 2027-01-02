@@ -96,12 +96,22 @@ ClawDigger consists of several containers. A container is a program in a closed 
 flowchart LR
     you["You, in the browser"] --> web["web: the web page"]
     web <-->|"results and orders"| service["service: plans and writes reviews"]
-    service <-->|"files and messages"| checkers["checkers: analysers, no network"]
-    service -->|"asks for a pass"| broker["broker: has the keys"]
+    service <-->|"files, findings, questions for Claude"| engines["engine-1 to engine-4: do the reviews, no network"]
+    service <-->|"files, messages"| checkers["checkers: runs the analysers, no network"]
+    service <-->|"asks for a pass, and asks Claude"| broker["broker: has the keys"]
     service <-->|"reads and writes with the pass"| github["GitHub"]
     broker -->|"gets the pass"| github
     broker <-->|"questions and answers"| claude["Claude at Anthropic"]
 ```
+
+- **`service`** decides everything and is the only one with access to the database. The web page asks it, too.
+- **`engine-1` to `engine-4`** do one review at a time each. They read the code. They get every file and
+  every answer of Claude from `service`. Normally two of them work at the same time, and you can
+  [change that](installation.md#several-reviews-at-once).
+- **`checkers`** runs the static analysers for all reviews, one after the other.
+- **`broker`** has the keys, see the next section.
+- Two more containers only run if you want: `api` for [programs and language models](installation.md#api-and-mcp-server), and
+  `webhook` for [messages from GitHub](installation.md#webhooks).
 
 Once a minute, `service` asks GitHub for news. Therefore you do not have to open a port to the internet.
 
@@ -118,8 +128,8 @@ about an hour, and is good for one repository and one purpose, such as "read" or
 
 - **It goes to Anthropic in part:** the change, the description of the pull request and the files that the model reads to
   understand it.
-- **It is never executed.** The analysers only read it. They run in a container without network and without
-  keys, which is emptied after every run.
+- **It is never executed.** ClawDigger and the analysers only read it. That happens in a container without network and
+  without keys, which is emptied after every review.
 - **Results stay with you,** in a database on your computer, and on GitHub if you allowed that. Everybody who can read
   the repository can then read the reviews, too.
 
@@ -157,7 +167,8 @@ deploy/install.sh limits   # change the limits for the cost
 deploy/install.sh app      # create the GitHub App again, or use another one
 ```
 
-If you change permissions on GitHub, you also have to accept them for the installation of the app.
+If you change permissions on GitHub, you also have to accept them for the installation of the app. If you have an older
+ClawDigger, first read [what an update takes over](installation.md#update-from-an-earlier-version).
 
 Every repository can have settings of its own, in `.clawdigger.yml` or in the folder `.clawdigger`. There it can also keep
 [its own review rules](installation.md#your-own-rules). Both only count once they are on the target branch, so a pull

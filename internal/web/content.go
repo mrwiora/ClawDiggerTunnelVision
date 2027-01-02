@@ -461,7 +461,7 @@ type tokenContent struct {
 //
 // @relation(REV-095, REV-098, scope=function)
 func tokens(all *view.Tokens, chosen *view.Token, failed bool) tokenContent {
-	content := tokenContent{All: all, Token: chosen, Error: failed, Levels: []string{"none", "read", "write"}, MaxDays: rights.MaxDays, MaxBudget: rights.MaxBudget, MaxName: rights.MaxName, Days: usualDays}
+	content := tokenContent{All: all, Token: chosen, Error: failed, Levels: rights.Levels, MaxDays: rights.MaxDays, MaxBudget: rights.MaxBudget, MaxName: rights.MaxName, Days: usualDays}
 	if chosen == nil {
 		content.Token = &view.Token{API: "read", MCP: "read", Everywhere: true}
 	}

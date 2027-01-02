@@ -68,7 +68,8 @@ def test_first_installation(installer: Installer) -> None:
     assert (limits.five_hours, limits.week, limits.month, limits.hard) == (5, 20.5, 80, ("month",))
     assert settings.password is not None and settings.password.hash == HASH
     assert (installer.keys / "checked").read_text().splitlines() == [
-        "compose exec -T service /program check -quiet", "compose exec -T service /program check"]
+        "compose exec -T service /program check -quiet", "compose exec -T service /program check -quiet",
+        "compose exec -T service /program check"]
     assert (installer.deploy / "clawdigger.yml").stat().st_mode & 0o777 == 0o644
     assert (installer.keys / "anthropic-api-key").read_text() == "sk-secret\n"
     assert "sk-secret" not in found.stdout + found.stderr + installer.text

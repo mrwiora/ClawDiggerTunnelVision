@@ -488,6 +488,9 @@ func (r *review) Message(ctx context.Context, request *engine.Request) (*engine.
 
 // Check lets the container with the analysers work.
 func (r *review) Check(ctx context.Context, check engine.Check) (json.RawMessage, error) {
+	// The time for an answer begins when it is the turn of this job, and not while it waits for other reviews.
+	r.worker.checking.Lock()
+	defer r.worker.checking.Unlock()
 	return engine.Checkers(r.worker.Settings.Checkers).Check(ctx, check)
 }
 
