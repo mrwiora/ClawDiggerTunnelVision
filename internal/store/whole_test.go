@@ -393,3 +393,69 @@ func TestInactiveRepositoryBeginsNoOtherPart(t *testing.T) {
 		t.Error(err, state(t, s, job))
 	}
 }
+
+// What a token has promised to a whole repository is not for its later reviews.
+//
+// @relation(REV-100, scope=function)
+func TestLaterReviewsLeaveTheMoneyForTheParts(t *testing.T) {
+	s, _ := filled(t)
+	budget := Budget{Name: "x", Limit: Limit{Amount: 10 * Dollar}, MonthStartsOn: 1, Payer: "t"}
+	wide := Limits{FiveHours: Limit{Amount: 99 * Dollar}, Week: Limit{Amount: 99 * Dollar}, Month: Limit{Amount: 99 * Dollar}, MonthStartsOn: 1, Also: []Budget{budget}}
+	earlier := add(t, s, Order{Repository: 2, Number: 1, Head: "x", Payer: "t", Ready: start.Add(time.Second)})
+	job := offer(t, s, 1, 4, 4)
+	if err := s.StartWhole(ctx, job, Start{At: start, Payer: "t", Way: "api", Budget: &budget}, half, start); err != nil {
+		t.Fatal(err)
+	}
+	later := add(t, s, Order{Repository: 1, Number: 2, Head: "x", Payer: "t", Ready: start})
+	begin := func(want int64, estimate float64) Verdict {
+		t.Helper()
+		held := claim(t, s, start.Add(time.Second))
+		if held == nil || held.Job != want {
+			t.Fatal(held, want)
+		}
+		return must[Verdict](t)(s.Begin(ctx, held.Lease, dollars(estimate), wide, start))
+	}
+	if verdict := begin(earlier, 1); !verdict.Start {
+		t.Error("an older review waits for a younger one", verdict)
+	}
+	if verdict := begin(later, 2); verdict.Start || !verdict.Held || verdict.Window != "x" || !verdict.Ready.Equal(start.Add(Poll)) {
+		t.Errorf("only 1 $ is free: %+v", verdict)
+	}
+	held := claim(t, s, start)
+	for part := 1; part <= 2; part++ {
+		if verdict := must[Verdict](t)(s.BeginPart(ctx, held.Lease, part, 4*Dollar, wide, start)); !verdict.Start {
+			t.Error("the parts do not get what was promised", part, verdict)
+		}
+	}
+	if verdict := must[Verdict](t)(s.BeginPart(ctx, held.Lease, 1, 15*Dollar, wide, start)); verdict.Start || verdict.Held {
+		t.Errorf("%+v", verdict)
+	}
+}
+
+// @relation(REV-103, scope=function)
+func TestOnlyTheResultIsMissing(t *testing.T) {
+	s, _ := filled(t)
+	price := func(string, int) (Money, error) { return 1, nil }
+	job := offer(t, s, 1, 1)
+	if err := s.StartWhole(ctx, job, Start{At: start}, half, start); err != nil {
+		t.Fatal(err)
+	}
+	held := claim(t, s, start)
+	must[Verdict](t)(s.BeginPart(ctx, held.Lease, 1, 1, plain, start))
+	if err := errors.Join(s.KeepPart(ctx, held.Lease, 1, []byte(`{"n":1}`), 1), s.Finish(ctx, held.Lease, "failed", "x")); err != nil {
+		t.Fatal(err)
+	}
+	next := must[int64](t)(s.ContinueWhole(ctx, 1, price, start))
+	if found := must[*Whole](t)(s.Whole(ctx, next)); found.Done != 1 || found.Total != 1 || states(t, s, next) != "" {
+		t.Errorf("%+v", found)
+	}
+	if err := s.StartWhole(ctx, next, Start{At: start}, half, start); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.KeepReview(ctx, claim(t, s, start).Lease, Review{Data: []byte(`{}`)}, false, start); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ContinueWhole(ctx, 1, price, start); !errors.Is(err, ErrUnknown) {
+		t.Error("nothing is left now", err)
+	}
+}

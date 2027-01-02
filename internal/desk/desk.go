@@ -293,13 +293,13 @@ func (d *Desk) act(ctx context.Context, token store.Token, way string, what Orde
 // outcome of an order, in words that tell nothing about the inside of the service.
 func outcome(answer string, err error) (state, text string) {
 	var refusal Refusal
-	switch status := github.StatusOf(err); {
+	switch {
 	case err == nil:
 		return "done", answer
 	case errors.As(err, &refusal):
 		return "refused", string(refusal)
-	case status >= 400 && status < 500 && status != 429:
-		return "refused", fmt.Sprintf("GitHub refused: %d", status)
+	case github.IsLasting(err):
+		return "refused", fmt.Sprintf("GitHub refused: %d", github.StatusOf(err))
 	}
 	return "failed", "This did not work. The log of the service says why."
 }

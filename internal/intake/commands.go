@@ -107,9 +107,9 @@ func (i *Intake) obey(ctx context.Context, name string, id int64, comment platfo
 		return t.Say("You may not start a deep review here."), false, nil
 	}
 	answer, done, err = i.carryOut(ctx, name, id, comment, given, slug, t)
-	if status := github.StatusOf(err); status >= 400 && status < 500 && status != http.StatusTooManyRequests {
+	if github.IsLasting(err) {
 		log.Warn("the command was refused", "error", err)
-		return t.Say("GitHub refused: {}", status), false, nil
+		return t.Say("GitHub refused: {}", github.StatusOf(err)), false, nil
 	}
 	return answer, done, err // after other errors, the next look tries again
 }

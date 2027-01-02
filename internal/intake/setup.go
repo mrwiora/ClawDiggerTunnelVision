@@ -89,7 +89,7 @@ func (i *Intake) propose(ctx context.Context, name string, id int64, removed boo
 		return nil, err
 	}
 	address, err := i.platform.ProposeFile(ctx, name, config.Files[0], starter.Text, starter.Branch, starter.Title, starter.Body())
-	if status := github.StatusOf(err); status >= 400 && status < 500 && status != 429 {
+	if github.IsLasting(err) {
 		return &store.Setup{Refused: err.Error()}, nil
 	} else if err != nil { // the next look tries again
 		return nil, err

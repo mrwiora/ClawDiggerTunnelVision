@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
 	"regexp"
 	"slices"
 	"strings"
@@ -245,7 +244,7 @@ func (w *writing) writeWhole(ctx context.Context) error {
 		mark := wholeMark(last.Mark)
 		text, severity := wholeAdvisory(&secret, mark, repository, w.t)
 		last.Advisory, err = w.Platform.WriteAdvisory(ctx, w.post.Repository, title, text, mark, severity)
-		if status := github.StatusOf(err); status >= 400 && status < 500 && status != http.StatusTooManyRequests {
+		if github.IsLasting(err) {
 			refused, last.Advisory = err.Error(), ""
 			w.log.Warn("confidential findings only stand on the web page", "error", err)
 		} else if err != nil {
