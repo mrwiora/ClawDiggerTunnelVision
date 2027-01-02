@@ -191,7 +191,7 @@ func TestWhatIsNoCommit(t *testing.T) {
 
 // A change that deletes a lot must still fit into a request. What is left out counts as not read, see OmittedFiles.
 //
-// @relation(REV-018, scope=function)
+// @relation(REV-129, scope=function)
 func TestDeletedFilesInAVeryLargeChange(t *testing.T) {
 	line, small, changed := "a line that is gone\n", "small and gone\n", "b\n"
 	folder, names := recipe.Build(t, []recipe.Commit{

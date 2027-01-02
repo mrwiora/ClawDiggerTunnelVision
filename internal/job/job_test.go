@@ -247,7 +247,7 @@ func TestBrokenOrders(t *testing.T) {
 
 // Nobody may approve by itself what the model has not seen, also after the next push.
 //
-// @relation(REV-018, scope=function)
+// @relation(REV-129, scope=function)
 func TestDeletedFilesOfAVeryLargeChangeAreNotRead(t *testing.T) {
 	folder, names := recipe.Build(t, []recipe.Commit{
 		{Files: []recipe.File{{Path: "large.py", Data: text("a line that is gone\n"), Times: 100_000}, {Path: "a.py", Data: text("a\n")}}},
