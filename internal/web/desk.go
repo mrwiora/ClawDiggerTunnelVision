@@ -72,7 +72,8 @@ func (d *Desk) ask(ctx context.Context, method, path string, question, answer an
 	}
 	if response.StatusCode != http.StatusOK {
 		var refused struct{ Error string }
-		if json.Unmarshal(data, &refused) != nil || refused.Error == "" || response.StatusCode >= http.StatusInternalServerError {
+		if json.Unmarshal(data, &refused) != nil || refused.Error == "" ||
+			response.StatusCode >= http.StatusInternalServerError && response.StatusCode != http.StatusBadGateway { // that is an order that has failed
 			return fmt.Errorf("the coordinator answers %d: %.200s", response.StatusCode, data)
 		}
 		return &refusal{response.StatusCode, refused.Error}

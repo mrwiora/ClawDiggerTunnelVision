@@ -183,8 +183,7 @@ func TestAPINeedsAToken(t *testing.T) {
 			}
 		}
 	}
-	if status, text := w.ask(w.api, "GET", "/v1/token", secret, ""); status != 200 || !strings.Contains(text, `"repositories":null,"budget":5,"spent":0`) ||
-		strings.Contains(text, secret[30:]) {
+	if status, text := w.ask(w.api, "GET", "/v1/token", secret, ""); status != 200 || !strings.Contains(text, `"api":"write"`) || strings.Contains(text, secret[30:]) {
 		t.Error(status, text)
 	}
 	// What only the web page can do does not exist on this side, and the other way round.
@@ -233,7 +232,7 @@ func TestRightsOfTokens(t *testing.T) {
 			t.Errorf("%s: %d %s %s", one.order, status, state, answer)
 		}
 	}
-	if status, text := w.ask(w.api, "GET", "/v1/token", some, ""); status != 200 || !strings.Contains(text, `"repositories":["a/fixed"]`) {
+	if status, text := w.ask(w.api, "GET", "/v1/repositories?way=api", some, ""); status != 200 || strings.Count(text, `"name"`) != 1 || !strings.Contains(text, `"name":"a/fixed"`) {
 		t.Error(status, text)
 	}
 	if status, text := w.ask(w.api, "POST", "/v1/actions", rich, `{"way":"web","name":"search"}`); status != 404 {
@@ -409,7 +408,7 @@ func TestTakingOverAReviewThatHasBegun(t *testing.T) {
 		t.Error(state, answer)
 	}
 	// It only pays for what comes from now on.
-	if _, text := w.ask(w.api, "GET", "/v1/token", rich, ""); !strings.Contains(text, `"spent":0,`) {
+	if _, text := w.ask(w.api, "GET", "/v1/status?way=api", rich, ""); !strings.Contains(text, `"used_dollars_this_month":0}`) {
 		t.Error(text)
 	}
 	// The rest is reserved, so nothing else fits into the budget.
@@ -425,7 +424,7 @@ func TestSpendingStaysWithItsPayer(t *testing.T) {
 	w.begun(id)
 	spent := func() {
 		t.Helper()
-		if _, text := w.ask(w.api, "GET", "/v1/token", secret, ""); !strings.Contains(text, `"spent":1,`) {
+		if _, text := w.ask(w.api, "GET", "/v1/status?way=api", secret, ""); !strings.Contains(text, `"used_dollars_this_month":1}`) {
 			t.Error(text)
 		}
 	}
