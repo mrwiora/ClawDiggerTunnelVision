@@ -213,8 +213,7 @@ func (s *Store) Request(ctx context.Context, lease Lease, most Money, limits Lim
 	var verdict Verdict
 	err := s.write(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		var order Order
-		err := tx.QueryRowContext(ctx, "SELECT repository, payer FROM jobs WHERE id = ? AND lease = ? AND state = 'running'",
-			lease.Job, lease.number).Scan(&order.Repository, &order.Payer)
+		err := tx.QueryRowContext(ctx, "SELECT repository, payer FROM jobs WHERE id = ?1 AND "+holds("?2"), lease.Job, lease.number).Scan(&order.Repository, &order.Payer)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrLeaseLost
 		} else if err != nil {

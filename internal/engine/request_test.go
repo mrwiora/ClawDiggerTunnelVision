@@ -36,7 +36,7 @@ func value(t *testing.T, raw []byte) (found map[string]any) {
 
 func TestRealRequestsGoOnUnchanged(t *testing.T) {
 	for i, one := range requests(t) {
-		policy := Policy{"claude-opus-5-6", "high", one.Hour}
+		policy := Policy{Model: "claude-opus-5-6", Effort: "high", Hour: one.Hour}
 		got, err := policy.Read(one.Request)
 		if err != nil {
 			t.Error(i, err)
@@ -67,7 +67,7 @@ func TestRealRequestsGoOnUnchanged(t *testing.T) {
 }
 
 func TestHostileRequests(t *testing.T) {
-	policy := Policy{"claude-opus-5-6", "high", false}
+	policy := Policy{Model: "claude-opus-5-6", Effort: "high", Hour: false}
 	good := string(requests(t)[4].Request) // with a tool, its result and an answer of the model
 	if _, err := policy.Read([]byte(good)); err != nil || !strings.Contains(good, "tool_result") {
 		t.Fatal(err, good)

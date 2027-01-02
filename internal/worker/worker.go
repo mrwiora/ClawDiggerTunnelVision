@@ -99,6 +99,9 @@ func rest(ctx context.Context, pause time.Duration) {
 
 // Next does one job. Gives false if none is ready.
 func (w *Worker) Next(ctx context.Context, socket string) (bool, error) {
+	if worked, err := w.describe(ctx, socket); worked || err != nil { // short, and a person waits for it
+		return worked, err
+	}
 	job, err := w.Store.Claim(ctx, w.Now(), lease)
 	if job == nil || err != nil {
 		return false, err

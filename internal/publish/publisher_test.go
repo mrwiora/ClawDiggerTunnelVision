@@ -39,7 +39,8 @@ type board struct {
 	visible  map[string][]int
 	fail     map[string]error // by the name of the method, once
 	stays    bool             // the failure
-	guides   int
+	calls    int64            // of the model for the next review
+	guide    string           // that it has
 	last     int64
 }
 
@@ -165,12 +166,8 @@ func begin(t *testing.T) *board {
 	}
 	t.Cleanup(func() { _ = s.Close() })
 	settings := config.Settings{URL: url, Repositories: []string{"a/b"}, Publish: []string{"a/b"}, WebAddress: "https://digger.example"}
-	b := &board{T: t, now: time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC), number: 1, closed: map[int64]string{}, visible: map[string][]int{"b.py": {1, 2}}, fail: map[string]error{}}
+	b := &board{T: t, calls: 2, guide: `{"summary":"It adds.","model":"claude-haiku-5-5"}`, now: time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC), number: 1, closed: map[int64]string{}, visible: map[string][]int{"b.py": {1, 2}}, fail: map[string]error{}}
 	b.Publisher = &Publisher{Settings: settings, Platform: b, Store: s, Repositories: rights.NewRepositories(settings, s), Now: func() time.Time { return b.now },
-		Guide: func(context.Context, *store.Post, bool) (*Described, error) {
-			b.guides++
-			return &Described{Summary: "It adds.", Model: "claude-haiku-5-5"}, b.problem("Guide")
-		},
 		Language: func(context.Context, string) string { return "English" }}
 	return b
 }
@@ -200,9 +197,9 @@ func (b *board) reviewed(head string, findings []Finding, fixed ...Fixed) int64 
 	if err != nil || job == nil {
 		b.Fatal(job, err)
 	}
-	data, _ := json.Marshal(Review{Head: head, Model: "claude-sonnet-5-6", Findings: findings, Fixed: fixed})
+	data, _ := json.Marshal(Review{Head: head, Model: "claude-sonnet-5-6", Findings: findings, Fixed: fixed, Usage: Usage{Calls: b.calls}})
 	settings, _ := json.Marshal(Settings{Language: "English", Unknown: []config.Unknown{{Line: 3, Name: "approve.x"}}})
-	if err := b.Store.KeepReview(ctx, job.Lease, store.Review{Base: "base", Findings: len(findings), Model: "m", Data: data, Text: "x", Settings: settings}, true, b.now); err != nil {
+	if err := b.Store.KeepReview(ctx, job.Lease, store.Review{Base: "base", Findings: len(findings), Model: "m", Data: data, Text: "x", Settings: settings, Guide: b.guide}, true, b.now); err != nil {
 		b.Fatal(err)
 	}
 	return job.Job
@@ -241,8 +238,8 @@ func TestWritesAndFollowsPushes(t *testing.T) {
 	b.closed[b.placed[2].ID] = "mole"
 	b.reviewed("bbb", []Finding{from(two, first, 1), from(far, first, 2), bug("new", "b.py", 1)}, Fixed{from(one, first, 0), "guarded now"})
 	b.write()
-	if len(b.comments) != 1 || b.guides != 2 || len(b.reviews) != 2 || len(b.placed) != 4 {
-		t.Fatal(len(b.comments), b.guides, len(b.reviews), len(b.placed))
+	if len(b.comments) != 1 || len(b.reviews) != 2 || len(b.placed) != 4 {
+		t.Fatal(len(b.comments), len(b.reviews), len(b.placed))
 	}
 	if !strings.Contains(b.reviews[0].Text, "The list of findings is in the newest review.") || !strings.Contains(b.reviews[1].Text, "closed by `mole`") {
 		t.Error(b.reviews)
@@ -260,7 +257,7 @@ func TestWritesAndFollowsPushes(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.write()
-	if _, closed := b.closed[b.placed[at].ID]; closed || !reflect.DeepEqual(before, b.placed) || b.guides != 2 || len(b.reviews) != 2 {
+	if _, closed := b.closed[b.placed[at].ID]; closed || !reflect.DeepEqual(before, b.placed) || len(b.reviews) != 2 {
 		t.Error("changes what a person has decided, or writes again")
 	}
 }
@@ -268,7 +265,7 @@ func TestWritesAndFollowsPushes(t *testing.T) {
 func TestAfterAnInterruptionNothingStandsTwice(t *testing.T) {
 	b := begin(t)
 	first := b.reviewed("aaa", []Finding{bug("one", "b.py", 1), bug("far", "b.py", 900)})
-	for _, name := range []string{"Number", "Guide", "Comments", "WriteComment", "VisibleLines", "WriteFileRemark", "WriteReview"} {
+	for _, name := range []string{"Number", "Comments", "WriteComment", "VisibleLines", "WriteFileRemark", "WriteReview"} {
 		b.fail[name] = &github.Error{Status: 502}
 		b.write()
 		if posted, waiting, err := b.Store.LastList(t.Context(), b.repository(), 5); posted != nil || !waiting || err != nil {
@@ -279,8 +276,8 @@ func TestAfterAnInterruptionNothingStandsTwice(t *testing.T) {
 		}
 	}
 	b.write()
-	if len(b.comments) != 1 || len(b.reviews) != 1 || len(b.placed) != 2 || b.guides != 2 {
-		t.Error(len(b.comments), len(b.reviews), len(b.placed), b.guides)
+	if len(b.comments) != 1 || len(b.reviews) != 1 || len(b.placed) != 2 {
+		t.Error(len(b.comments), len(b.reviews), len(b.placed))
 	}
 }
 
@@ -417,5 +414,53 @@ func TestChecks(t *testing.T) {
 	show()
 	if len(b.checks) != 1 {
 		t.Error("no entry after the problem")
+	}
+}
+
+func TestGuide(t *testing.T) {
+	b := begin(t)
+	has := func(want string) {
+		t.Helper()
+		b.write()
+		if len(b.comments) != 1 || !strings.Contains(b.comments[0].Text, want) {
+			t.Errorf("no %q in %+v", want, b.comments)
+		}
+	}
+	b.calls, b.guide = 0, ""
+	b.reviewed("aaa", nil)
+	has("Only generated files or data are new.")
+	b.calls, b.guide = 2, "null"
+	b.reviewed("bbb", nil)
+	has("There is no description, because the model gave no answer.")
+	b.guide = `{"summary":"It adds.","model":"claude-haiku-5-5","dollars":5}`
+	b.reviewed("ccc", nil)
+	has("It adds.")
+	b.calls, b.guide = 0, "" // only packages are new, so the description still fits
+	job := b.reviewed("ddd", nil)
+	has("It adds.")
+	if text := b.comments[0].Text; strings.Contains(text, "haiku") || strings.Contains(text, "5.00 $") {
+		t.Error("the guide of the earlier review is counted again", text)
+	}
+	// A person wants a new one. The result waits until it is there.
+	ctx := t.Context()
+	if err := b.Store.WriteAgain(ctx, job, 77, true, b.now); err != nil {
+		t.Fatal(err)
+	}
+	if worked, err := b.Next(ctx); worked || err != nil {
+		t.Error("written without the new guide", err)
+	}
+	order, err := b.Store.ClaimGuide(ctx, b.now, time.Hour)
+	if err != nil || order == nil || order.Head != "ddd" || order.Base != "base" {
+		t.Fatal(order, err)
+	}
+	if again, err := b.Store.ClaimGuide(ctx, b.now, time.Hour); again != nil || err != nil {
+		t.Error("two ask for the same guide", again, err)
+	}
+	if err := b.Store.FinishGuide(ctx, order.Lease, `{"summary":"Anew."}`); err != nil {
+		t.Fatal(err)
+	}
+	has("Anew.")
+	if err := b.Store.FinishGuide(ctx, order.Lease, `{"summary":"Late."}`); !errors.Is(err, store.ErrLeaseLost) {
+		t.Error(err)
 	}
 }

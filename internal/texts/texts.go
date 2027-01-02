@@ -8,6 +8,7 @@ import (
 	_ "embed" // for the table
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -44,6 +45,21 @@ func New(language string, known map[string]string) Texts {
 		known = german
 	}
 	return Texts{known, isGerman}
+}
+
+// Missing are the texts that a model has to translate, always in the same order.
+func (t Texts) Missing(language string) []string {
+	if t.german || strings.HasPrefix(strings.ToLower(language), "english") {
+		return nil
+	}
+	var missing []string
+	for text := range german {
+		if _, known := t.known[text]; !known {
+			missing = append(missing, text)
+		}
+	}
+	slices.Sort(missing)
+	return missing
 }
 
 // German says whether these are the German texts.

@@ -22,7 +22,15 @@ type host struct {
 
 func (h *host) note(text string, more ...any) { h.seen = append(h.seen, fmt.Sprintf(text, more...)) }
 
-func (h *host) Plan(_ context.Context, plan Plan) error { h.note("plan %+v", plan); return h.plan }
+func (h *host) Plan(_ context.Context, plan Plan) (map[string]string, error) {
+	h.note("plan %+v", plan)
+	return map[string]string{"new": "neu"}, h.plan
+}
+
+func (h *host) Guide(_ context.Context, request *Request) (*Answer, error) {
+	h.note("guide %d", request.Most)
+	return &Answer{Message: json.RawMessage(`{"g":1}`)}, h.reply
+}
 
 func (h *host) Message(context.Context, *Request) (*Answer, error) {
 	h.note("message")
@@ -70,8 +78,8 @@ func play(t *testing.T, with *host, lines ...string) (*Result, error, []string) 
 		}
 		answers <- found
 	}()
-	result, err := Run(t.Context(), here, Job{Base: "b", Head: "h", Settings: json.RawMessage("{}"), Earlier: json.RawMessage("[]"), Pack: 4},
-		strings.NewReader("PACKmore"), Policy{"claude-opus-5-6", "high", false}, with)
+	result, err := Run(t.Context(), here, Job{Base: "b", Head: "h", Settings: json.RawMessage("{}"), Earlier: json.RawMessage("[]"), Pack: 4, Guide: "claude-haiku-5-5", OnlyGuide: onlyGuide},
+		strings.NewReader("PACKmore"), Policy{Model: "claude-opus-5-6", Effort: "high", Hour: false}, with)
 	return result, err, <-answers
 }
 
@@ -90,7 +98,7 @@ func TestSession(t *testing.T) {
 	if want := []string{"plan {Unread:[a] Same:false Free:false Skip: Lines:7}", "progress 1", "message", "check {3 map[a.py:eA==]}", "list rustsec"}; !reflect.DeepEqual(with.seen, want) {
 		t.Errorf("%q", with.seen)
 	}
-	if !strings.HasSuffix(answers[0], "\"pack\":4}\nPACK") || !reflect.DeepEqual(answers[1:], []string{`{"answer":{}}`,
+	if !strings.HasSuffix(answers[0], "\"pack\":4}\nPACK") || !reflect.DeepEqual(answers[1:], []string{`{"answer":{"texts":{"new":"neu"}}}`,
 		`{"answer":{"message":{"a":1},"batched":false}}`, `{"answer":{"rows":[]}}`, `{"answer":"2027-01-01"}`}) {
 		t.Errorf("%q", answers)
 	}
@@ -146,3 +154,40 @@ func TestEndsWithTheContext(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+func TestGuideHasRulesOfItsOwn(t *testing.T) {
+	good := `{"ask":"message","guide":true,"request":` + strings.Replace(string(requests(t)[0].Request), "claude-opus-5-6", "claude-haiku-5-5", 1) + `}`
+	good = strings.Replace(good, `"effort":"high"`, `"effort":"medium"`, 1)
+	withTools := strings.Replace(string(requests(t)[4].Request), "claude-opus-5-6", "claude-haiku-5-5", 1)
+	withTools = `{"ask":"message","guide":true,"request":` + strings.Replace(withTools, `"effort":"high"`, `"effort":"medium"`, 1) + `}`
+	const end = `{"result":{"review":{"findings":[]},"guide":{"summary":"x","parts":[]}}}`
+	with := &host{}
+	result, err, _ := play(t, with, planned, good, end)
+	if err != nil || string(result.Guide) != `{"summary":"x","parts":[]}` || len(with.seen) != 2 || !strings.HasPrefix(with.seen[1], "guide ") {
+		t.Error(result, err, with.seen)
+	}
+	for name, lines := range map[string][]string{
+		"before the plan": {good}, "the large model": {planned, strings.Replace(good, "claude-haiku-5-5", "claude-opus-5-6", 1)}, "tools": {planned, withTools},
+		"an unreadable guide": {planned, strings.Replace(end, `"summary"`, `"text"`, 1)}, "another kind": {planned, strings.Replace(end, `{"summary":"x","parts":[]}`, `[]`, 1)},
+	} {
+		if result, err, _ := play(t, &host{}, lines...); result != nil || !errors.Is(err, ErrBroken) {
+			t.Errorf("%s: %v %v", name, result, err)
+		}
+	}
+	// Only a guide: nothing else is possible.
+	onlyGuide = true
+	defer func() { onlyGuide = false }()
+	if result, err, _ := play(t, &host{}, good, `{"result":{"guide":null}}`); err != nil || string(result.Guide) != "null" {
+		t.Error(result, err)
+	}
+	for name, lines := range map[string][]string{
+		"a plan": {planned}, "the review": {strings.Replace(good, `"guide":true,`, "", 1)}, "a list": {`{"ask":"list","name":"rustsec"}`}, "no guide": {good, `{"result":{"skip":"x"}}`},
+	} {
+		if result, err, _ := play(t, &host{}, lines...); result != nil || !errors.Is(err, ErrBroken) {
+			t.Errorf("only a guide, %s: %v %v", name, result, err)
+		}
+	}
+}
+
+// onlyGuide is for the jobs of play.
+var onlyGuide bool

@@ -16,22 +16,24 @@ const (
 	maxLine     = 64 << 20 // files for an analyser are the longest
 	maxRequests = 400      // to the model
 	maxLines    = 5000
+	guideEffort = "medium"
 )
 
 // Job for the engine. The pack with the commits follows it.
 type Job struct {
-	Base        string            `json:"base"`
-	Head        string            `json:"head"`
-	Since       string            `json:"since"`    // head of the last review, or empty
-	Settings    json.RawMessage   `json:"settings"` // of the repository
-	Earlier     json.RawMessage   `json:"earlier"`  // open findings of the last review
-	Unread      []string          `json:"unread"`   // files that it has not read
-	LookAgain   bool              `json:"look_again"`
-	Description string            `json:"description"`
-	Marker      string            `json:"marker"` // random, so that no file can pretend to be something else
-	Texts       map[string]string `json:"texts"`
-	CacheHour   bool              `json:"cache_hour"`
-	Pack        int64             `json:"pack"`
+	Base        string          `json:"base"`
+	Head        string          `json:"head"`
+	Since       string          `json:"since"`    // head of the last review, or empty
+	Settings    json.RawMessage `json:"settings"` // of the repository
+	Earlier     json.RawMessage `json:"earlier"`  // open findings of the last review
+	Unread      []string        `json:"unread"`   // files that it has not read
+	LookAgain   bool            `json:"look_again"`
+	Description string          `json:"description"`
+	Marker      string          `json:"marker"` // random, so that no file can pretend to be something else
+	Guide       string          `json:"guide"`  // model for the reviewer's guide, empty: nobody needs one
+	OnlyGuide   bool            `json:"only_guide"`
+	CacheHour   bool            `json:"cache_hour"`
+	Pack        int64           `json:"pack"`
 }
 
 // Plan is what the engine wants to look at.
@@ -59,6 +61,7 @@ type Result struct {
 	Text     string          `json:"text"`
 	Lines    int             `json:"lines"`
 	Findings int             `json:"findings"`
+	Guide    json.RawMessage `json:"guide"` // null: the model gave no answer, missing: it was not asked
 }
 
 // Answer of the model.
@@ -76,8 +79,11 @@ type Check struct {
 // Host gives the engine what it cannot get by itself. An error of the type Refused is told to the engine, which can go on
 // without. Every other one ends the review, and comes back from Run.
 type Host interface {
-	Plan(ctx context.Context, plan Plan) error
+	// Plan decides whether the review begins, and gives the texts of its language.
+	Plan(ctx context.Context, plan Plan) (texts map[string]string, err error)
 	Message(ctx context.Context, request *Request) (*Answer, error)
+	// Guide is a question for the reviewer's guide. A review is complete without it.
+	Guide(ctx context.Context, request *Request) (*Answer, error)
 	Check(ctx context.Context, check Check) (json.RawMessage, error)
 	List(ctx context.Context, name string) (string, error)
 	Progress(ctx context.Context, progress Progress) error
@@ -100,6 +106,7 @@ type line struct {
 	Ask      string          `json:"ask"`
 	Tell     string          `json:"tell"`
 	Request  json.RawMessage `json:"request"`
+	Guide    bool            `json:"guide"` // what the request is for
 	Job      *Check          `json:"job"`
 	Name     string          `json:"name"`
 	Progress *Progress       `json:"progress"`
@@ -117,7 +124,8 @@ func Run(ctx context.Context, connection net.Conn, job Job, pack io.Reader, poli
 	if err != nil {
 		return nil, err
 	}
-	result, err := (&session{connection: connection, lines: bufio.NewReaderSize(connection, 64<<10), policy: policy, host: host}).
+	result, err := (&session{connection: connection, lines: bufio.NewReaderSize(connection, 64<<10), policy: policy, host: host,
+		guide: Policy{Model: job.Guide, Effort: guideEffort, Small: true}, onlyGuide: job.OnlyGuide}).
 		run(ctx, append(first, '\n'), io.LimitReader(pack, job.Pack))
 	if ctx.Err() != nil {
 		return nil, ctx.Err() // the reason why the connection has ended
@@ -130,6 +138,8 @@ type session struct {
 	lines      *bufio.Reader
 	policy     Policy
 	host       Host
+	guide      Policy
+	onlyGuide  bool // there is no review, so no plan either
 	planned    bool
 	requests   int
 }
@@ -172,6 +182,15 @@ func (s *session) end(last *line) (*Result, error) {
 	if last.Failed != nil {
 		return nil, Failed(short(*last.Failed))
 	}
+	if s.onlyGuide {
+		if !isGuide(last.Result.Guide) {
+			return nil, fmt.Errorf("%w: an unreadable guide", ErrBroken)
+		}
+		return &Result{Guide: last.Result.Guide}, nil
+	}
+	if last.Result.Guide != nil && !isGuide(last.Result.Guide) {
+		return nil, fmt.Errorf("%w: an unreadable guide", ErrBroken)
+	}
 	if !s.planned || last.Result.Skip == "" && !isObject(last.Result.Review) || last.Result.Lines < 0 || last.Result.Findings < 0 {
 		return nil, fmt.Errorf("%w: an unreadable result", ErrBroken)
 	}
@@ -210,7 +229,7 @@ func (s *session) answer(ctx context.Context, asked *line) error {
 
 func (s *session) find(ctx context.Context, asked *line) (any, error) {
 	// The limits are checked with the plan, so nothing that costs money may come before it.
-	if s.planned == (asked.Ask == "plan") {
+	if s.onlyGuide && !(asked.Ask == "message" && asked.Guide) || !s.onlyGuide && s.planned == (asked.Ask == "plan") {
 		return nil, fmt.Errorf("%w: messages in the wrong order", ErrBroken)
 	}
 	switch asked.Ask {
@@ -220,16 +239,24 @@ func (s *session) find(ctx context.Context, asked *line) (any, error) {
 		}
 		asked.Skip = short(asked.Skip)
 		s.planned = true
-		return struct{}{}, s.host.Plan(ctx, asked.Plan)
+		texts, err := s.host.Plan(ctx, asked.Plan)
+		if texts == nil {
+			texts = map[string]string{}
+		}
+		return map[string]any{"texts": texts}, err
 	case "message":
 		if s.requests++; s.requests > maxRequests {
 			return nil, fmt.Errorf("%w: too many requests to the model", ErrBroken)
 		}
-		request, err := s.policy.Read(asked.Request)
+		policy, send := s.policy, s.host.Message
+		if asked.Guide {
+			policy, send = s.guide, s.host.Guide
+		}
+		request, err := policy.Read(asked.Request)
 		if err != nil {
 			return nil, fmt.Errorf("%w: %w", ErrBroken, err)
 		}
-		return s.host.Message(ctx, request)
+		return send(ctx, request)
 	case "check":
 		if asked.Job == nil || asked.Job.Number < 0 {
 			return nil, fmt.Errorf("%w: no analyser", ErrBroken)
@@ -239,6 +266,18 @@ func (s *session) find(ctx context.Context, asked *line) (any, error) {
 		return s.host.List(ctx, asked.Name)
 	}
 	return nil, fmt.Errorf("%w: an unknown question", ErrBroken)
+}
+
+// isGuide reads what the publisher will read. null is one, too: the model gave no answer.
+func isGuide(raw json.RawMessage) bool {
+	var found *struct {
+		Summary *string `json:"summary"`
+		Parts   []struct {
+			Title, Text string
+			Files       []string
+		} `json:"parts"`
+	}
+	return raw != nil && json.Unmarshal(raw, &found) == nil && (found == nil || found.Summary != nil)
 }
 
 func (s *session) read() (*line, error) {

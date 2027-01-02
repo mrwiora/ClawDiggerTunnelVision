@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/model"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/money"
@@ -26,6 +27,7 @@ type Policy struct {
 	Model  string
 	Effort string
 	Hour   bool // the cache lasts an hour instead of 5 minutes
+	Small  bool // a small model for the guide, which gets no tools
 }
 
 // Request to the model that is harmless: it reaches nothing but the model. Tools of the API, such as one that fetches web
@@ -103,6 +105,9 @@ func (p Policy) Read(raw json.RawMessage) (*Request, error) {
 	if found.Choice != nil && found.Choice.Type != "auto" && found.Choice.Type != "none" {
 		return nil, errors.New("unknown choice of tools")
 	}
+	if p.Small && len(found.Tools) > 0 {
+		return nil, errors.New("tools for the guide")
+	}
 	if err := p.cache(found.Cache); err != nil {
 		return nil, err
 	}
@@ -135,6 +140,10 @@ func (p Policy) Read(raw json.RawMessage) (*Request, error) {
 			one.Content[j] = clean
 		}
 	}
+	return p.priced(found)
+}
+
+func (p Policy) priced(found body) (*Request, error) {
 	clean, err := json.Marshal(found)
 	if err != nil {
 		return nil, err
@@ -146,6 +155,43 @@ func (p Policy) Read(raw json.RawMessage) (*Request, error) {
 	}
 	most, err := model.Cost(p.Model, worst, false)
 	return &Request{clean, most, model.InBatch(most)}, err
+}
+
+// Question without tools, for which the coordinator has written everything itself.
+func (p Policy) Question(system, material, task string, schema json.RawMessage) (*Request, error) {
+	cached := &cache{Type: "ephemeral"}
+	content := make([]json.RawMessage, 0, 2)
+	for _, one := range []text{{Type: "text", Text: material, Cache: cached}, {Type: "text", Text: task}} {
+		raw, err := json.Marshal(one)
+		if err != nil {
+			return nil, err
+		}
+		content = append(content, raw)
+	}
+	asked := body{Model: p.Model, MaxTokens: maxTokens, System: []text{{Type: "text", Text: system, Cache: cached}},
+		Messages: []message{{Role: "user", Content: content}}, Cache: cached}
+	asked.Output.Effort, asked.Output.Format.Type, asked.Output.Format.Schema = p.Effort, "json_schema", schema
+	return p.priced(asked)
+}
+
+// JSON that an answer has by its schema. Without a complete one, it is an error.
+func (a *Answer) JSON(into any) error {
+	var found struct {
+		Stop    string `json:"stop_reason"`
+		Content []struct{ Type, Text string }
+	}
+	if err := json.Unmarshal(a.Message, &found); err != nil {
+		return err
+	}
+	if found.Stop != "end_turn" {
+		return fmt.Errorf("the model stopped with %s", found.Stop)
+	}
+	for _, one := range slices.Backward(found.Content) {
+		if one.Type == "text" {
+			return json.Unmarshal([]byte(one.Text), into)
+		}
+	}
+	return errors.New("the model gave no answer")
 }
 
 func (p Policy) cache(found *cache) error {

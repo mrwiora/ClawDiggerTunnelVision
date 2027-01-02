@@ -126,8 +126,7 @@ func endRequest(ctx context.Context, tx *sql.Tx, lease Lease) error {
 }
 
 func keepAnswer(ctx context.Context, tx *sql.Tx, lease Lease, at Place, data []byte) error {
-	result, err := tx.ExecContext(ctx, "INSERT INTO answers (job, part, step, data) SELECT id, ?, ?, ? FROM jobs "+
-		"WHERE id = ? AND lease = ? AND state = 'running' ON CONFLICT DO UPDATE SET data = excluded.data",
-		at.Part, at.Step, data, lease.Job, lease.number)
+	result, err := tx.ExecContext(ctx, "INSERT INTO answers (job, part, step, data) SELECT id, ?1, ?2, ?3 FROM jobs "+
+		"WHERE id = ?4 AND "+holds("?5")+" ON CONFLICT DO UPDATE SET data = excluded.data", at.Part, at.Step, data, lease.Job, lease.number)
 	return changed(result, err, ErrLeaseLost)
 }

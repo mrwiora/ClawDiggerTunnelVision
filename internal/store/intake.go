@@ -270,3 +270,16 @@ func (s *Store) Texts(ctx context.Context, language string) (map[string]string, 
 	}
 	return found, rows.Err()
 }
+
+// KeepTexts that a model has translated.
+func (s *Store) KeepTexts(ctx context.Context, language string, translated map[string]string) error {
+	return s.write(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		for text, translation := range translated {
+			if _, err := tx.ExecContext(ctx, "INSERT INTO texts (language, text, translation) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET translation = excluded.translation",
+				language, text, translation); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}

@@ -55,6 +55,7 @@ type review struct {
 	earlier  *store.Earlier
 	plan     engine.Plan
 	payer    *engine.Payer
+	small    *engine.Payer // for the guide
 	budget   *store.Budget // of the access token that has ordered it
 }
 
@@ -229,6 +230,7 @@ func (r *review) decide() error {
 		Store: w.Store, Claude: w.Claude, Lease: job.Lease, Limits: limits, Model: r.kept.Model, Now: w.Now, Batch: r.batched(),
 		Hurry: job.Requested || r.batched() && w.Now().Sub(r.kept.Batched) > batchPatience,
 	}
+	r.small = w.small(job.Lease, limits, forGuide)
 	return err
 }
 
@@ -264,12 +266,11 @@ func (r *review) task(ctx context.Context, repository *mirror.Repository) (engin
 	if err != nil {
 		return engine.Job{}, err
 	}
-	translated, err := w.Store.Texts(ctx, r.settings.Language)
-	if err != nil {
-		return engine.Job{}, err
-	}
 	task := engine.Job{Base: base, Head: job.Head, Settings: settings, Earlier: json.RawMessage("[]"), Unread: []string{},
-		Description: job.Title + "\n\n" + job.Body, Marker: r.kept.Marker, Texts: translated, CacheHour: r.batched()}
+		Description: job.Title + "\n\n" + job.Body, Marker: r.kept.Marker, CacheHour: r.batched()}
+	if w.repositories().Publishes(ctx, r.repository) {
+		task.Guide = w.Settings.GuideModel
+	}
 	if r.earlier, err = w.Store.Before(ctx, job); err != nil || r.earlier == nil {
 		return task, err
 	}
@@ -357,7 +358,7 @@ func (r *review) lead(ctx context.Context, repository *mirror.Repository, task e
 		return err
 	}
 	if err := w.Store.KeepReview(ctx, job.Lease, store.Review{Base: r.base, Unread: r.plan.Unread, Findings: result.Findings, Model: r.kept.Model,
-		Lines: result.Lines, Data: result.Review, Text: result.Text, Settings: shown}, w.repositories().Publishes(ctx, r.repository), w.Now()); err != nil {
+		Lines: result.Lines, Data: result.Review, Text: result.Text, Settings: shown, Guide: string(result.Guide)}, w.repositories().Publishes(ctx, r.repository), w.Now()); err != nil {
 		return err
 	}
 	slog.Info("reviewed", "job", job.Job, "name", r.label, "findings", result.Findings)
@@ -365,7 +366,14 @@ func (r *review) lead(ctx context.Context, repository *mirror.Repository, task e
 }
 
 // Plan decides whether the review begins now, before it costs anything.
-func (r *review) Plan(ctx context.Context, plan engine.Plan) error {
+func (r *review) Plan(ctx context.Context, plan engine.Plan) (map[string]string, error) {
+	if err := r.agree(ctx, plan); err != nil {
+		return nil, err
+	}
+	return r.texts(ctx)
+}
+
+func (r *review) agree(ctx context.Context, plan engine.Plan) error {
 	w, job := r.worker, r.job
 	if plan.Unread == nil {
 		plan.Unread = []string{}

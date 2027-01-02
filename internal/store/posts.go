@@ -20,7 +20,6 @@ type Post struct {
 	Data         []byte
 	Settings     []byte
 	Guide        string // as JSON, empty: nobody has asked the model, "null": it gave no answer
-	NewGuide     bool   // a person wants a new one
 	Attempts     int
 	Newer        bool  // a newer review of the pull request replaces it
 	Written      int64 // the last review before that stands in the pull request, 0: none
@@ -29,15 +28,15 @@ type Post struct {
 // NextPost that is ready, or nil. It stays the next one until it is finished or postponed, also after a restart.
 func (s *Store) NextPost(ctx context.Context, platform string, now time.Time) (*Post, error) {
 	found := &Post{}
-	err := s.db.QueryRowContext(ctx, `SELECT jobs.id, jobs.repository, name, repositories.number, jobs.number, head, target, data, settings, guide, new_guide,
+	err := s.db.QueryRowContext(ctx, `SELECT jobs.id, jobs.repository, name, repositories.number, jobs.number, head, target, data, settings, guide,
     posts.attempts, EXISTS (SELECT 1 FROM posts AS other JOIN jobs AS of ON of.id = other.job
         WHERE of.repository = jobs.repository AND of.number = jobs.number AND of.id > jobs.id),
     (SELECT COALESCE(MAX(of.id), 0) FROM posts AS other JOIN jobs AS of ON of.id = other.job
         WHERE of.repository = jobs.repository AND of.number = jobs.number AND of.id < jobs.id AND (other.state = 'done' OR other.verdict <> ''))
 FROM posts JOIN jobs ON jobs.id = posts.job JOIN reviews ON reviews.job = jobs.id JOIN repositories ON repositories.id = jobs.repository
-WHERE posts.state = 'waiting' AND posts.ready <= ? AND platform = ? AND key IS NOT NULL ORDER BY jobs.id LIMIT 1`, millis(now), platform).
+WHERE posts.state = 'waiting' AND new_guide = 0 AND posts.ready <= ? AND platform = ? AND key IS NOT NULL ORDER BY jobs.id LIMIT 1`, millis(now), platform).
 		Scan(&found.Job, &found.RepositoryID, &found.Repository, &found.Platform, &found.Number, &found.Head, &found.Target, &found.Data, &found.Settings,
-			&found.Guide, &found.NewGuide, &found.Attempts, &found.Newer, &found.Written)
+			&found.Guide, &found.Attempts, &found.Newer, &found.Written)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil //nolint:nilnil // described above
 	}
@@ -56,10 +55,60 @@ func (s *Store) EndPost(ctx context.Context, job int64, state, reason string) er
 	return err
 }
 
-// KeepGuide of the model, as JSON. The next attempts do not ask it again.
-func (s *Store) KeepGuide(ctx context.Context, job int64, guide string) error {
-	_, err := s.db.ExecContext(ctx, "UPDATE posts SET guide = ?, new_guide = 0 WHERE job = ?", guide, job)
-	return err
+// EarlierGuide is the last one that a model has written for an earlier review of this pull request, or empty.
+func (s *Store) EarlierGuide(ctx context.Context, post *Post) (guide string, err error) {
+	err = s.db.QueryRowContext(ctx, "SELECT guide FROM posts JOIN jobs ON jobs.id = posts.job WHERE repository = ? AND number = ? AND jobs.id < ? "+
+		"AND guide NOT IN ('', 'null') ORDER BY jobs.id DESC LIMIT 1", post.RepositoryID, post.Number, post.Job).Scan(&guide)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = nil
+	}
+	return guide, err
+}
+
+// GuideOrder is a finished review for which the model still has to write the guide.
+type GuideOrder struct {
+	Job
+	Base     string
+	Attempts int
+}
+
+// ClaimGuide gives the next order of this kind, or nil. It is given again if its worker disappears.
+func (s *Store) ClaimGuide(ctx context.Context, now time.Time, lease time.Duration) (*GuideOrder, error) {
+	var found *GuideOrder
+	err := s.write(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		var job, number int64
+		err := tx.QueryRowContext(ctx, "UPDATE posts SET guide_lease = guide_lease + 1, guide_until = ? WHERE job = (SELECT job FROM posts "+
+			"WHERE new_guide = 1 AND state = 'waiting' AND ready <= ? AND guide_until <= ? ORDER BY job LIMIT 1) RETURNING job, guide_lease",
+			millis(now.Add(lease)), millis(now), millis(now)).Scan(&job, &number)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		one := &GuideOrder{}
+		one.Lease = Lease{Job: job, number: -number}
+		if err := tx.QueryRowContext(ctx, "SELECT repository, number, head, target, title, body, base, posts.attempts FROM jobs JOIN posts ON posts.job = jobs.id WHERE jobs.id = ?", job).
+			Scan(&one.Repository, &one.Number, &one.Head, &one.Target, &one.Title, &one.Body, &one.Base, &one.Attempts); err != nil {
+			return err
+		}
+		found = one
+		return nil
+	})
+	return found, err
+}
+
+// FinishGuide keeps what the model has written, as JSON, and lets the result be written. An empty one keeps an earlier guide.
+func (s *Store) FinishGuide(ctx context.Context, lease Lease, guide string) error {
+	result, err := s.db.ExecContext(ctx, "UPDATE posts SET new_guide = 0, guide_until = 0, attempts = 0, guide = CASE WHEN ?1 <> '' THEN ?1 WHEN guide = '' THEN 'null' ELSE guide END "+
+		"WHERE job = ?2 AND guide_lease = -?3 AND new_guide = 1", guide, lease.Job, lease.number)
+	return changed(result, err, ErrLeaseLost)
+}
+
+// RetryGuide later, after a failure.
+func (s *Store) RetryGuide(ctx context.Context, lease Lease, ready time.Time) error {
+	result, err := s.db.ExecContext(ctx, "UPDATE posts SET guide_until = 0, attempts = attempts + 1, ready = ? WHERE job = ? AND guide_lease = -? AND new_guide = 1",
+		millis(ready), lease.Job, lease.number)
+	return changed(result, err, ErrLeaseLost)
 }
 
 // EarlierFix is what an earlier review has found fixed, as the engine has written it.
