@@ -251,18 +251,18 @@ func (w *writing) writeWhole(ctx context.Context) error {
 // Told says in words what a criterion is, how it stands and why. Unknown ones are empty, because only these words come from the
 // engine.
 func (c Criterion) Told(t texts.Texts) (name, state, note string) {
-	if criterionNames[c.Name] == "" || criterionStates[c.State] == "" {
+	name, state = openssf.Names[c.Name], openssf.States[c.State]
+	if name == "" || state == "" {
 		return "", "", ""
 	}
-	const most = 10
-	files := slices.Clone(c.Files[:min(len(c.Files), most)])
-	if more := len(c.Files) - most; more > 0 {
+	shown, more := openssf.FirstFiles(c.Files)
+	files := slices.Clone(shown)
+	if more > 0 {
 		files = append(files, t.Say("{} more", more))
 	}
 	note = strings.Join(files, ", ")
-	if text := criterionNotes[c.Note]; text != "" {
+	if text := openssf.Notes[c.Note]; text != "" {
 		note = strings.TrimSpace(t.Say(text) + " " + note)
 	}
-	sign, word, _ := strings.Cut(criterionStates[c.State], " ")
-	return t.Say(criterionNames[c.Name]), sign + " " + t.Say(word), note
+	return t.Say(name), stateSigns[c.State] + " " + t.Say(state), note
 }

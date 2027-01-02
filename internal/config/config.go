@@ -23,6 +23,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/characters"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/model"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/money"
 )
@@ -59,6 +60,33 @@ var (
 
 	groups = []string{"maintainers", "collaborators", "outside"}
 )
+
+// principleRules are the rules of the principles in the review rules for clean code.
+var principleRules = map[string]string{
+	"DRY": "CC-RED-01", "KISS": "CC-RED-02", "BOO": "CC-RED-03", "FCOI": "CC-RED-04", "IOSP": "CC-RED-05", "RCA": "CC-RED-06",
+	"SLA": "CC-ORA-01", "SRP": "CC-ORA-02", "SOC": "CC-ORA-03", "SCC": "CC-ORA-04", "ISP": "CC-YEL-01", "DIP": "CC-YEL-02",
+	"LSP": "CC-YEL-03", "POLA": "CC-YEL-04", "IHP": "CC-YEL-05", "OCP": "CC-GRN-01", "TDA": "CC-GRN-02", "LOD": "CC-GRN-03",
+	"IRD": "CC-BLU-01", "YAGNI": "CC-BLU-02", "COMP": "CC-BLU-03",
+}
+
+// RuleOf gives the ID of the rule for a principle.
+func RuleOf(principle string) string { return principleRules[principle] }
+
+// PrincipleOf is the abbreviation of the principle behind a clean code remark, empty for everything else. The model writes the
+// rule, and sometimes adds its name to the ID.
+//
+// @relation(REV-101, scope=function)
+func PrincipleOf(kind, rule string) string {
+	if kind == "clean_code" {
+		id := characters.First(characters.Strip(rule), len("CC-RED-01"))
+		for name, known := range principleRules {
+			if known == id {
+				return name
+			}
+		}
+	}
+	return ""
+}
 
 // Account of a person, by its number or by its name in lower case. Only one of them is set.
 type Account struct {
@@ -124,7 +152,8 @@ func statusIn(found block) (names []string) {
 }
 
 func containsFold(names []string, name string) bool {
-	return slices.ContainsFunc(names, func(other string) bool { return strings.EqualFold(other, name) })
+	name = characters.Fold(name)
+	return slices.ContainsFunc(names, func(other string) bool { return characters.Fold(other) == name })
 }
 
 // ScopeLimits say from when on a marker that links code to a requirement covers too much or too little.
@@ -329,7 +358,7 @@ func status(node *yaml.Node) (any, error) {
 	names := statusIn(found.(block))
 	for i, name := range names {
 		if containsFold(names[i+1:], name) {
-			return nil, fail(node, "the status '%s' is listed twice", strings.ToLower(name))
+			return nil, fail(node, "the status '%s' is listed twice", characters.Lower(characters.Fold(name)))
 		}
 	}
 	return found, nil

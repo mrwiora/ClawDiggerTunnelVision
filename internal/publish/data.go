@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/config"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/described"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/openssf"
 )
@@ -96,27 +97,11 @@ type Review struct {
 }
 
 // Criterion of the OpenSSF.
-type Criterion = openssf.Criterion
+type Criterion openssf.Criterion
 
-var principles = map[string]string{
-	"CC-RED-01": "DRY", "CC-RED-02": "KISS", "CC-RED-03": "BOO", "CC-RED-04": "FCOI", "CC-RED-05": "IOSP", "CC-RED-06": "RCA",
-	"CC-ORA-01": "SLA", "CC-ORA-02": "SRP", "CC-ORA-03": "SOC", "CC-ORA-04": "SCC", "CC-YEL-01": "ISP", "CC-YEL-02": "DIP",
-	"CC-YEL-03": "LSP", "CC-YEL-04": "POLA", "CC-YEL-05": "IHP", "CC-GRN-01": "OCP", "CC-GRN-02": "TDA", "CC-GRN-03": "LOD",
-	"CC-BLU-01": "IRD", "CC-BLU-02": "YAGNI", "CC-BLU-03": "COMP",
-}
+// principle is the abbreviation of the one behind a clean code remark.
+func (f Finding) principle() string { return config.PrincipleOf(f.Kind, f.Rule) }
 
-// principle is the abbreviation of the one behind a clean code remark, empty for everything else. The model writes the rule,
-// and sometimes adds its name to the ID.
-//
-// @relation(REV-101, scope=function)
-func (f Finding) principle() string {
-	rule := strings.TrimSpace(f.Rule)
-	const id = len("CC-RED-01")
-	if f.Kind != "clean_code" || len(rule) < id {
-		return ""
-	}
-	return principles[rule[:id]]
-}
 func principlePage(name string, german bool) string {
 	language := ""
 	if german {
