@@ -10,7 +10,9 @@ import (
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/money"
 )
 
-// The cases are from tests/test_go_claude.py.
+// The last version in Python wrote down the cases in testdata. They are fixed examples now and must not change.
+//
+// @relation(REV-014, scope=function)
 func TestCostAsRecorded(t *testing.T) {
 	data, err := os.ReadFile("testdata/costs.json")
 	if err != nil {
@@ -37,6 +39,7 @@ func TestCostAsRecorded(t *testing.T) {
 	}
 }
 
+// @relation(REV-026, scope=function)
 func TestEstimateAsRecorded(t *testing.T) {
 	data, err := os.ReadFile("testdata/estimates.json")
 	if err != nil {
@@ -76,6 +79,7 @@ func TestEstimateAsRecorded(t *testing.T) {
 	}
 }
 
+// @relation(REV-109, scope=function)
 func TestCost(t *testing.T) {
 	for _, name := range slices.Concat(Names, Small) { // without a price, a model has no effect on the limits
 		if got, err := Cost(name, Usage{Input: 1}, true); got < 1 || got > 5 || err != nil {

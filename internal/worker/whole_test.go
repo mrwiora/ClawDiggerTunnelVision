@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/engine"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/model"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/rights"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/store"
@@ -290,6 +291,7 @@ func TestTokenPaysEveryPart(t *testing.T) {
 	w.stands("done left", "done", "")
 }
 
+// @relation(REV-076, scope=function)
 func TestStopAtOnceWhileTheModelAnswers(t *testing.T) {
 	w := begin(t, "")
 	inner := w.steps(2)
@@ -311,6 +313,41 @@ func TestStopAtOnceWhileTheModelAnswers(t *testing.T) {
 	w.stands("left left", "skipped", store.Aborted)
 	if _, err := w.Store.ContinueWhole(t.Context(), 1, nil, w.now); !errors.Is(err, store.ErrUnknown) {
 		t.Error(err)
+	}
+}
+
+// @relation(REV-076, scope=function)
+func TestStopAtOnceTakesBackTheBatches(t *testing.T) {
+	for name, atOnce := range map[string]bool{"at once": true, "in time": false} {
+		t.Run(name, func(t *testing.T) {
+			w := begin(t, "")
+			w.T, w.script, w.ended = t, w.steps(3), map[string]bool{}
+			job := w.whole(store.Start{Batch: true})
+			w.next()
+			w.next()
+			w.stands("begun begun open", "waiting", "batch")
+			if err := w.Store.StopWhole(t.Context(), job, atOnce, w.now); err != nil {
+				t.Fatal(err)
+			}
+			if err := engine.Settle(t.Context(), w.Store, w, w.now); err != nil {
+				t.Fatal(err)
+			}
+			if !atOnce { // what has begun is finished
+				w.stands("begun begun left", "waiting", "")
+				if len(w.gone) != 0 {
+					t.Error("taken back:", w.gone)
+				}
+				return
+			}
+			if !reflect.DeepEqual(w.gone, []string{"b1", "b2"}) {
+				t.Error("taken back:", w.gone)
+			}
+			w.next()
+			w.stands("left left left", "skipped", store.Aborted)
+			if w.batches != 2 || len(w.asked) != 0 {
+				t.Error("it goes on", w.batches, len(w.asked))
+			}
+		})
 	}
 }
 

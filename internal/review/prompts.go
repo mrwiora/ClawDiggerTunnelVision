@@ -35,6 +35,8 @@ func prompt(name string, values ...string) string {
 }
 
 // rules are some of the files with review rules as one text.
+//
+// @relation(REV-028, scope=function)
 func rules(names ...string) string {
 	found := make([]string, len(names))
 	for i, name := range names {

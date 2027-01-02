@@ -9,7 +9,7 @@ import (
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/config"
 )
 
-// The case is from tests/test_go_settings.py, so that the file and the texts stay those of the Python service.
+// The last version in Python wrote down the case. It is a fixed example, so that the file and the texts do not change by accident.
 func TestAsRecorded(t *testing.T) {
 	data, err := os.ReadFile("testdata/starter.json")
 	if err != nil {

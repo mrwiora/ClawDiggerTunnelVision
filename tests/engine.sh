@@ -1,5 +1,5 @@
 #!/bin/bash
-# Lets the worker lead the review engine in its real container: tests/engine.sh IMAGE TEST, where TEST is from "go test -c ./internal/worker". There, the analysers run in their container.
+# Lets the worker lead the review engine in its real container: tests/engine.sh IMAGE TEST, where TEST is from "go test -c ./internal/worker". There, the analysers run in their container, and it also checks their rules.
 # @relation(REV-903, scope=file)
 set -euo pipefail
 image=$1
@@ -17,7 +17,7 @@ start() {  # start NAME FOLDER ARGUMENTS: as in compose.yml
 start "$name" "$folder/engine" -stream -timeout 3h clawdigger-engine
 start "$name-checkers" "$folder/checkers" clawdigger-checkers
 export CLAWDIGGER_ENGINE="$folder/engine/checkers.sock" CLAWDIGGER_CHECKERS="$folder/checkers/checkers.sock"
-(cd "$folder" && "$test" -test.run TestRealEngine -test.v | grep -v "level=\| INFO \| WARN \| ERROR ")
+(cd "$folder" && "$test" -test.run TestReal -test.v | grep -v "level=\| INFO \| WARN \| ERROR ")
 for one in "$name" "$name-checkers"; do
     [ "$(docker inspect "$one" --format '{{.State.Running}}')" = true ] || { echo "FAILED: the container has ended"; docker logs "$one"; exit 1; }
     if docker logs "$one" 2>&1 | grep "a bug\|^panic"; then docker logs "$one"; exit 1; fi

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Builds the overview page for GitHub Pages.
 
-@relation(DEL-010, scope=file)
+@relation(DEL-010, UR-006, scope=file)
 
 The page shows key figures on tiles. Every tile leads to a page with the
 details:

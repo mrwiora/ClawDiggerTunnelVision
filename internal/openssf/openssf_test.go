@@ -13,7 +13,9 @@ import (
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/texts"
 )
 
-// The cases are from tests/test_go_requirements.py.
+// The last version in Python wrote down the cases in testdata. They are fixed examples now and must not change.
+//
+// @relation(REV-134, REV-135, scope=function)
 func TestAsRecorded(t *testing.T) {
 	for _, one := range recipe.Cases[[]struct {
 		Kind, Text, Said, Fits string

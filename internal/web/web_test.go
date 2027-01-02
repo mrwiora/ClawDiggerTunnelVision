@@ -21,6 +21,7 @@ import (
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/platform"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/run"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/store"
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/view"
 )
 
 const password = "correct horse battery"
@@ -35,6 +36,7 @@ type world struct {
 	problem error // of the search
 	down    error // for everything else
 	hub     *httptest.Server
+	project *outside
 	account string // answer about the one who signs in
 	asked   []string
 }
@@ -98,7 +100,8 @@ func begin(t *testing.T, more string, repositories ...string) *world {
 	t.Cleanup(func() { _ = listener.Close() })
 	go func() { _ = http.Serve(listener, behind.Web()) }() //nolint:gosec // ends with the test
 	settings.URL = w.hub.URL
-	w.page = must(New(settings, w.hub.Client(), func() time.Time { return w.now }))
+	w.project = &outside{hub: w.hub.Client().Transport}
+	w.page = must(New(settings, &http.Client{Transport: w.project}, func() time.Time { return w.now }))
 	return w
 }
 
@@ -187,6 +190,7 @@ const nasty = `{"verdict":"open","findings":[{"kind":"clean_code","rule":"CC-RED
 	`"reports":[{"tool":"ruff","files":2,"state":"ran","messages":[{"tool":"ruff","path":"a.py","line":2,"rule":"F401","text":"<img src=x>"}]},{"tool":"bandit","files":1,"state":"not installed","messages":[]}],` +
 	`"requirements":["REQ-1 <x>"],"criteria":[],"model":"m"}`
 
+// @relation(REV-091, REV-124, scope=function)
 func TestOnlyPeopleWithASession(t *testing.T) {
 	w := begin(t, "")
 	for _, path := range []string{"/", "/repositories", "/repositories/a/b", "/consumption", "/jobs/1", "/tokens", "/events", "/nothing"} {
@@ -314,6 +318,7 @@ func TestDoor(t *testing.T) {
 	}
 }
 
+// @relation(REV-040, REV-085, REV-101, scope=function)
 func TestPages(t *testing.T) {
 	w := begin(t, "")
 	w.signIn()
@@ -390,6 +395,7 @@ func TestEventsTellOfChanges(t *testing.T) {
 	}
 }
 
+// @relation(REV-072, REV-085, scope=function)
 func TestOrders(t *testing.T) {
 	w := begin(t, "")
 	w.signIn()
@@ -509,6 +515,7 @@ func TestTokens(t *testing.T) {
 	w.hasNot(w.get("/tokens"), "Other")
 }
 
+// @relation(REV-952, scope=function)
 func TestLanguageAndColours(t *testing.T) {
 	w := begin(t, "")
 	w.signIn()
@@ -544,6 +551,165 @@ func TestLanguageAndColours(t *testing.T) {
 	w.has(page.text, `data-theme="dark"`)
 	page = w.send("GET", "/", "", func(r *http.Request) { r.Header.Set("Cookie", w.cookie+"; "+themeCookie+`="><script>`) })
 	w.has(page.text, `data-theme="auto"`)
+}
+
+// @relation(REV-093, scope=function)
+func TestTimeUntilALimitStartsAnew(t *testing.T) {
+	now := time.Date(2027, 1, 20, 12, 0, 0, 0, time.Local)
+	for _, one := range []struct {
+		name           string
+		left           time.Duration
+		english, other string
+	}{
+		{"5 hours", 85 * time.Minute, "(in 1h 25m)", "(in 1h 25m)"}, {"5 hours", 5 * time.Second, "(in 1m)", "(in 1m)"}, {"5 hours", time.Hour, "(in 1h 0m)", "(in 1h 0m)"},
+		{"week", 6*24*time.Hour + 3*time.Hour - 30*time.Second, "(in 6d 3h 0m)", "(in 6d 3h 0m)"}, {"month", 12 * 24 * time.Hour, "(in 12 days)", "(in 12 Tagen)"},
+		{"month", 24 * time.Hour, "(in 1 day)", "(in 1 Tag)"}, {"month", 13 * time.Hour, "(in 1 day)", "(in 1 Tag)"}, {"month", 20 * time.Minute, "(in 20m)", "(in 20m)"},
+	} {
+		resets := now.Add(one.left)
+		for language, want := range map[string]string{"en": one.english, "de": one.other} {
+			if got := (&frame{Language: language, now: now}).Left(view.Limit{Name: one.name, Resets: &resets}); got != want {
+				t.Errorf("%s, %v: %s instead of %s", one.name, one.left, got, want)
+			}
+		}
+	}
+}
+
+// @relation(REV-048, scope=function)
+func TestWhatRanInARepository(t *testing.T) {
+	w := begin(t, "web: {open_to_everyone: true}\n")
+	ctx := t.Context()
+	w.has(w.get("/repositories/a/b"), "Nothing has run yet.")
+	w.reviewed(1, nasty)
+	w.reviewed(2, nasty)
+	const evil = "<b>evil"
+	for i, one := range []store.Order{{Number: 3, Comment: 70, Deep: true}, {Number: 4}} { // by a comment, and on the web page
+		one.Repository, one.Head, one.Requested, one.Ready = 1, "x", true, w.now
+		if _, _, err := w.store.Add(ctx, one, w.now); err != nil {
+			t.Fatal(err)
+		}
+		job := must(w.store.Claim(ctx, w.now, time.Hour))
+		if err := errors.Join(w.store.Spend(ctx, job.Lease, store.Used{Model: "claude-opus-5-6"}, 4*store.Dollar, w.now), w.store.Spend(ctx, job.Lease, store.Used{Model: "claude-haiku-5-5"}, store.Dollar/4, w.now),
+			w.store.Finish(ctx, job.Lease, "done", "")); err != nil {
+			t.Fatal(i, err)
+		}
+	}
+	if err := errors.Join(w.store.FinishCommand(ctx, 1, 70, 3, "review deep", "mole", "", w.now), w.store.FinishCommand(ctx, 1, 71, 3, "help", evil, "", w.now),
+		w.store.FinishCommand(ctx, 1, 72, 3, "help", evil, "", w.now)); err != nil {
+		t.Fatal(err)
+	}
+	page := w.get("/repositories/a/b")
+	cells := func(name, author, times string, rest ...string) {
+		t.Helper()
+		row := `<tr><th scope="row">` + name + `</th><td data-label="Started by:">` + author + `</td><td class="right" data-label="Times:">` + times + `</td><td data-label="Models:">` + strings.Join(rest, "")
+		w.has(page, row)
+	}
+	const both = `<span class="line">claude-opus-5-6: 1 ×, 4.00 $</span><br><span class="line">claude-haiku-5-5: 1 ×, 0.25 $</span></td><td class="right" data-label="Cost:">4.25 $`
+	cells("automatic review", "ClawDigger", "2", `<span class="line">claude-sonnet-5-6: 2 ×, 3.00 $</span></td><td class="right" data-label="Cost:">3.00 $`)
+	cells("<code>review deep</code>", "mole", "1", both)
+	cells("<code>review</code>", "web page", "1", both)
+	cells("<code>help</code>", "&lt;b&gt;evil", "2", "none")
+	// The list of repositories has those where the service is active, with their cost.
+	list := w.get("/repositories")
+	w.has(list, "11.50 $", `href="/repositories/a/b"`)
+}
+
+// @relation(REV-072, scope=function)
+func TestWhichReviewsCanBeStarted(t *testing.T) {
+	for name, one := range map[string]struct {
+		order  store.Order
+		change func(*world, *store.Job) error // of one that has begun to run
+		can    bool
+	}{
+		"waits for pushes": {store.Order{}, nil, true}, "on request": {store.Order{Requested: true}, nil, false},
+		"next attempt": {store.Order{}, func(w *world, job *store.Job) error {
+			return w.store.Retry(w.Context(), job.Lease, w.now.Add(time.Hour), "down")
+		}, true},
+		"batch": {store.Order{}, func(w *world, job *store.Job) error {
+			return errors.Join(w.store.Keep(w.Context(), job.Lease, store.Kept{Model: "m", Marker: "x", Batched: w.now}), w.store.Postpone(w.Context(), job.Lease, w.now.Add(time.Minute), "the answer comes in a batch"))
+		}, true},
+		"merge conflict": {store.Order{}, func(w *world, job *store.Job) error {
+			return w.store.Postpone(w.Context(), job.Lease, w.now.Add(time.Minute), store.Conflict)
+		}, true},
+		"limit": {store.Order{}, func(w *world, job *store.Job) error {
+			return w.store.Postpone(w.Context(), job.Lease, w.now.Add(time.Hour), store.LimitMark+"0.50 $ are left")
+		}, false},
+		"runs": {store.Order{}, func(*world, *store.Job) error { return nil }, false},
+		"paused": {store.Order{}, func(w *world, job *store.Job) error {
+			return errors.Join(w.store.Retry(w.Context(), job.Lease, w.now.Add(time.Hour), "down"), w.store.Pause(w.Context(), 1, w.now))
+		}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := begin(t, "web: {open_to_everyone: true}\n")
+			order := one.order
+			order.Repository, order.Number, order.Head, order.Title, order.Ready = 1, 5, "abc", "T", w.now
+			if one.change == nil {
+				order.Ready = w.now.Add(5 * time.Minute)
+			}
+			id, _, err := w.store.Add(t.Context(), order, w.now)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if one.change != nil {
+				if err := one.change(w, must(w.store.Claim(t.Context(), w.now, time.Hour))); err != nil {
+					t.Fatal(err)
+				}
+			}
+			address := fmt.Sprintf("/jobs/%d", id)
+			for _, path := range []string{"/", address} {
+				page := w.get(path)
+				if strings.Contains(page, `method="post" action="`+address+`"`) != one.can || strings.Contains(page, "Start now") != one.can {
+					t.Errorf("%s: the button is %v", path, !one.can)
+				}
+				w.hasNot(page, store.LimitMark)
+			}
+			if !one.can {
+				return
+			}
+			if got := w.send("POST", address, "action=start", nil); got.status != 303 {
+				t.Error(got)
+			}
+			latest := must(w.store.Latest(t.Context(), 1, 5))
+			if !latest.Requested || latest.Head != "abc" {
+				t.Errorf("%+v", latest)
+			}
+			if job, err := w.store.Claim(t.Context(), w.now, time.Hour); job == nil || err != nil {
+				t.Error("it does not start at once", err)
+			}
+		})
+	}
+}
+
+// @relation(REV-076, scope=function)
+func TestBothWaysToStop(t *testing.T) {
+	for action, want := range map[string]string{"stop": store.Stopped, "abort": store.Aborted} {
+		w := begin(t, "web: {open_to_everyone: true}\n")
+		ctx := t.Context()
+		job := w.offer(1, 1)
+		if err := w.store.StartWhole(ctx, job, store.Start{At: w.now, Batch: true}, func(m store.Money) store.Money { return m / 2 }, w.now); err != nil {
+			t.Fatal(err)
+		}
+		w.hasNot(w.get("/repositories/a/b"), "Stop at once") // nothing has begun that could be given up
+		held := must(w.store.Claim(ctx, w.now, time.Hour))
+		wide := store.Limit{Amount: 99 * store.Dollar}
+		if verdict, err := w.store.BeginPart(ctx, held.Lease, 1, store.Dollar, store.Limits{FiveHours: wide, Week: wide, Month: wide, MonthStartsOn: 1}, w.now); err != nil || !verdict.Start {
+			t.Fatal(verdict, err)
+		}
+		if err := w.store.Ordered(ctx, held.Lease, store.Batch{ID: "b1", Job: job, Model: "m"}, store.Dollar, store.Place{Part: store.AnswersOf(1)}, []byte(`{"batch":"b1"}`)); err != nil {
+			t.Fatal(err)
+		}
+		page := w.get("/repositories/a/b")
+		w.has(page, fmt.Sprintf(`<button name="action" value="stop-%d">Stop</button><button name="action" value="abort-%d">Stop at once</button><span class="info" tabindex="0" role="button" aria-label="What is the difference?"`, job, job),
+			"<strong>Stop:</strong> No new part begins.", "<strong>Stop at once:</strong> Parts that have begun are given up, too.", "Waiting batches are taken back")
+		if got := w.send("POST", "/repositories/a/b", fmt.Sprintf("action=%s-%d", action, job), nil); got.status != 303 {
+			t.Error(got)
+		}
+		if state := must(w.store.Whole(ctx, job)); state.Ended != want {
+			t.Errorf("%s: %+v", action, state)
+		}
+		if gone := must(w.store.Abandoned(ctx)); (len(gone) == 1) != (action == "abort") {
+			t.Error(action, "takes back", gone)
+		}
+	}
 }
 
 func TestWithoutASignIn(t *testing.T) {

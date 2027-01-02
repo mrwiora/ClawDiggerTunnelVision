@@ -28,6 +28,7 @@ import (
 // Every open page holds a connection.
 const connections = 200
 
+// @relation(REV-117, scope=function)
 func main() {
 	file := flag.String("config", "/etc/clawdigger/clawdigger.yml", "settings file")
 	address, port := flag.String("address", "127.0.0.1", "IP address to listen on"), flag.Int("port", 8080, "port to listen on")

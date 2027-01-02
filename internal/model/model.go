@@ -2,7 +2,9 @@
 // others are not possible.
 package model
 
-// Names of the models for reviews. tests/test_go_settings.py compares them with the Python service.
+// Names of the models for reviews.
+//
+// @relation(REV-016, REV-109, scope=line)
 var Names = []string{"claude-sonnet-5-6", "claude-sonnet-5-5", "claude-opus-5-6", "claude-opus-5-5", "claude-fable-5-2"}
 
 // Small models only write the reviewer's guide.

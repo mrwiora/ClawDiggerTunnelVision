@@ -441,6 +441,7 @@ func TestTools(t *testing.T) {
 	}
 }
 
+// @relation(REV-097, scope=function)
 func TestPageForTryingItOut(t *testing.T) {
 	folder := t.TempDir()
 	for _, name := range []string{"swagger-ui.css", "swagger-ui-bundle.js"} {

@@ -18,7 +18,8 @@ import (
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/snapshot"
 )
 
-// kept is the form in which tests/test_go_kicad.py writes down long texts.
+// kept is the form in which the cases in testdata have long texts. The last version in Python wrote them down. They are fixed examples
+// now and must not change.
 func kept(text string) string {
 	if count := utf8.RuneCountInString(text); count > 250 {
 		return fmt.Sprintf("%d %x", count, sha256.Sum256([]byte(text)))
@@ -132,7 +133,7 @@ func TestChangesAsRecorded(t *testing.T) {
 	}](t, "testdata/changes.json")
 	folder, names := recipe.Build(t, cases.Recipe)
 	if !reflect.DeepEqual(names, cases.Names) {
-		t.Fatal("other commits than in Python")
+		t.Fatal("other commits than in the cases")
 	}
 	must := func(err error) {
 		t.Helper()

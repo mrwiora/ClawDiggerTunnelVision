@@ -37,7 +37,7 @@ func open(t *testing.T, folder string, names []string, which view) *Snapshot {
 	return s
 }
 
-// latin is the form in which Python writes bytes, see recipe.
+// latin is the form in which the cases have bytes, see recipe.
 func latin(data []byte) string {
 	out := make([]rune, len(data))
 	for i, one := range data {
@@ -54,7 +54,7 @@ func shown(paths []string) []string {
 	return out
 }
 
-// The cases are from tests/test_go_snapshot.py.
+// The last version in Python wrote down the cases in testdata. They are fixed examples now and must not change.
 func TestAsRecorded(t *testing.T) {
 	cases := recipe.Cases[struct {
 		Recipe []recipe.Commit
@@ -71,7 +71,7 @@ func TestAsRecorded(t *testing.T) {
 	}](t, "testdata/views.json")
 	folder, names := recipe.Build(t, cases.Recipe)
 	if !reflect.DeepEqual(names, cases.Names) {
-		t.Fatal("other commits than in Python")
+		t.Fatal("other commits than in the cases")
 	}
 	for i, one := range cases.Views {
 		s := open(t, folder, names, one.View)

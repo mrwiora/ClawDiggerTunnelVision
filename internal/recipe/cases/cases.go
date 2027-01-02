@@ -1,5 +1,5 @@
-// Package cases has the repositories of tests/test_go_requirements.py, with what Python says about them. Nothing but tests uses
-// it.
+// Package cases has small repositories, with what the last version in Python has found in them. They are fixed examples. Nothing but
+// tests uses it.
 package cases
 
 import (
@@ -47,7 +47,7 @@ func (s Settings) ScopeLimits() config.ScopeLimits {
 // Texts in the language of the settings.
 func (s Settings) Texts() texts.Texts { return texts.New(s.Language, nil) }
 
-// Told is what Python says.
+// Told is what has to be found.
 type Told struct {
 	Problems, Tree, Status, Scopes, Sizes, Usages string
 	Trees, Error                                  bool
@@ -91,7 +91,7 @@ func Open(t *testing.T, folder string, names []string, which View) *snapshot.Sna
 	return s
 }
 
-// Same compares a list with what Python has kept of it: everything or a hash.
+// Same compares a list with what the case has of it: everything or a hash.
 func Same(t *testing.T, what string, lines []string, want string) {
 	t.Helper()
 	text := strings.Join(lines, "\n")

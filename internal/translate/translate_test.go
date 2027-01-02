@@ -45,7 +45,6 @@ func TestTexts(t *testing.T) {
 	}
 }
 
-// The cases are those of tests/test_publish.py, test_language_and_fixed_findings and of the Python service.
 func TestWhatFits(t *testing.T) {
 	for _, one := range []struct {
 		text, translated string

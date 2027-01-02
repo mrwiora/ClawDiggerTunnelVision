@@ -60,6 +60,8 @@ type Client struct {
 }
 
 // NewClient for the GitHub with this web page.
+//
+// @relation(REV-035, scope=function)
 func NewClient(url string, appID int64, tokens Tokens) *Client {
 	graphql := url + "/api/graphql"
 	if url == publicURL {
@@ -363,6 +365,8 @@ func (c *Client) MergeBase(ctx context.Context, name, branch, head string) (stri
 // Group of a person by the role in the repository. Without a clear answer: Outside.
 //
 // The account has to be the one that was seen, because somebody else can take over a name.
+//
+// @relation(REV-113, scope=function)
 func (c *Client) Group(ctx context.Context, name, login string, account int64) (string, error) {
 	if login == "" || account == 0 { // the account is gone
 		return platform.Outside, nil
