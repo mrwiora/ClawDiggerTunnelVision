@@ -220,8 +220,8 @@ func (s *Store) Request(ctx context.Context, lease Lease, most Money, limits Lim
 		if err != nil {
 			return err
 		}
-		verdict, err = checked(ctx, tx, state, most, lease.Job, "SELECT COALESCE(SUM(most), 0) FROM requests JOIN jobs ON jobs.id = job "+
-			"WHERE NOT (job = ?1 AND requests.lease = ?4) AND at > ?5 AND "+inScope, true, now,
+		verdict, err = checked(ctx, tx, state, most, lease.Job, "SELECT COALESCE(SUM(most), 0) FROM (SELECT job, most FROM requests "+
+			"WHERE NOT (job = ?1 AND lease = ?4) AND at > ?5 UNION ALL SELECT job, most FROM batches) JOIN jobs ON jobs.id = job WHERE "+inScope, true, now,
 			lease.number, millis(now.Add(-RequestLife)))
 		if err != nil || !verdict.Start {
 			return err
@@ -270,25 +270,30 @@ func decide(state []Window, needed Money, others []Money, beyond bool, now time.
 // Spend records what a request has cost, 0 if it has failed. It also counts if the worker has lost its job, because it is paid anyway.
 func (s *Store) Spend(ctx context.Context, lease Lease, model string, cost Money, now time.Time) error {
 	if cost < 0 {
-		return errors.New("the cost is negative")
+		return errNegative
 	}
 	return s.write(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, "INSERT INTO spending (at, job, model, cost) VALUES (?, ?, ?, ?)",
-			millis(now), lease.Job, model, cost); err != nil {
+		if err := spend(ctx, tx, lease.Job, model, cost, now); err != nil {
 			return err
 		}
-		for _, window := range rolling {
-			if _, err := tx.ExecContext(ctx, `
+		return endRequest(ctx, tx, lease)
+	})
+}
+
+func spend(ctx context.Context, tx *sql.Tx, job int64, model string, cost Money, now time.Time) error {
+	if _, err := tx.ExecContext(ctx, "INSERT INTO spending (at, job, model, cost) VALUES (?, ?, ?, ?)", millis(now), job, model, cost); err != nil {
+		return err
+	}
+	for _, window := range rolling {
+		if _, err := tx.ExecContext(ctx, `
 INSERT INTO windows (name, began, used) VALUES (?1, ?2, ?3) ON CONFLICT (name) DO UPDATE SET
     used = CASE WHEN ?2 >= began + ?4 THEN ?3 ELSE used + ?3 END,
     began = CASE WHEN ?2 >= began + ?4 THEN ?2 ELSE began END`,
-				window.name, millis(now), cost, window.length.Milliseconds()); err != nil {
-				return err
-			}
+			window.name, millis(now), cost, window.length.Milliseconds()); err != nil {
+			return err
 		}
-		_, err := tx.ExecContext(ctx, "DELETE FROM requests WHERE job = ? AND lease = ?", lease.Job, lease.number)
-		return err
-	})
+	}
+	return nil
 }
 
 // Cost of a job so far.

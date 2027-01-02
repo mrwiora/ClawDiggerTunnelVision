@@ -122,6 +122,15 @@ CREATE TABLE answers (
     data BLOB NOT NULL,
     PRIMARY KEY (job, part, step)
 ) STRICT, WITHOUT ROWID;
+-- Batches whose cost is not known yet, and what each costs at most. That counts for the limits until then. The model can
+-- answer also if the batch was taken back, or if its job has ended, and then it costs money all the same.
+CREATE TABLE batches (
+    batch TEXT PRIMARY KEY,
+    job INTEGER NOT NULL REFERENCES jobs (id),
+    model TEXT NOT NULL,
+    most INTEGER NOT NULL CHECK (most > 0),
+    taken_back INTEGER NOT NULL DEFAULT 0
+) STRICT, WITHOUT ROWID;
 -- What requests to the model cost at most that are under way. Each belongs to a lease, because one of a worker that has
 -- lost its job can still be answered, and then costs money.
 CREATE TABLE requests (
