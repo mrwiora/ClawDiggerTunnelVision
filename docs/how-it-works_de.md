@@ -100,6 +100,7 @@ flowchart LR
     you["Du, im Browser"] --> web["web: die Webseite"]
     web <-->|"Ergebnisse und Aufträge"| service["service: plant und schreibt Reviews"]
     service <-->|"Dateien, Befunde, Fragen an Claude"| engines["engine-1 bis engine-4: machen die Reviews, kein Netzwerk"]
+    service <-->|"Dateien, Meldungen"| checkers["checkers: startet die Analysewerkzeuge, kein Netzwerk"]
     service <-->|"bittet um einen Ausweis und fragt Claude"| broker["broker: hat die Schlüssel"]
     service <-->|"liest und schreibt mit dem Ausweis"| github["GitHub"]
     broker -->|"holt den Ausweis"| github
@@ -107,9 +108,10 @@ flowchart LR
 ```
 
 - **`service`** entscheidet alles und hat als einziger Zugriff auf die Datenbank. Auch die Webseite fragt ihn.
-- **`engine-1` bis `engine-4`** machen jeweils ein Review auf einmal. Sie lesen den Code und starten die Analysewerkzeuge. Jede
+- **`engine-1` bis `engine-4`** machen jeweils ein Review auf einmal. Sie lesen den Code. Jede
   Datei und jede Antwort von Claude bekommen sie von `service`. Normalerweise arbeiten zwei gleichzeitig, und du kannst
   [das ändern](installation_de.md#mehrere-reviews-gleichzeitig).
+- **`checkers`** startet die Analysewerkzeuge für alle Reviews, eines nach dem anderen.
 - **`broker`** hat die Schlüssel, siehe den nächsten Abschnitt.
 - Zwei weitere Container laufen nur, wenn du willst: `api` für [Programme und Sprachmodelle](installation_de.md#api-und-mcp-server)
   und `webhook` für [Nachrichten von GitHub](installation_de.md#webhooks).

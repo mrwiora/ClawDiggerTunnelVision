@@ -37,7 +37,7 @@ type former struct {
 	old     *sql.DB
 	tx      *sql.Tx
 	folder  string
-	numbers map[string]int64 // of the repositories here, by their names there
+	numbers map[string]int64 // of the repositories here, by their names there in lower case
 	taken   Taken
 }
 
@@ -102,7 +102,10 @@ func (f *former) all(ctx context.Context, platform string) error {
 		what, from, into string
 		change           func([]any) []any
 	}{
-		{"jobs", `SELECT repository, id, number, head, target, title, description, requested, force, deep, author_group, COALESCE(comment, 0),
+		{"jobs", `SELECT repository, id, number, head, target, title, description,
+    -- A commit has one automatic job. With another spelling of the repository, there could be two.
+    requested OR EXISTS (SELECT 1 FROM jobs AS other WHERE lower(other.repository) = lower(jobs.repository) AND other.repository <> jobs.repository
+        AND other.number = jobs.number AND other.head = jobs.head AND other.requested = 0 AND other.id < jobs.id), force, deep, author_group, COALESCE(comment, 0),
     CASE WHEN state NOT IN ('offered', 'waiting', 'running', 'batch') THEN state WHEN number = 0 THEN 'skipped' ELSE 'waiting' END,
     IIF(number = 0 AND state IN ('offered', 'waiting', 'running', 'batch'), ?1, reason),
     CAST(created * 1000 AS INTEGER), id, CAST(ready_at * 1000 AS INTEGER), model,
@@ -148,7 +151,7 @@ func noRepository(row []any) []any { return row[1:] }
 // deactivated, but not their jobs and costs.
 func (f *former) repositories(ctx context.Context, platform string) error {
 	rows, err := f.old.QueryContext(ctx, "SELECT name, CAST(first_seen * 1000 AS INTEGER), comments_until, 1 FROM repositories "+
-		"UNION ALL SELECT repository, CAST(MIN(created) * 1000 AS INTEGER), '', 0 FROM jobs WHERE repository NOT IN (SELECT name FROM repositories) GROUP BY repository ORDER BY name")
+		"UNION ALL SELECT MIN(repository), CAST(MIN(created) * 1000 AS INTEGER), '', 0 FROM jobs WHERE lower(repository) NOT IN (SELECT lower(name) FROM repositories) GROUP BY lower(repository) ORDER BY name")
 	if err != nil {
 		return err
 	}
@@ -168,7 +171,7 @@ func (f *former) repositories(ctx context.Context, platform string) error {
 		} else if err != nil {
 			return err
 		}
-		f.numbers[name] = id
+		f.numbers[strings.ToLower(name)] = id // the spelling can have changed
 	}
 	return rows.Err()
 }
@@ -202,7 +205,7 @@ func (f *former) copy(ctx context.Context, from, into string, change func([]any)
 			return 0, err
 		}
 		name, _ := row[0].(string)
-		number, known := f.numbers[name]
+		number, known := f.numbers[strings.ToLower(name)]
 		if !known {
 			continue
 		}
@@ -235,7 +238,7 @@ func (f *former) spending(ctx context.Context) error {
 		if err := rows.Scan(&name, &job, &at, &by.Model, &by.Input, &by.Output, &dollars); err != nil {
 			return err
 		}
-		if _, known := f.numbers[name]; !known {
+		if _, known := f.numbers[strings.ToLower(name)]; !known {
 			continue
 		}
 		if dollars < 0 || dollars > math.MaxInt32 || math.IsNaN(dollars) {
