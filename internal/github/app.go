@@ -222,10 +222,16 @@ func (a *App) Name(ctx context.Context) (string, error) {
 	return a.name, nil
 }
 
-// Repositories in which the app is installed, with their default branches.
-func (a *App) Repositories(ctx context.Context) (map[string]string, error) {
+// Installed repository.
+type Installed struct {
+	Number int64 // never changes, unlike the name
+	Branch string
+}
+
+// Repositories in which the app is installed, by name.
+func (a *App) Repositories(ctx context.Context) (map[string]Installed, error) {
 	rights := Permissions{"metadata": "read"}
-	found := map[string]string{}
+	found := map[string]Installed{}
 	for page := 1; page <= maxPages; page++ {
 		var all []installation
 		if err := a.call(ctx, http.MethodGet, fmt.Sprintf("/app/installations?per_page=100&page=%d", page), "", nil, &all); err != nil {
@@ -250,10 +256,11 @@ func (a *App) Repositories(ctx context.Context) (map[string]string, error) {
 	return nil, &Error{Text: "the GitHub App has too many installations"}
 }
 
-func (a *App) addRepositories(ctx context.Context, token Token, found map[string]string) error {
+func (a *App) addRepositories(ctx context.Context, token Token, found map[string]Installed) error {
 	for page := 1; page <= maxPages; page++ {
 		var answer struct {
 			Repositories []struct {
+				ID            int64  `json:"id"`
 				FullName      string `json:"full_name"`
 				DefaultBranch string `json:"default_branch"`
 			}
@@ -264,7 +271,7 @@ func (a *App) addRepositories(ctx context.Context, token Token, found map[string
 		}
 		for _, one := range answer.Repositories {
 			if repository.Valid(one.FullName) {
-				found[one.FullName] = one.DefaultBranch
+				found[one.FullName] = Installed{one.ID, one.DefaultBranch}
 			}
 		}
 		if len(answer.Repositories) < 100 {

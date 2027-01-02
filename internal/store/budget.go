@@ -55,7 +55,8 @@ type Verdict struct {
 	Start  bool
 	Ready  time.Time
 	Reason string
-	Hard   bool // no command helps
+	Hard   bool   // no command helps
+	Window string // name of the one that has no room
 }
 
 // The windows that begin with a request, by their names in the database.
@@ -104,7 +105,8 @@ func windows(ctx context.Context, db querier, limits Limits, now time.Time) ([]W
 		window := Window{Name: one.Name, Limit: one.Limit, Resets: begin.AddDate(0, 1, 0), scope: one}
 		query := "SELECT COALESCE(SUM(cost), 0) FROM spending WHERE at >= ?1"
 		if one.Repository != 0 || one.Payer != "" {
-			query = "SELECT COALESCE(SUM(cost), 0) FROM jobs JOIN spending ON job = jobs.id WHERE at >= ?1 AND " + inScope
+			query = "SELECT COALESCE(SUM(cost), 0) FROM spending JOIN jobs ON jobs.id = job WHERE at >= ?1 AND (?2 = 0 OR repository = ?2) " +
+				"AND (?3 = '' OR spending.payer = ?3)"
 		}
 		if err := db.QueryRowContext(ctx, query, millis(begin), one.Repository, one.Payer).Scan(&window.Used); err != nil {
 			return nil, err
@@ -132,6 +134,10 @@ func windowsFor(ctx context.Context, db querier, limits Limits, order Order, now
 
 // inScope chooses the jobs that a budget is for, with the repository as the second value and the payer as the third one.
 const inScope = "(?2 = 0 OR repository = ?2) AND (?3 = '' OR payer = ?3)"
+
+// restOfJob is what a job will probably still cost. One that somebody has asked for does not wait for batches any more. From
+// then on it costs the whole price, and nobody knows which part of it is done. So this is rather too much than too little.
+const restOfJob = "MAX(0, estimate * IIF(batched > 0 AND requested, 2, 1) - (SELECT COALESCE(SUM(cost), 0) FROM spending WHERE job = jobs.id))"
 
 // checked fits needed into the windows. For each of them, others gives a query for what is reserved by others within its
 // scope, with job as the first value.
@@ -183,8 +189,7 @@ func (s *Store) Begin(ctx context.Context, lease Lease, estimate Money, limits L
 		if err != nil {
 			return err
 		}
-		needed, others := estimate, "SELECT COALESCE(SUM(MAX(0, estimate - (SELECT COALESCE(SUM(cost), 0) FROM spending "+
-			"WHERE job = jobs.id))), 0) FROM jobs WHERE id <> ?1 AND estimate > 0 AND state IN ('waiting', 'running') AND "+inScope
+		needed, others := estimate, "SELECT COALESCE(SUM("+restOfJob+"), 0) FROM jobs WHERE id <> ?1 AND estimate > 0 AND state IN ('waiting', 'running') AND "+inScope
 		if hasBegun {
 			needed, others = max(0, estimate-paid), ""
 		}
@@ -246,15 +251,15 @@ func decide(state []Window, needed Money, others []Money, beyond bool, now time.
 		left := window.Amount - window.Used
 		switch {
 		case needed > window.Amount:
-			return Verdict{Hard: window.Hard, Reason: fmt.Sprintf("%s are needed, and the whole limit is %s (%s)", needed, window.Amount, window.Name)}
+			return Verdict{Hard: window.Hard, Window: window.Name, Reason: fmt.Sprintf("%s are needed, and the whole limit is %s (%s)", needed, window.Amount, window.Name)}
 		case needed > left:
 			if verdict.Start || window.Resets.After(verdict.Ready) {
-				verdict.Ready = window.Resets
+				verdict.Ready, verdict.Window = window.Resets, window.Name
 				verdict.Reason = fmt.Sprintf("%s are needed, and %s are left (%s)", needed, max(0, left), window.Name)
 			}
 		case needed > left-others[i]:
 			if ready := now.Add(Poll); verdict.Start || ready.After(verdict.Ready) {
-				verdict.Ready = ready
+				verdict.Ready, verdict.Window = ready, window.Name
 				verdict.Reason = fmt.Sprintf("other reviews may need the rest of a limit (%s)", window.Name)
 			}
 		default:
@@ -272,15 +277,17 @@ func (s *Store) Spend(ctx context.Context, lease Lease, model string, cost Money
 		return errNegative
 	}
 	return s.write(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		if err := spend(ctx, tx, lease.Job, model, cost, now); err != nil {
+		if err := spend(ctx, tx, lease.Job, sql.NullString{}, model, cost, now); err != nil {
 			return err
 		}
 		return endRequest(ctx, tx, lease)
 	})
 }
 
-func spend(ctx context.Context, tx *sql.Tx, job int64, model string, cost Money, now time.Time) error {
-	if _, err := tx.ExecContext(ctx, "INSERT INTO spending (at, job, model, cost) VALUES (?, ?, ?, ?)", millis(now), job, model, cost); err != nil {
+// spend records a cost for a payer, or for the present one of the job.
+func spend(ctx context.Context, tx *sql.Tx, job int64, payer sql.NullString, model string, cost Money, now time.Time) error {
+	if _, err := tx.ExecContext(ctx, "INSERT INTO spending (at, job, model, cost, payer) SELECT ?, id, ?, ?, COALESCE(?, payer) FROM jobs WHERE id = ?",
+		millis(now), model, cost, payer, job); err != nil {
 		return err
 	}
 	for _, window := range rolling {
@@ -293,6 +300,29 @@ INSERT INTO windows (name, began, used) VALUES (?1, ?2, ?3) ON CONFLICT (name) D
 		}
 	}
 	return nil
+}
+
+// OverBudget means that the budget of a payer is not enough for the rest of a review that it would take over.
+type OverBudget struct{ Needed, Left Money }
+
+func (o *OverBudget) Error() string {
+	return fmt.Sprintf("%s are needed, and %s are left", o.Needed, o.Left)
+}
+
+// Left of a budget in this month, without what the open jobs of its payer will probably still cost, besides one of them.
+func (s *Store) Left(ctx context.Context, budget Budget, now time.Time, besides int64) (Money, error) {
+	return left(ctx, s.db, budget, now, besides)
+}
+
+func left(ctx context.Context, db querier, budget Budget, now time.Time, besides int64) (Money, error) {
+	state, err := windows(ctx, db, Limits{MonthStartsOn: 1, Also: []Budget{budget}}, now)
+	if err != nil {
+		return 0, err
+	}
+	var reserved Money
+	err = db.QueryRowContext(ctx, "SELECT COALESCE(SUM("+restOfJob+"), 0) FROM jobs WHERE payer = ? AND id <> ? AND state IN ('waiting', 'running')",
+		budget.Payer, besides).Scan(&reserved)
+	return budget.Amount - state[len(state)-1].Used - reserved, err
 }
 
 // Cost of a job so far.

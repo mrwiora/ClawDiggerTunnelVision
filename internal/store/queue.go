@@ -26,6 +26,23 @@ const (
 	Moved  = "the pull request has another commit now"
 )
 
+// LimitMark stands before the reason of a job that waits for a limit.
+const LimitMark = "limit: "
+
+// Startable gives the automatic review that waits so that a person can start it at once: for further pushes, for the end of a
+// merge conflict, for the next attempt or for a batch. One that a person has asked for comes as soon as it can, and only
+// "force" helps against a limit. ErrUnknown: there is no such job.
+//
+// @relation(REV-072, scope=function)
+func (s *Store) Startable(ctx context.Context, job int64) (order Order, err error) {
+	err = s.db.QueryRowContext(ctx, "SELECT repository, number, head, deep FROM jobs WHERE id = ? AND state = 'waiting' AND NOT requested "+
+		"AND number > 0 AND substr(reason, 1, ?) <> ?", job, len(LimitMark), LimitMark).Scan(&order.Repository, &order.Number, &order.Head, &order.Deep)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = ErrUnknown
+	}
+	return order, err
+}
+
 // Order is a wish for a review.
 type Order struct {
 	Repository int64
@@ -40,6 +57,7 @@ type Order struct {
 	Force      bool   // also beyond soft limits
 	Deep       bool
 	Payer      string    // whose own budget pays, see Budget
+	Way        string    // on which the payer has ordered it
 	Ready      time.Time // not before
 	Skip       string    // why there is no review, empty: it waits for one
 }
@@ -142,9 +160,9 @@ func (s *Store) SettleOn(ctx context.Context, repository int64, number int, head
 
 func insert(ctx context.Context, tx *sql.Tx, order Order, state, reason string, now time.Time) *sql.Row {
 	return tx.QueryRowContext(ctx, "INSERT INTO jobs (repository, number, head, target, title, body, author_group, comment, requested, "+
-		"force, deep, payer, state, reason, queued, created, ready) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "+nextInQueue+", ?, ?) "+
+		"force, deep, payer, way, state, reason, queued, created, ready) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "+nextInQueue+", ?, ?) "+
 		"RETURNING id", order.Repository, order.Number, order.Head, order.Target, order.Title, order.Body, order.Group, order.Comment,
-		order.Requested, order.Force, order.Deep, order.Payer, state, reason, millis(now), millis(order.Ready))
+		order.Requested, order.Force, order.Deep, order.Payer, order.Way, state, reason, millis(now), millis(order.Ready))
 }
 
 // Claim gives the next job that is ready, or nil. Whole repositories come after pull requests, and two workers never
@@ -167,10 +185,10 @@ WHERE id = (
     AND NOT EXISTS (SELECT 1 FROM jobs AS other WHERE other.repository = next.repository AND other.number = next.number
         AND other.id != next.id AND other.state = 'running' AND other.lease_until > ?)
     ORDER BY force DESC, number = 0, queued LIMIT 1)
-RETURNING id, lease, repository, number, head, target, title, body, author_group, comment, requested, force, deep, payer,
+RETURNING id, lease, repository, number, head, target, title, body, author_group, comment, requested, force, deep, payer, way,
     created, ready, crashes, attempts, reason, `+begun+`, model, marker, batched`,
 			millis(now.Add(lease)), at, at, at).Scan(&job.Job, &job.number, &job.Repository, &job.Number, &job.Head, &job.Target,
-			&job.Title, &job.Body, &job.Group, &job.Comment, &job.Requested, &job.Force, &job.Deep, &job.Payer, &created, &ready, &job.Crashes,
+			&job.Title, &job.Body, &job.Group, &job.Comment, &job.Requested, &job.Force, &job.Deep, &job.Payer, &job.Way, &created, &ready, &job.Crashes,
 			&job.Attempts, &job.Reason, &job.Begun, &job.Model, &job.Marker, &batched)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil

@@ -18,20 +18,26 @@ func (s *Store) See(ctx context.Context, platform string, number int64, name str
 	if platform == "" || number <= 0 || !repository.Valid(name) {
 		return 0, false, fmt.Errorf("no repository: %q %d %q", platform, number, name)
 	}
-	key := strings.ToLower(name)
 	err = s.write(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, "UPDATE repositories SET key = NULL WHERE platform = ? AND key = ? AND number <> ?",
-			platform, key, number); err != nil {
-			return err
-		}
-		if err := tx.QueryRowContext(ctx, "SELECT NOT EXISTS (SELECT 1 FROM repositories WHERE platform = ? AND number = ?)",
-			platform, number).Scan(&isNew); err != nil {
-			return err
-		}
-		return tx.QueryRowContext(ctx, "INSERT INTO repositories (platform, number, name, key, first_seen) VALUES (?, ?, ?, ?, ?) "+
-			"ON CONFLICT (platform, number) DO UPDATE SET name = excluded.name, key = excluded.key RETURNING id",
-			platform, number, name, key, millis(now)).Scan(&id)
+		id, isNew, err = seeIn(ctx, tx, platform, number, name, now)
+		return err
 	})
+	return id, isNew, err
+}
+
+func seeIn(ctx context.Context, tx *sql.Tx, platform string, number int64, name string, now time.Time) (id int64, isNew bool, err error) {
+	key := strings.ToLower(name)
+	if _, err := tx.ExecContext(ctx, "UPDATE repositories SET key = NULL WHERE platform = ? AND key = ? AND number <> ?",
+		platform, key, number); err != nil {
+		return 0, false, err
+	}
+	if err := tx.QueryRowContext(ctx, "SELECT NOT EXISTS (SELECT 1 FROM repositories WHERE platform = ? AND number = ?)",
+		platform, number).Scan(&isNew); err != nil {
+		return 0, false, err
+	}
+	err = tx.QueryRowContext(ctx, "INSERT INTO repositories (platform, number, name, key, first_seen) VALUES (?, ?, ?, ?, ?) "+
+		"ON CONFLICT (platform, number) DO UPDATE SET name = excluded.name, key = excluded.key RETURNING id",
+		platform, number, name, key, millis(now)).Scan(&id)
 	return id, isNew, err
 }
 

@@ -26,6 +26,13 @@ type Pull struct {
 	Conflict         *bool  `json:"conflict"` // with the target branch, nil: not known (yet), as always in a list
 }
 
+// Installed is a repository to which this service has access.
+type Installed struct {
+	Number int64 // never changes, unlike the name
+	Name   string
+	Branch string // the default one
+}
+
 // Access is how git reads a repository.
 type Access struct {
 	Address string `json:"address"`

@@ -16,23 +16,22 @@ import (
 
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/command"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/config"
-	"github.com/the78mole/ClawDiggerTunnelVision/internal/control"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/engine"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/lists"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/mirror"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/platform"
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/rights"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/store"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/texts"
 )
 
 const (
-	idle      = 5 * time.Second  // between two looks into an empty queue
-	lease     = 10 * time.Minute // without a sign of life
-	signs     = 2 * time.Minute
-	settling  = 10 * time.Minute // between two looks at batches that were taken back
-	longest   = 3 * time.Hour    // of one attempt
-	longWait  = 15 * time.Minute // from which a pull request is told that its review waits for a limit
-	limitMark = "limit: "        // before the reason of a job that waits for one
+	idle     = 5 * time.Second  // between two looks into an empty queue
+	lease    = 10 * time.Minute // without a sign of life
+	signs    = 2 * time.Minute
+	settling = 10 * time.Minute // between two looks at batches that were taken back
+	longest  = 3 * time.Hour    // of one attempt
+	longWait = 15 * time.Minute // from which a pull request is told that its review waits for a limit
 )
 
 // Until the next attempt after a failure.
@@ -59,8 +58,8 @@ type Worker struct {
 	unknown  sync.Map // jobs for which the platform has not told yet whether there is a conflict, and since when
 }
 
-func (w *Worker) repositories() control.Repositories {
-	return control.Repositories{Fixed: w.Settings.Repositories, Publish: w.Settings.Publish, Folder: w.Settings.Control, Now: w.Now}
+func (w *Worker) repositories() rights.Repositories {
+	return rights.NewRepositories(w.Settings, w.Store)
 }
 
 // Run works until the context ends, with as many reviews side by side as there are engines. Each has a container of its
@@ -221,7 +220,7 @@ func (r *review) pause(ctx context.Context, pause *engine.Pause) error {
 	slog.Info("waits", "job", job.Job, "name", r.label, "reason", pause.Reason, "until", pause.Until)
 	reason := pause.Reason
 	if pause.Limit {
-		reason = limitMark + reason
+		reason = store.LimitMark + reason
 	}
 	if reason == conflict {
 		if err := w.Store.Forgive(ctx, job.Lease); err != nil {
@@ -232,7 +231,7 @@ func (r *review) pause(ctx context.Context, pause *engine.Pause) error {
 		return err
 	}
 	left := pause.Until.Sub(w.Now())
-	if !pause.Limit || strings.HasPrefix(job.Reason, limitMark) || left <= longWait {
+	if !pause.Limit || strings.HasPrefix(job.Reason, store.LimitMark) || left <= longWait {
 		return nil
 	}
 	return r.tell(ctx, true, pause.Hard, "The review waits about {} h: {}.", int(math.Ceil(left.Hours())), pause.Reason)
@@ -244,8 +243,11 @@ func (r *review) pause(ctx context.Context, pause *engine.Pause) error {
 // @relation(REV-051, scope=function)
 func (r *review) tell(ctx context.Context, limit, hard bool, text string, values ...any) error {
 	w, job := r.worker, r.job
-	if r.repository == "" || job.Number == 0 || !w.repositories().Publishes(r.repository) {
+	if r.repository == "" || job.Number == 0 {
 		return nil
+	}
+	if publishes, err := w.repositories().Publishes(ctx, r.repository); !publishes || err != nil {
+		return err
 	}
 	language := r.language
 	if language == "" { // it has ended before its settings were read

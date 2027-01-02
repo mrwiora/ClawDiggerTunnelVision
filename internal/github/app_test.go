@@ -222,7 +222,7 @@ func TestRepositoriesOfAllInstallations(t *testing.T) {
 			fmt.Fprint(w, `[{"id": 1}, {"id": 2, "suspended_at": "2026-01-01T00:00:00Z"}, {"id": 3}]`)
 		case "/installation/repositories":
 			if r.Header.Get("Authorization") == "Bearer t2" {
-				fmt.Fprint(w, `{"repositories": [{"full_name": "c/d", "default_branch": "trunk"}, {"full_name": "c/.."}]}`)
+				fmt.Fprint(w, `{"repositories": [{"id": 7, "full_name": "c/d", "default_branch": "trunk"}, {"full_name": "c/.."}]}`)
 				return true
 			}
 			names := []string{}
@@ -236,7 +236,7 @@ func TestRepositoriesOfAllInstallations(t *testing.T) {
 		return true
 	}
 	found, err := s.app.Repositories(context.Background())
-	if err != nil || len(found) != 102 || found["c/d"] != "trunk" || found["a/r2-0"] != "main" {
+	if err != nil || len(found) != 102 || found["c/d"] != (Installed{7, "trunk"}) || found["a/r2-0"].Branch != "main" {
 		t.Error(len(found), err)
 	}
 	if len(s.bodies) != 2 || s.bodies[0] != `{"permissions":{"metadata":"read"}}` {

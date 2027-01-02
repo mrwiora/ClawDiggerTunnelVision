@@ -80,7 +80,7 @@ func (i *Intake) hear(ctx context.Context, name string, id int64, comment platfo
 // @relation(REV-009, REV-020, REV-032, scope=function)
 func (i *Intake) obey(ctx context.Context, name string, id int64, comment platform.Spoken, given command.Command, slug string) (answer string, done bool, err error) {
 	group := ""
-	if !i.people.IsBlocked(i.settings.Block, comment.AuthorID, comment.Author) {
+	if !i.people.IsBlocked(ctx, i.settings.Block, comment.AuthorID, comment.Author) {
 		if group, err = i.platform.Group(ctx, name, comment.Author, comment.AuthorID); err != nil {
 			return "", false, err
 		}
@@ -98,7 +98,7 @@ func (i *Intake) obey(ctx context.Context, name string, id int64, comment platfo
 	if err != nil {
 		return "", false, err
 	}
-	if _, isPaused, err := i.people.PausedSince(name); err != nil {
+	if _, isPaused, err := i.repositories.PausedSince(ctx, name); err != nil {
 		return "", false, err
 	} else if isPaused {
 		return t.Say("ClawDigger is paused for this repository and has not carried out the command. Write it again when the pause ends."), false, nil
@@ -150,20 +150,7 @@ func (i *Intake) request(ctx context.Context, name string, id int64, number int,
 	if err != nil {
 		return 0, "", err
 	}
-	latest, err := i.store.Latest(ctx, id, number)
-	if err != nil {
-		return 0, "", err
-	}
-	if latest != nil && latest.Head == pull.Head && latest.Deep == given.Deep {
-		// It goes on at once with what it has found so far.
-		if going, err := i.store.Hurry(ctx, latest.ID, comment, "", given.Force, i.now()); going || err != nil {
-			return latest.ID, pull.Head, err
-		}
-		if latest.State == "running" || latest.State == "waiting" && latest.Requested && (latest.Force || !given.Force) {
-			return latest.ID, pull.Head, nil
-		}
-	}
-	job, _, err = i.add(ctx, name, id, pull, store.Order{Ready: i.now(), Requested: true, Force: given.Force, Deep: given.Deep, Comment: comment})
+	job, _, err = i.queue.Review(ctx, name, id, pull, store.Order{Force: given.Force, Deep: given.Deep, Comment: comment}, nil)
 	return job, pull.Head, err
 }
 

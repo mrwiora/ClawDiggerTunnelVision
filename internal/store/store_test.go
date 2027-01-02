@@ -12,6 +12,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/approval"
 )
 
 var (
@@ -841,7 +843,7 @@ func TestSkippedOrderReplacesNothingThatHasBegun(t *testing.T) {
 		if len(dropped) != 0 || err != nil {
 			t.Error("a review that has begun is dropped:", dropped, err)
 		}
-		if going, err := s.Hurry(ctx, job.Job, 5, "", false, start); going != paid || err != nil {
+		if going, err := s.Hurry(ctx, job.Job, Order{Comment: 5, Payer: "", Way: "", Force: false}, nil, start); going != paid || err != nil {
 			t.Error(going, err)
 		}
 	}
@@ -961,9 +963,8 @@ func TestSizesAndTold(t *testing.T) {
 	if sizes, err := s.Sizes(ctx, "other"); err != nil || len(sizes) != 0 {
 		t.Error(sizes, err)
 	}
-	next := *job
-	next.Job++
-	if before, err := s.Before(ctx, &next); err != nil || before == nil || before.Job != job.Job || len(before.Unread) != 1 {
+	add(t, s, Order{Repository: job.Repository, Number: job.Number, Head: "next", Ready: start})
+	if before, err := s.Before(ctx, claim(t, s, start)); err != nil || before == nil || before.Job != job.Job || len(before.Unread) != 1 {
 		t.Error(before, err)
 	}
 	if _, number, name, err := s.Place(ctx, job.Repository); number == 0 || name == "" || err != nil {
@@ -999,5 +1000,111 @@ func TestWaitingReviewsDoNotHoldUpEachOther(t *testing.T) {
 	other := claim(t, s, start)
 	if verdict := must[Verdict](t)(s.Begin(ctx, other.Lease, 3*Dollar, limits, start)); verdict.Start {
 		t.Error("takes what a review that has begun still needs:", verdict)
+	}
+}
+
+func TestTakingOverABatch(t *testing.T) {
+	s, _ := filled(t)
+	id, _ := see(t, s, "https://github.com", 77, "a/payer")
+	budget := Budget{Name: "x", Limit: Limit{Amount: 10 * Dollar}, Payer: "one", MonthStartsOn: 1}
+	many := Limit{Amount: 100 * Dollar}
+	wide := Limits{FiveHours: many, Week: many, Month: many, MonthStartsOn: 1}
+	var begunJobs []int64
+	for number := range 2 { // each has an estimate of 5 $ with batches, of which 1 $ is spent
+		add(t, s, Order{Repository: id, Number: number + 1, Head: "x", Ready: start})
+		job := claim(t, s, start)
+		_ = must[Verdict](t)(s.Begin(ctx, job.Lease, 5*Dollar, wide, start))
+		if err := errors.Join(s.Keep(ctx, job.Lease, Kept{Model: "m", Batched: start}), s.Paid(ctx, job.Lease, "", "m", Dollar, Place{}, []byte("x"), start),
+			s.Postpone(ctx, job.Lease, start.Add(time.Hour), "")); err != nil {
+			t.Fatal(err)
+		}
+		begunJobs = append(begunJobs, job.Job)
+	}
+	take := func(job int64) (bool, error) {
+		return s.Hurry(ctx, job, Order{Payer: "one", Way: "api"}, &budget, start)
+	}
+	if going, err := take(begunJobs[0]); !going || err != nil {
+		t.Fatal(going, err)
+	}
+	if rest := must[Money](t)(s.Left(ctx, budget, start, 0)); rest != Dollar { // the rest costs up to 9 $ without batches
+		t.Error(rest)
+	}
+	var over *OverBudget
+	if going, err := take(begunJobs[1]); going || !errors.As(err, &over) || over.Needed != 9*Dollar || over.Left != Dollar {
+		t.Error(going, err)
+	}
+	if latest := must[*Seen](t)(s.Latest(ctx, id, 2)); latest.Requested {
+		t.Error("taken over all the same")
+	}
+}
+
+func TestBatchStaysWithItsPayer(t *testing.T) {
+	s, _ := filled(t)
+	id, _ := see(t, s, "https://github.com", 77, "a/payer")
+	add(t, s, Order{Repository: id, Number: 1, Head: "x", Payer: "one", Ready: start})
+	job := claim(t, s, start)
+	if err := s.Ordered(ctx, job.Lease, Batch{ID: "b", Job: job.Job, Model: "m"}, 1, Place{}, []byte("x")); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Postpone(ctx, job.Lease, start.Add(time.Hour), ""); err != nil {
+		t.Fatal(err)
+	}
+	if going := must[bool](t)(s.Hurry(ctx, job.Job, Order{Comment: 0, Payer: "two", Way: "api", Force: false}, nil, start)); !going {
+		t.Fatal("not taken over")
+	}
+	if err := s.Settle(ctx, Batch{ID: "b", Job: job.Job, Model: "m"}, 5, start); err != nil {
+		t.Fatal(err)
+	}
+	job = claim(t, s, start)
+	if err := s.Spend(ctx, job.Lease, "m", 3, start); err != nil || job.Way != "api" {
+		t.Fatal(job.Way, err)
+	}
+	limits := plain
+	for _, payer := range []string{"one", "two"} {
+		limits.Also = append(limits.Also, Budget{Name: payer, Payer: payer, MonthStartsOn: 1})
+	}
+	windows := must[[]Window](t)(s.Windows(ctx, limits, start))
+	if one, two := windows[len(windows)-2].Used, windows[len(windows)-1].Used; one != 5 || two != 3 {
+		t.Error(one, two)
+	}
+}
+
+// A is pushed, and B replaces it before its review. Then somebody pushes A again, so the job with the lower number is newer.
+func TestReviewOfACommitThatComesBackIsTheNewest(t *testing.T) {
+	s, _ := filled(t)
+	id, _ := see(t, s, "https://github.com", 77, "a/back")
+	first := add(t, s, Order{Repository: id, Number: 1, Head: "A", Ready: start})
+	second := add(t, s, Order{Repository: id, Number: 1, Head: "B", Ready: start})
+	review := func(want int64) *Job {
+		t.Helper()
+		job := claim(t, s, start)
+		if job == nil || job.Job != want {
+			t.Fatalf("%+v instead of %d", job, want)
+		}
+		before := must[*Earlier](t)(s.Before(ctx, job))
+		if (want == first) != (before != nil) || before != nil && before.Job != second {
+			t.Errorf("before %d: %+v", want, before)
+		}
+		if err := s.KeepReview(ctx, job.Lease, Review{Base: "b", Findings: 1, Model: "m", Data: []byte(`{"findings":[{}]}`)}, true, start); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.FinishPost(ctx, job.Job, Posted{State: "done", Verdict: job.Head, Pending: 1}); err != nil {
+			t.Fatal(err)
+		}
+		return job
+	}
+	review(second)
+	if again := add(t, s, Order{Repository: id, Number: 1, Head: "A", Ready: start}); again != first {
+		t.Fatal("another job for the same commit", again)
+	}
+	review(first)
+	if last := must[int64](t)(s.LastReview(ctx, id, 1)); last != first {
+		t.Error(last)
+	}
+	if list, _, err := s.LastList(ctx, id, 1); err != nil || list == nil || list.Job != first {
+		t.Error(list, err)
+	}
+	if written := must[*approval.Review](t)(s.Written(ctx, id, 1, "A")); written == nil || written.Verdict != "A" || written.Base == "" {
+		t.Errorf("%+v", written)
 	}
 }

@@ -25,6 +25,28 @@ const (
 	Full
 )
 
+var words = map[Access]string{None: "none", Ending: "ending", Full: "full"}
+
+// MarshalText gives the word for it.
+func (a Access) MarshalText() ([]byte, error) {
+	if word, known := words[a]; known {
+		return []byte(word), nil
+	}
+	return nil, errors.New("no access of this kind")
+}
+
+// UnmarshalText reads one of these words. Another one is an error, and then there is no access.
+func (a *Access) UnmarshalText(text []byte) error {
+	*a = None
+	for access, word := range words {
+		if word == string(text) {
+			*a = access
+			return nil
+		}
+	}
+	return errors.New("no access of this kind")
+}
+
 // Patience after a repository was deactivated. A batch takes up to a day, and failures are repeated for some hours.
 const Patience = 48 * time.Hour
 
