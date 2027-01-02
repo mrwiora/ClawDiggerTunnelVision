@@ -10,6 +10,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/characters"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/report"
 )
 
@@ -168,10 +169,10 @@ func lineOf(value any) (int, error) {
 	case number:
 		return integer(value)
 	case string:
-		if text := trim(value); digitsOnly.MatchString(text) {
+		if text := characters.Strip(value); digitsOnly.MatchString(text) {
 			return integer(number(ascii(text)))
 		}
-		return 0, &OutputError{"ValueError: invalid literal for int() with base 10: '" + beginning(value, 100) + "'"}
+		return 0, &OutputError{"ValueError: invalid literal for int() with base 10: '" + characters.First(value, 100) + "'"}
 	}
 	return 0, unexpected("TypeError int() argument must be a string, a bytes-like object or a real number, not '%s'", kind(value))
 }
@@ -185,7 +186,7 @@ func integer(value number) (int, error) {
 	} else if found, err := strconv.ParseFloat(string(value), 64); err == nil && math.Abs(found) < 1<<53 {
 		return int(found), nil
 	}
-	return 0, unexpected("no number of a line: %s", beginning(string(value), 50))
+	return 0, unexpected("no number of a line: %s", characters.First(string(value), 50))
 }
 
 // ascii replaces the digits of other scripts.

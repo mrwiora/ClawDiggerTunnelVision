@@ -1,4 +1,7 @@
-package analysers
+// Package toml reads TOML 1.0 (https://toml.io/en/v1.0.0): Cargo.lock, the list of RustSec and the configuration of StrictDoc.
+// It is strict: whoever gets a result can rely on it that every other program reads the same. Numbers and dates are checked but
+// not converted, because nobody here needs them.
+package toml
 
 import (
 	"fmt"
@@ -8,49 +11,51 @@ import (
 	"unicode/utf8"
 )
 
-// A reader for TOML 1.0 (https://toml.io/en/v1.0.0), for Cargo.lock and the list of RustSec. It is strict: whoever gets a
-// result can rely on it that every other program reads the same packages. Numbers and dates are checked but not
-// converted, because nothing here needs them.
+const (
+	maxNested = 100  // lists and tables inside of each other
+	maxDigits = 4300 // of a whole number, as in other programs
+)
 
-const maxNested = 100 // lists and tables inside of each other
+// Other is a value whose content nobody needs: a number, a date or a time.
+type Other string
 
-// tomlOther is a value whose content nobody needs: a number, a date or a time.
-type tomlOther string
-
-// tomlTable has strings, bools, tomlOther, []any, *tomlTable and tomlTables as its values.
-type tomlTable struct {
+// Table has strings, bools, Other, []any, *Table and Tables as its values.
+type Table struct {
 	values  map[string]any
 	defined int  // the number of the section that has defined it. 0: it only contains others until now
 	closed  bool // nothing can be added, as it is written in braces
 }
 
-// tomlTables are written as [[name]].
-type tomlTables struct{ all []*tomlTable }
+// Tables are written as [[name]].
+type Tables struct{ All []*Table }
 
-// get a value, or nil.
-func (t *tomlTable) get(name string) any {
+// Has says whether there is anything in it.
+func (t *Table) Has() bool { return t != nil && len(t.values) > 0 }
+
+// Get a value, or nil.
+func (t *Table) Get(name string) any {
 	if t == nil {
 		return nil
 	}
 	return t.values[name]
 }
 
-type tomlError struct {
-	line int
-	text string
+type Error struct {
+	Line int
+	Text string
 }
 
-func (e *tomlError) Error() string { return fmt.Sprintf("%s (line %d)", e.text, e.line) }
+func (e *Error) Error() string { return fmt.Sprintf("%s (line %d)", e.Text, e.Line) }
 
-type tomlReader struct {
+type reader struct {
 	text    string
 	at      int
 	section int
 	nested  int
 }
 
-func readTOML(text string) (*tomlTable, error) {
-	r := &tomlReader{text: strings.ReplaceAll(text, "\r\n", "\n"), section: 1}
+func Read(text string) (*Table, error) {
+	r := &reader{text: strings.ReplaceAll(text, "\r\n", "\n"), section: 1}
 	root := newTable(0)
 	here := root
 	for {
@@ -78,15 +83,15 @@ func readTOML(text string) (*tomlTable, error) {
 	}
 }
 
-func newTable(section int) *tomlTable { return &tomlTable{values: map[string]any{}, defined: section} }
+func newTable(section int) *Table { return &Table{values: map[string]any{}, defined: section} }
 
-func (r *tomlReader) wrong(text string) error {
-	return &tomlError{strings.Count(r.text[:min(r.at, len(r.text))], "\n") + 1, text}
+func (r *reader) wrong(text string) error {
+	return &Error{strings.Count(r.text[:min(r.at, len(r.text))], "\n") + 1, text}
 }
 
-func (r *tomlReader) starts(text string) bool { return strings.HasPrefix(r.text[r.at:], text) }
+func (r *reader) starts(text string) bool { return strings.HasPrefix(r.text[r.at:], text) }
 
-func (r *tomlReader) take(text string) bool {
+func (r *reader) take(text string) bool {
 	if !r.starts(text) {
 		return false
 	}
@@ -94,7 +99,7 @@ func (r *tomlReader) take(text string) bool {
 	return true
 }
 
-func (r *tomlReader) blanks() {
+func (r *reader) blanks() {
 	for r.at < len(r.text) && (r.text[r.at] == ' ' || r.text[r.at] == '\t') {
 		r.at++
 	}
@@ -103,7 +108,7 @@ func (r *tomlReader) blanks() {
 // forbidden are the control characters, except for the tab.
 func forbidden(one byte) bool { return one < 0x20 && one != '\t' || one == 0x7F }
 
-func (r *tomlReader) comment() error {
+func (r *reader) comment() error {
 	if !r.starts("#") {
 		return nil
 	}
@@ -115,7 +120,7 @@ func (r *tomlReader) comment() error {
 	return nil
 }
 
-func (r *tomlReader) endOfLine() error {
+func (r *reader) endOfLine() error {
 	r.blanks()
 	if err := r.comment(); err != nil {
 		return err
@@ -129,7 +134,7 @@ func (r *tomlReader) endOfLine() error {
 // Tables ----------------------------------------------------------------------
 
 // header is the start of a section: [name] or [[name]].
-func (r *tomlReader) header(root *tomlTable) (*tomlTable, error) {
+func (r *reader) header(root *Table) (*Table, error) {
 	end, several := "]", r.starts("[[")
 	r.at++
 	if several {
@@ -155,22 +160,22 @@ func (r *tomlReader) header(root *tomlTable) (*tomlTable, error) {
 	before, exists := parent.values[last]
 	made := newTable(r.section)
 	if several {
-		list, ok := before.(*tomlTables)
+		list, ok := before.(*Tables)
 		if exists && !ok {
 			return nil, r.wrong("the name of a table already has a value")
 		}
 		if !exists {
-			list = &tomlTables{}
+			list = &Tables{}
 			parent.values[last] = list
 		}
-		list.all = append(list.all, made)
+		list.All = append(list.All, made)
 		return made, nil
 	}
 	if !exists {
 		parent.values[last] = made
 		return made, nil
 	}
-	table, ok := before.(*tomlTable)
+	table, ok := before.(*Table)
 	if !ok || table.closed || table.defined != 0 {
 		return nil, r.wrong("a table is defined twice")
 	}
@@ -179,24 +184,24 @@ func (r *tomlReader) header(root *tomlTable) (*tomlTable, error) {
 }
 
 // inside gives the table of this name. It is made if there is none, and nil if the name already has another value.
-func (t *tomlTable) inside(name string) *tomlTable {
+func (t *Table) inside(name string) *Table {
 	switch found := t.values[name].(type) {
 	case nil:
 		made := newTable(0)
 		t.values[name] = made
 		return made
-	case *tomlTable:
+	case *Table:
 		if !found.closed {
 			return found
 		}
-	case *tomlTables:
-		return found.all[len(found.all)-1]
+	case *Tables:
+		return found.All[len(found.All)-1]
 	}
 	return nil
 }
 
 // pair is a name with its value.
-func (r *tomlReader) pair(to *tomlTable) error {
+func (r *reader) pair(to *Table) error {
 	names, err := r.names()
 	if err != nil {
 		return err
@@ -210,7 +215,7 @@ func (r *tomlReader) pair(to *tomlTable) error {
 		return err
 	}
 	for _, name := range names[:len(names)-1] {
-		if _, isList := to.values[name].(*tomlTables); isList {
+		if _, isList := to.values[name].(*Tables); isList {
 			return r.wrong("a list of tables gets a value")
 		}
 		if to = to.inside(name); to == nil || to.defined != 0 && to.defined != r.section {
@@ -227,7 +232,7 @@ func (r *tomlReader) pair(to *tomlTable) error {
 }
 
 // names with points between them, and the blanks around them.
-func (r *tomlReader) names() ([]string, error) {
+func (r *reader) names() ([]string, error) {
 	var found []string
 	for {
 		name, err := r.name()
@@ -243,7 +248,7 @@ func (r *tomlReader) names() ([]string, error) {
 	}
 }
 
-func (r *tomlReader) name() (string, error) {
+func (r *reader) name() (string, error) {
 	switch {
 	case r.starts(`"`):
 		return r.basic()
@@ -275,7 +280,7 @@ var (
 
 const clock = `(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?`
 
-func (r *tomlReader) value() (any, error) {
+func (r *reader) value() (any, error) {
 	switch {
 	case r.starts(`"""`):
 		return r.long(`"`)
@@ -306,18 +311,18 @@ func (r *tomlReader) value() (any, error) {
 			return nil, r.wrong("no such day")
 		}
 		r.at += len(match[0])
-		return tomlOther(match[0]), nil
+		return Other(match[0]), nil
 	}
 	found := tomlNumber.FindString(rest)
 	if found == "" || len(found) > maxDigits {
 		return nil, r.wrong("no value")
 	}
 	r.at += len(found)
-	return tomlOther(found), nil
+	return Other(found), nil
 }
 
 // between skips blanks, comments and line breaks in a list.
-func (r *tomlReader) between() error {
+func (r *reader) between() error {
 	for {
 		r.blanks()
 		if err := r.comment(); err != nil {
@@ -329,7 +334,7 @@ func (r *tomlReader) between() error {
 	}
 }
 
-func (r *tomlReader) list() (any, error) {
+func (r *reader) list() (any, error) {
 	found := []any{}
 	for {
 		if err := r.between(); err != nil {
@@ -352,7 +357,7 @@ func (r *tomlReader) list() (any, error) {
 	}
 }
 
-func (r *tomlReader) braces() (any, error) {
+func (r *reader) braces() (any, error) {
 	found := newTable(r.section)
 	r.blanks()
 	if r.take("}") {
@@ -376,10 +381,10 @@ func (r *tomlReader) braces() (any, error) {
 }
 
 // close a table with everything inside.
-func (t *tomlTable) close() {
+func (t *Table) close() {
 	t.closed = true
 	for _, value := range t.values {
-		if inside, ok := value.(*tomlTable); ok && !inside.closed {
+		if inside, ok := value.(*Table); ok && !inside.closed {
 			inside.close()
 		}
 	}
@@ -387,7 +392,7 @@ func (t *tomlTable) close() {
 
 // Strings ---------------------------------------------------------------------
 
-func (r *tomlReader) literal() (string, error) {
+func (r *reader) literal() (string, error) {
 	r.at++
 	from := r.at
 	for ; r.at < len(r.text); r.at++ {
@@ -401,7 +406,7 @@ func (r *tomlReader) literal() (string, error) {
 	return "", r.wrong("the end of a text is missing")
 }
 
-func (r *tomlReader) basic() (string, error) {
+func (r *reader) basic() (string, error) {
 	r.at++
 	var out strings.Builder
 	for r.at < len(r.text) {
@@ -425,7 +430,7 @@ func (r *tomlReader) basic() (string, error) {
 }
 
 // long texts can have several lines. Up to two quotation marks can stand directly before the end.
-func (r *tomlReader) long(mark string) (string, error) {
+func (r *reader) long(mark string) (string, error) {
 	r.at += 3
 	r.take("\n")
 	var out strings.Builder
@@ -457,7 +462,7 @@ func (r *tomlReader) long(mark string) (string, error) {
 }
 
 // joined skips a backslash at the end of a line, and all blanks and line breaks behind it.
-func (r *tomlReader) joined() bool {
+func (r *reader) joined() bool {
 	rest := strings.TrimLeft(r.text[r.at+1:], " \t")
 	if !strings.HasPrefix(rest, "\n") {
 		return false
@@ -466,7 +471,7 @@ func (r *tomlReader) joined() bool {
 	return true
 }
 
-func (r *tomlReader) escape(out *strings.Builder) error {
+func (r *reader) escape(out *strings.Builder) error {
 	rest := r.text[r.at+1:]
 	if rest == "" {
 		return r.wrong("the end of a text is missing")

@@ -11,6 +11,7 @@ import json
 import random
 import re
 import subprocess
+import sys
 from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
@@ -310,6 +311,7 @@ TOML = [
 ]
 
 
+@pytest.mark.skipif(sys.version_info >= (3, 15), reason="tomllib also reads TOML 1.1 there, and Go only 1.0")
 def test_rustsec_is_up_to_date() -> None:
     dice = Dice(7)
     entry, lock = test_rustsec.entry, test_rustsec.lock

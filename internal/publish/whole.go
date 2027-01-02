@@ -118,23 +118,9 @@ func criteria(all []Criterion, t texts.Texts) string {
 		t.Say("Only the files of the repository were compared. This is not the score of the OpenSSF Scorecard."), "",
 		fmt.Sprintf("| %s | %s | %s |", t.Say("Criterion"), t.Say("State"), t.Say("Note")), "| --- | --- | --- |"}
 	for _, one := range all {
-		name, state := openssf.Names[one.Name], openssf.States[one.State]
-		if name == "" || state == "" { // only these words come from the engine
-			continue
+		if name, state, note := one.told(t, func(path string) string { return strings.ReplaceAll(asCode(path), "|", `\|`) }); name != "" {
+			lines = append(lines, fmt.Sprintf("| %s | %s | %s |", name, state, note))
 		}
-		shown, more := openssf.FirstFiles(one.Files)
-		files := make([]string, 0, len(shown)+1)
-		for _, path := range shown {
-			files = append(files, strings.ReplaceAll(asCode(path), "|", `\|`))
-		}
-		if more > 0 {
-			files = append(files, t.Say("{} more", more))
-		}
-		note := strings.Join(files, ", ")
-		if text := openssf.Notes[one.Note]; text != "" {
-			note = strings.TrimSpace(t.Say(text) + " " + note)
-		}
-		lines = append(lines, fmt.Sprintf("| %s | %s %s | %s |", t.Say(name), stateSigns[one.State], t.Say(state), note))
 	}
 	return strings.Join(lines, "\n")
 }
@@ -251,12 +237,20 @@ func (w *writing) writeWhole(ctx context.Context) error {
 // Told says in words what a criterion is, how it stands and why. Unknown ones are empty, because only these words come from the
 // engine.
 func (c Criterion) Told(t texts.Texts) (name, state, note string) {
+	return c.told(t, func(path string) string { return path })
+}
+
+// told with the names of files as "shown" writes them.
+func (c Criterion) told(t texts.Texts, shown func(path string) string) (name, state, note string) {
 	name, state = openssf.Names[c.Name], openssf.States[c.State]
 	if name == "" || state == "" {
 		return "", "", ""
 	}
-	shown, more := openssf.FirstFiles(c.Files)
-	files := slices.Clone(shown)
+	first, more := openssf.FirstFiles(c.Files)
+	files := make([]string, 0, len(first)+1)
+	for _, path := range first {
+		files = append(files, shown(path))
+	}
 	if more > 0 {
 		files = append(files, t.Say("{} more", more))
 	}

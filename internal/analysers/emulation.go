@@ -14,6 +14,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/characters"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/snapshot"
 )
 
@@ -169,7 +170,7 @@ func (r *run) places() []mistake {
 func (r *run) onX86() bool {
 	runner := child(r.job, "runs-on")
 	return (runner == nil || runner.Kind != yaml.MappingNode) && // a group of runners
-		x86Runner.MatchString(trim(r.text(runner)))
+		x86Runner.MatchString(characters.Strip(r.text(runner)))
 }
 
 // text with the values of the matrix filled in.
@@ -213,18 +214,18 @@ func (r *run) filled(text string, node *yaml.Node) string {
 
 // counts says whether a step runs in this job. If the matrix decides in a way that is not understood here, it does not count.
 func (r *run) counts(node *yaml.Node) bool {
-	text := strings.TrimSuffix(strings.TrimPrefix(trim(textIn(child(node, "if"))), "${{"), "}}")
-	if text = trim(text); text == "false" {
+	text := strings.TrimSuffix(strings.TrimPrefix(characters.Strip(textIn(child(node, "if"))), "${{"), "}}")
+	if text = characters.Strip(text); text == "false" {
 		return false
 	}
 	r.left -= len(text)
 	for part := range strings.SplitSeq(text, "&&") {
-		if match := condition.FindStringSubmatch(trim(part)); match != nil {
+		if match := condition.FindStringSubmatch(characters.Strip(part)); match != nil {
 			value := map[string]string{"runner.arch": "x64", "runner.os": "linux"}[match[2]]
 			if value == "" {
 				value = r.row[match[1]]
 			}
-			if (lower(value) == lower(match[4])) != (match[3] == "==") {
+			if (characters.Lower(value) == characters.Lower(match[4])) != (match[3] == "==") {
 				return false
 			}
 		} else if decides.MatchString(part) {
@@ -235,7 +236,7 @@ func (r *run) counts(node *yaml.Node) bool {
 }
 
 func uses(node *yaml.Node, action string) bool {
-	rest, ok := strings.CutPrefix(lower(textIn(child(node, "uses"))), action)
+	rest, ok := strings.CutPrefix(characters.Lower(textIn(child(node, "uses"))), action)
 	return ok && (strings.HasPrefix(rest, "@") || strings.HasPrefix(rest, "/"))
 }
 
@@ -324,6 +325,9 @@ func (r *run) inScript(one step, command *regexp.Regexp, text string) []mistake 
 
 // optionIn finds the line in a block whose lines are joined: the option has to show the place.
 func (r *run) optionIn(first int) int {
+	if first > len(r.source) { // YAML knows more line breaks than this file has lines
+		return first
+	}
 	indent := -1 // of the block
 	if header := blockHeader.FindStringSubmatch(r.source[first-1]); header != nil {
 		more, _ := strconv.Atoi(header[2])

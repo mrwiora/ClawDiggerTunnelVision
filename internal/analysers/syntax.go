@@ -12,6 +12,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/characters"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/snapshot"
 )
 
@@ -223,7 +224,7 @@ func withoutLastCommas(text string) string {
 		if text[at] != ',' {
 			return 1
 		}
-		rest := strings.TrimLeftFunc(text[at+1:], isSpace)
+		rest := strings.TrimLeftFunc(text[at+1:], characters.IsSpace)
 		if rest != "" && (rest[0] == '}' || rest[0] == ']') {
 			out[at] = ' '
 		}

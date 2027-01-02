@@ -264,24 +264,33 @@ func TestHostileFiles(t *testing.T) {
 	}
 }
 
-func FuzzReadTOML(f *testing.F) {
-	for _, text := range []string{"[[package]]\nname = \"a\"\nversion = '1' # c\n", "a = {b.c = [1, 2.5e3, 2021-01-02T03:04:05Z], d = \"\"\"\n\\u00e4\\\n \"\"\"}\n[a.b]\n", "a.\"b c\" = true\r\n"} {
+// Small files that would otherwise cost a lot of memory or end the check.
+func TestWorkflowsThatWantTooMuch(t *testing.T) {
+	var aliases strings.Builder
+	aliases.WriteString("on: push\njobs:\n  a:\n    strategy:\n      matrix:\n        x0: &x [" + strings.Repeat("1,", 5000) + "1]\n")
+	for i := range 20_000 {
+		fmt.Fprintf(&aliases, "        x%d: *x\n", i+1)
+	}
+	aliases.WriteString("    runs-on: ubuntu-latest\n    steps: [{run: docker run --platform linux/arm64 a}]\n")
+	folded := "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      # " + strings.Repeat("\u2028", 50) + "\n      - run: >\n          docker run\n          --platform linux/arm64 a\n"
+	for name, text := range map[string]string{"aliases": aliases.String(), "other line breaks": folded, "only CR": strings.ReplaceAll(folded, "\n", "\r")} {
+		started := time.Now()
+		emulated([]byte(text))
+		if took := time.Since(started); took > 20*time.Second {
+			t.Error(name, took)
+		}
+	}
+}
+
+func FuzzCrates(f *testing.F) {
+	for _, text := range []string{"[[package]]\nname = \"a\"\nversion = '1' # c\n", "package = [{name = 'a', version = '1'}]\n"} {
 		f.Add(text)
 	}
 	f.Fuzz(func(t *testing.T, text string) {
-		found, err := readTOML(text)
-		if (found == nil) == (err == nil) {
-			t.Error(found, err)
-		}
-		var wrong *tomlError
-		if err != nil && (!errors.As(err, &wrong) || wrong.line < 1 || wrong.line > strings.Count(text, "\n")+1) {
-			t.Error(err)
-		}
-		if crates, err := cratesIn([]byte(text)); err == nil {
-			for _, one := range crates {
-				if one.line < 1 || one.line > strings.Count(text, "\n")+1 {
-					t.Error(one)
-				}
+		crates, err := cratesIn([]byte(text))
+		for _, one := range crates {
+			if err == nil && (one.line < 1 || one.line > strings.Count(text, "\n")+1) {
+				t.Error(one)
 			}
 		}
 	})
