@@ -30,7 +30,7 @@ def test_engines_have_nothing(name: str) -> None:
     assert engine["network_mode"] == "none"
     assert not {"environment", "env_file", "ports", "networks"} & set(engine)
     assert engine["volumes"] == [f"{name}:/run/clawdigger", "lists:/lists:ro"]
-    assert engine["entrypoint"][:2] == ["clawdigger-sandbox", "-stream"]
+    assert engine["entrypoint"] == ["clawdigger-sandbox", "-stream", "-timeout", "3h", "clawdigger-engine"]
     assert f"{name}:/run/engines/{name.removeprefix('engine-')}:ro" in SERVICES["service"]["volumes"]
 
 
@@ -40,8 +40,15 @@ def test_analysers_have_a_container_of_their_own() -> None:
     assert checkers["network_mode"] == "none"
     assert not {"environment", "env_file", "ports", "networks"} & set(checkers)
     assert checkers["volumes"] == ["socket:/run/clawdigger", "lists:/lists:ro"]
-    assert checkers["entrypoint"][0] == "clawdigger-sandbox"
+    assert checkers["entrypoint"] == ["clawdigger-sandbox", "clawdigger-checkers"]
     assert "checkers" in SERVICES["service"]["depends_on"]
+
+
+def test_image_has_the_programs_of_its_containers() -> None:
+    """@relation(DEL-004, scope=function)"""
+    built = set(re.findall(r"\./cmd/(\S+)", (ROOT / "Dockerfile").read_text(encoding="utf-8")))
+    started = {word for name in (*ENGINES, "checkers") for word in SERVICES[name]["entrypoint"] if word.startswith("clawdigger-")}
+    assert started == built
 
 
 def test_service_has_everything_that_its_program_expects() -> None:

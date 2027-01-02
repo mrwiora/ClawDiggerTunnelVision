@@ -2,6 +2,7 @@ package analysers
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -74,6 +75,11 @@ func CheckHere(ctx context.Context, number int, files map[string][]byte, lists s
 		if err := one.call(ctx, source, program, slices.Concat(options, chosen), found); err != nil {
 			return nil, err
 		}
+	}
+	if one.anyOrder {
+		slices.SortStableFunc(found.found, func(a, b Row) int {
+			return cmp.Or(ComparePaths(a.Path, b.Path), cmp.Compare(a.Line, b.Line), cmp.Compare(a.Rule, b.Rule), cmp.Compare(a.Text, b.Text))
+		})
 	}
 	return found.found, nil
 }

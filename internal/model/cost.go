@@ -31,6 +31,23 @@ var smallPrices = map[string][2]price{"claude-haiku-5-5": {{10, 50, 1}, {50, 250
 
 const longPrompt = 100_000
 
+// Dollars for some requests together as if there were no batches, for a person to read. The limits only count Cost.
+func Dollars(name string, used Usage, requests int64) float64 {
+	one := prices[name]
+	if sizes, small := smallPrices[name]; small {
+		one = sizes[0]
+		if used.Input+used.Write+used.Read > longPrompt*max(1, requests) {
+			one = sizes[1]
+		}
+	}
+	input, output, read := float64(one.input)/100, float64(one.output)/100, float64(one.read)/100
+	// Without the conversions, some processors round less often, and the sum would depend on the computer.
+	written := float64(float64(used.Write)*1.25) + float64(float64(used.WriteHour)*0.75)
+	sum := float64(float64(used.Input)*input) + float64(written*input)
+	sum += float64(float64(used.Read) * read)
+	return (sum + float64(float64(used.Output)*output)) / 1_000_000
+}
+
 // Cost of one request, rounded up. A write into the cache costs 1.25 times the input, or 2 times for an hour, and a batch
 // costs half.
 func Cost(name string, used Usage, batched bool) (money.Money, error) {

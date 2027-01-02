@@ -50,7 +50,7 @@ func Estimate(name string, lines int, earlier []Done) (money.Money, error) {
 // EstimatePart says what a part of a whole repository costs without batches. Reviews of pull requests are no guide here, because
 // many of them only look at a small push. The parts are added up, so the total has to fit and not the usual part.
 //
-// @relation(REV-026, REV-052, scope=function)
+// @relation(REV-026, scope=function)
 func EstimatePart(name string, lines int, earlier []Done) (money.Money, error) {
 	if _, known := prices[name]; !known || lines < 0 {
 		return 0, fmt.Errorf("no estimate for %d lines with %q", lines, name)

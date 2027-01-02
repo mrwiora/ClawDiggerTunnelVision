@@ -3,6 +3,7 @@
 package recipe
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -16,6 +17,8 @@ type File struct {
 	Path string  `json:"path"`
 	Data *string `json:"data"` // null: the file is deleted
 	Mode string  `json:"mode"` // empty: 100644
+	// Times is how often Data stands in the file, if it is more than once.
+	Times int `json:"times"`
 }
 
 // Commit changes files of its first parent.
@@ -61,7 +64,7 @@ func Build(t testing.TB, commits []Commit) (folder string, names []string) {
 				fmt.Fprintf(&stream, "D %s\n", path)
 				continue
 			}
-			mode, data := file.Mode, raw(*file.Data)
+			mode, data := file.Mode, bytes.Repeat(raw(*file.Data), max(1, file.Times))
 			if mode == "" {
 				mode = "100644"
 			}

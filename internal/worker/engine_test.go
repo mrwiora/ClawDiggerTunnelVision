@@ -3,10 +3,7 @@ package worker
 import (
 	"encoding/json"
 	"fmt"
-	"io"
-	"net"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -25,31 +22,10 @@ func said(stop string, content any) string {
 	return string(message)
 }
 
-// noCheckers answers that no analyser is installed.
-func (w *world) noCheckers() {
-	w.Helper()
-	listener, err := net.Listen("unix", w.Settings.Checkers)
-	if err != nil {
-		w.Fatal(err)
-	}
-	w.Cleanup(func() { _ = listener.Close() })
-	go func() {
-		for {
-			connection, err := listener.Accept()
-			if err != nil {
-				return
-			}
-			_, _ = io.Copy(io.Discard, connection)
-			_, _ = io.WriteString(connection, `{"missing": true}`)
-			_ = connection.Close()
-		}
-	}()
-}
-
-// The whole way with the real engine in its container, which tests/engine.sh starts. Only the platform, the model and the
-// analysers are invented.
+// The whole way with the real engine and the real analysers in their containers, which tests/engine.sh starts. Only the platform
+// and the model are invented.
 //
-// @relation(REV-903, REV-022, scope=function)
+// @relation(REV-903, REV-022, REV-108, scope=function)
 func TestRealEngine(t *testing.T) {
 	socket := os.Getenv("CLAWDIGGER_ENGINE")
 	if socket == "" {
@@ -57,8 +33,7 @@ func TestRealEngine(t *testing.T) {
 	}
 	w := begin(t, "")
 	w.engine = socket
-	w.Settings.Checkers = filepath.Join(t.TempDir(), "c")
-	w.noCheckers()
+	w.Settings.Checkers = os.Getenv("CLAWDIGGER_CHECKERS")
 	w.commit("main", map[string]string{".clawdigger.yml": "clean_code: {enabled: false}\n"})
 	type object = map[string]any
 	none := object{"findings": []any{}, "decisions": []any{}, "earlier": []any{}}
@@ -88,10 +63,17 @@ func TestRealEngine(t *testing.T) {
 	if cost, err := w.Store.Cost(t.Context(), job); cost != 4*10_000+500 || err != nil { // the small model is cheaper
 		t.Error(cost, err)
 	}
+	if !strings.Contains(w.asked[0], "b.py:2 ruff F401: ") {
+		t.Error("the analysers have not run")
+	}
 	// The next push: the finding is fixed, and nothing of the first review is left in the container.
 	w.pull.Head = w.commit("work", map[string]string{"b.py": "a = 2\n"})
 	var guide publish.Described
 	post := w.post()
+	var review publish.Review
+	if post == nil || json.Unmarshal(post.Data, &review) != nil || len(review.Reports) != 1 || review.Reports[0].Tool != "ruff" || review.Reports[0].State != "ran" {
+		t.Errorf("the reports of the analysers are %+v", review.Reports)
+	}
 	if post == nil || json.Unmarshal([]byte(post.Guide), &guide) != nil || guide.Summary != "It adds." || len(guide.Parts) != 1 || len(guide.Parts[0].Files) != 1 ||
 		guide.Model != "claude-haiku-5-5" || guide.Usage.Output != 1000 {
 		t.Errorf("%+v", post)
@@ -136,8 +118,7 @@ func TestRealEngineWithAWholeRepository(t *testing.T) {
 	}
 	w := begin(t, "")
 	w.engine = socket
-	w.Settings.Checkers = filepath.Join(t.TempDir(), "c")
-	w.noCheckers()
+	w.Settings.Checkers = os.Getenv("CLAWDIGGER_CHECKERS")
 	w.commit("main", map[string]string{".clawdigger.yml": "clean_code: {enabled: false}\n", "b.py": strings.Repeat("b = 1\n", 1990), "c.py": strings.Repeat("c = 1\n", 50),
 		"x.lock": "locked-content\n", "large.txt": strings.Repeat("x", 500_000) + "\n"})
 	type object = map[string]any

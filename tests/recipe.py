@@ -6,6 +6,7 @@ So a test can write down what Python says about a repository, and a test in Go c
 from __future__ import annotations
 
 import subprocess
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -17,10 +18,11 @@ def text(data: str | bytes) -> str:
     return (data if isinstance(data, bytes) else data.encode("utf-8", "surrogateescape")).decode("latin-1")
 
 
-def commit(files: dict[str, str | bytes | None], *parents: int, modes: dict[str, str] | None = None) -> dict[str, Any]:
-    """Changes files of the first parent, ``None`` deletes one. ``parents`` are places in the recipe."""
-    return {"files": [{"path": text(path), "data": None if data is None else text(data), "mode": (modes or {}).get(path, "")}
-                      for path, data in files.items()], "parents": list(parents)}
+def commit(files: Mapping[str, str | bytes | tuple[str, int] | None], *parents: int, modes: dict[str, str] | None = None) -> dict[str, Any]:
+    """Changes files of the first parent, ``None`` deletes one. ``parents`` are places in the recipe. A text with a number stands
+    so many times in the file."""
+    return {"files": [{"path": text(path), "data": None if data is None else text(data[0] if isinstance(data, tuple) else data), "mode": (modes or {}).get(path, "")}
+                      | ({"times": data[1]} if isinstance(data, tuple) else {}) for path, data in files.items()], "parents": list(parents)}
 
 
 def build(folder: Path, recipe: Recipe) -> list[str]:
@@ -41,7 +43,7 @@ def build(folder: Path, recipe: Recipe) -> list[str]:
             if file["data"] is None:
                 stream += b"D " + path + b"\n"
             else:
-                data = file["data"].encode("latin-1")
+                data = file["data"].encode("latin-1") * file.get("times", 1)
                 stream += b"M " + (file["mode"] or "100644").encode() + b" inline " + path + b"\ndata %d\n" % len(data) + data + b"\n"
         stream += b"\n"
     git("fast-import", "--quiet", given=stream)

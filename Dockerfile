@@ -1,5 +1,6 @@
 # @relation(DEL-004, scope=file)
-# One image for both containers of compose.yml: the service and the checkers.
+# One image for the containers engine-1 to engine-4 and checkers of compose.yml: the review engine and the static analysers. It also
+# holds the Python service.
 
 FROM node:26-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS node
 WORKDIR /opt/analysers
@@ -16,14 +17,17 @@ FROM python:3.15-slim-trixie@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fdd
 # The container is read-only and cannot compile the packages later, so uv does it here.
 ENV UV_NO_CACHE=1 UV_COMPILE_BYTECODE=1 UV_PYTHON_DOWNLOADS=never
 
-# The first process of the container with the analysers.
+# The first process of these containers, and the programs that it starts for every job.
 FROM golang:1.27.5@sha256:3e9fdd830830e9c6005d172aefd8a14aa1fd193c9975c6cb244b7810173f6d1a AS go
 WORKDIR /source
 COPY go.mod go.sum ./
 RUN go mod download
 COPY cmd cmd
 COPY internal internal
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /clawdigger-sandbox ./cmd/clawdigger-sandbox
+ARG CLAWDIGGER_VERSION=0.0.0
+RUN CGO_ENABLED=0 go build -trimpath -o /programs/ \
+        -ldflags="-s -w -X github.com/the78mole/ClawDiggerTunnelVision/internal/version.Number=${CLAWDIGGER_VERSION}" \
+        ./cmd/clawdigger-sandbox ./cmd/clawdigger-checkers ./cmd/clawdigger-engine
 
 FROM base AS package
 WORKDIR /source
@@ -47,7 +51,7 @@ RUN --mount=from=uv,source=/uv,target=/bin/uv \
     && uv pip install --python /opt/analysers/python --require-hashes -r /opt/analysers/requirements.txt
 COPY --from=node /usr/local/bin/node /opt/analysers/bin/
 COPY --from=node /opt/analysers/node_modules /opt/analysers/node_modules
-COPY --from=go /clawdigger-sandbox /usr/local/bin/
+COPY --from=go /programs/ /usr/local/bin/
 # The page for trying out the API.
 WORKDIR /opt/swagger-ui
 COPY --from=node /opt/swagger-ui/node_modules/swagger-ui-dist/swagger-ui.css \

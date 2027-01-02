@@ -369,7 +369,8 @@
      "new.py, lines 1 to 3 of 3\n1\tx = '�'\n2\ty = '🦀' z\n3\t�",
      "error",
      "error",
-     "error"
+     "error",
+     "a.py, lines 2 to 0 of 4\n"
     ],
     "removed": [
      "b = 2",
@@ -650,7 +651,8 @@
      "new.py, lines 1 to 3 of 3\n1\tx = '�'\n2\ty = '🦀' z\n3\t�",
      "error",
      "error",
-     "empty.py, lines 1 to 0 of 0\n"
+     "empty.py, lines 1 to 0 of 0\n",
+     "a.py, lines 2 to 0 of 4\n"
     ],
     "removed": [
      "b = 2",
@@ -972,7 +974,8 @@
      "error",
      "error",
      "error",
-     "empty.py, lines 1 to 0 of 0\n"
+     "empty.py, lines 1 to 0 of 0\n",
+     "a.py, lines 2 to 0 of 2\n"
     ],
     "removed": [
      "b = 2",
@@ -1213,7 +1216,8 @@
      "error",
      "error",
      "error",
-     "empty.py, lines 1 to 0 of 0\n"
+     "empty.py, lines 1 to 0 of 0\n",
+     "a.py, lines 2 to 0 of 2\n"
     ],
     "removed": [
      "b = 20",
@@ -1434,7 +1438,8 @@
      "error",
      "error",
      "error",
-     "empty.py, lines 1 to 0 of 0\n"
+     "empty.py, lines 1 to 0 of 0\n",
+     "a.py, lines 2 to 0 of 2\n"
     ],
     "removed": [
      "b = 20",
@@ -1667,7 +1672,8 @@
      "new.py, lines 1 to 3 of 3\n1\tx = '�'\n2\ty = '🦀' z\n3\t�",
      "error",
      "error",
-     "empty.py, lines 1 to 0 of 0\n"
+     "empty.py, lines 1 to 0 of 0\n",
+     "a.py, lines 2 to 0 of 4\n"
     ],
     "removed": [
      "never = 1",
@@ -1913,7 +1919,8 @@
      "new.py, lines 1 to 3 of 3\n1\tx = '�'\n2\ty = '🦀' z\n3\t�",
      "error",
      "error",
-     "empty.py, lines 1 to 0 of 0\n"
+     "empty.py, lines 1 to 0 of 0\n",
+     "a.py, lines 2 to 0 of 4\n"
     ],
     "removed": [
      "2",
@@ -2240,7 +2247,8 @@
      "error",
      "error",
      "error",
-     "empty.py, lines 1 to 0 of 0\n"
+     "empty.py, lines 1 to 0 of 0\n",
+     "a.py, lines 2 to 0 of 2\n"
     ],
     "removed": [
      "no relation"
@@ -2465,7 +2473,8 @@
      "error",
      "error",
      "error",
-     "empty.py, lines 1 to 0 of 0\n"
+     "empty.py, lines 1 to 0 of 0\n",
+     "a.py, lines 2 to 0 of 2\n"
     ],
     "removed": [
      "b = 2",
@@ -3219,7 +3228,8 @@
      "error",
      "error",
      "error",
-     "empty.py, lines 1 to 0 of 0\n"
+     "empty.py, lines 1 to 0 of 0\n",
+     "a.py, lines 2 to 0 of 2\n"
     ],
     "removed": [],
     "renamed": {},
@@ -3912,7 +3922,8 @@
      "new.py, lines 1 to 3 of 3\n1\tx = '�'\n2\ty = '🦀' z\n3\t�",
      "error",
      "error",
-     "empty.py, lines 1 to 0 of 0\n"
+     "empty.py, lines 1 to 0 of 0\n",
+     "a.py, lines 2 to 0 of 4\n"
     ],
     "removed": [],
     "renamed": {},
@@ -4138,7 +4149,8 @@
      "new.py, lines 1 to 3 of 3\n1\tx = '�'\n2\ty = '🦀' z\n3\t�",
      "error",
      "error",
-     "empty.py, lines 1 to 0 of 0\n"
+     "empty.py, lines 1 to 0 of 0\n",
+     "a.py, lines 2 to 0 of 4\n"
     ],
     "removed": [],
     "renamed": {},
@@ -4318,7 +4330,8 @@
      "new.py, lines 1 to 3 of 3\n1\tx = '�'\n2\ty = '🦀' z\n3\t�",
      "error",
      "error",
-     "empty.py, lines 1 to 0 of 0\n"
+     "empty.py, lines 1 to 0 of 0\n",
+     "a.py, lines 2 to 0 of 4\n"
     ],
     "removed": [],
     "renamed": {},

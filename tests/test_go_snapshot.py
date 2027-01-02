@@ -62,7 +62,7 @@ def told(one: Snapshot) -> dict[str, Any]:
         "touches": [one.touches(patterns) for patterns in (("**/*.py",), ("*.txt", "nothing"), ("sub/**",), ("nothing",))],
         "read": [said(lambda path=path, start=start, end=end: one.read(path, start, end)) for path, start, end in (
             ("a.py", 1, None), ("many.txt", 1, None), ("many.txt", 440, 9999), ("many.txt", -4, 2), ("many.txt", 9000, None), ("bin.dat", 1, None), ("new.py", 1, None),
-            ("gone.py", 1, None), ("link", 1, None), ("empty.py", 1, None))],
+            ("gone.py", 1, None), ("link", 1, None), ("empty.py", 1, None), ("a.py", 2, 0))],
         "search": [said(lambda pattern=pattern, path=path: one.search(pattern, path)) for pattern, path in (
             ("^line [0-9]+$", ""), ("a = [0-9]", ""), ("a = [0-9]", "a.py"), ("nothing at all", ""), ("(", ""), ("z", "new.py"), ("-x", ""))],
         "word": [[shown(path), line, text] for path, line, text in one.word("a")], "list": [shown(one.list(folder)) for folder in ("", "sub", "/sub/", "su")],
