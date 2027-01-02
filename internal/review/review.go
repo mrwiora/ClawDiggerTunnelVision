@@ -453,6 +453,7 @@ func (r *running) oneSearch(ctx context.Context) ([]Finding, error) {
 	return slices.DeleteFunc(found, func(one Finding) bool { return one.Kind != defect && !r.wanted(one) }), err
 }
 
+// @relation(REV-003, scope=function)
 func (r *running) searches(ctx context.Context) ([]Finding, error) {
 	if err := r.begins(1, nil, false); err != nil {
 		return nil, err

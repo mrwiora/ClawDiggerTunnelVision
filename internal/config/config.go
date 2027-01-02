@@ -594,6 +594,8 @@ func (s *Settings) web(found block) error {
 }
 
 // ForRepository gives the settings for one repository. text is its file path from the target branch.
+//
+// @relation(REV-111, REV-112, scope=function)
 func (s Settings) ForRepository(path, text string) (Review, error) {
 	allowed := slices.Clone(ofReview)
 	allowed[slices.IndexFunc(allowed, func(one setting) bool { return one.name == "rules" })].check = rules
@@ -611,6 +613,8 @@ func (s Settings) ForRepository(path, text string) (Review, error) {
 }
 
 // allowed checks a model that a repository chooses. Only the installation can allow others.
+//
+// @relation(REV-111, scope=function)
 func (s Settings) allowed(node *yaml.Node) (any, error) {
 	value, err := choice(model.Names...)(node)
 	if err == nil && !slices.Contains(s.Models, value.(string)) {

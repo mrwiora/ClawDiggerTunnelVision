@@ -252,7 +252,7 @@ func (s *Store) ContinueWhole(ctx context.Context, repository int64, price func(
 // StopWhole ends the review of a whole repository, or is ErrUnknown if it has ended already. Parts that have begun are still
 // finished, except with atOnce. What is finished becomes the result.
 //
-// @relation(REV-120, scope=function)
+// @relation(REV-120, REV-076, scope=function)
 func (s *Store) StopWhole(ctx context.Context, job int64, atOnce bool, now time.Time) error {
 	return s.write(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		// Until somebody has confirmed the price, nothing has begun.

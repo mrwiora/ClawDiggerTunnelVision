@@ -42,6 +42,8 @@ func (e *OutputError) Error() string { return e.Text }
 type CheckFunc func(ctx context.Context, number int, files map[string][]byte) ([]Row, error)
 
 // Run lets every analyser work that fits a changed file, also those for the additional rules in packs.
+//
+// @relation(REV-003, scope=function)
 func Run(ctx context.Context, s *snapshot.Snapshot, check CheckFunc, packs []string) ([]report.Report, error) {
 	changed, err := s.ChangedFiles()
 	if err != nil {

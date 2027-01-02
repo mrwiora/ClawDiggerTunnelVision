@@ -82,6 +82,7 @@ func (f *Finding) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+// @relation(REV-110, scope=function)
 func (f *Finding) blocks() bool {
 	return f.Kind == defect && slices.Contains(severities[:3], f.Severity)
 }

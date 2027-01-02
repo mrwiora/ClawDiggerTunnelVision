@@ -101,7 +101,7 @@ def test_references_count_only_from_the_source_paths(repo: Path) -> None:
 
 
 def test_export_lives_under_requirements(repo: Path) -> None:
-    """@relation(DEL-010, scope=function)"""
+    """@relation(DEL-010, UR-006, scope=function)"""
     out = build(repo)
     assert (out / "requirements" / "choice_statistics.html").read_text(encoding="utf-8") == "choice_statistics.html"
     assert (out / "requirements" / "_static" / "base.css").is_file()
@@ -114,7 +114,7 @@ def test_export_lives_under_requirements(repo: Path) -> None:
 
 
 def test_report_shows_failures_and_missing_runs(repo: Path) -> None:
-    """@relation(DEL-012, DEL-013, scope=function)"""
+    """@relation(DEL-012, DEL-013, UR-006, scope=function)"""
     junit = repo / "junit.xml"
     junit.write_text(JUNIT, encoding="utf-8")
     out = build(repo, "--junit", f"Run A={junit}", "--junit", f"Run B={repo / 'missing.xml'}")
@@ -156,7 +156,7 @@ def test_tile_without_coverage_has_no_link(repo: Path) -> None:
 
 
 def test_coverage_tile_shows_share_and_link(repo: Path) -> None:
-    """@relation(DEL-010, scope=function)"""
+    """@relation(DEL-010, UR-006, scope=function)"""
     profile = repo / "cover.out"
     profile.write_text("mode: atomic\nx/a.go:1.1,2.2 1 0\nx/a.go:1.1,2.2 1 7\nx/b.go:3.1,9.2 7 0\nbroken\n", encoding="utf-8")
     (repo / "html").mkdir()

@@ -13,8 +13,6 @@ import (
 	"strings"
 )
 
-// The Python service writes this file, see tests/test_go_intake.py.
-//
 //go:embed german.json
 var table []byte
 

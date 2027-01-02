@@ -381,6 +381,7 @@ func TestManyWorkersShareTheQueue(t *testing.T) {
 	}
 }
 
+// @relation(REV-027, scope=function)
 func TestBeginReservesTheEstimate(t *testing.T) {
 	s, _ := filled(t, 1, 2, 3)
 	first, second := claim(t, s, start), claim(t, s, start)
@@ -919,6 +920,7 @@ func TestWhatAReviewKeeps(t *testing.T) {
 	}
 }
 
+// @relation(REV-014, REV-051, scope=function)
 func TestSizesAndTold(t *testing.T) {
 	s, _ := filled(t, 1)
 	ctx, job := t.Context(), claim(t, s, start)

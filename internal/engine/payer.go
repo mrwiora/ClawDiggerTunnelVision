@@ -288,6 +288,8 @@ func (p *Payer) problem(ctx context.Context, err error) error {
 }
 
 // Settle cancels the batches for whose answer nobody waits, and writes down what they have cost all the same.
+//
+// @relation(REV-076, scope=function)
 func Settle(ctx context.Context, from *store.Store, api Claude, now time.Time) error {
 	batches, err := from.Abandoned(ctx)
 	var problems []error

@@ -24,14 +24,6 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-func TestRulesAreTheSame(t *testing.T) {
-	for name, want := range map[string]string{"rust.yml": rustRules, "go.yml": goRules} {
-		if data, err := os.ReadFile(filepath.Join("..", "..", "clawdigger", name)); err != nil || string(data) != want {
-			t.Error(name, "is another one than that of the Python version", err)
-		}
-	}
-}
-
 // numberOf the first analyser with this name.
 func numberOf(name string) int {
 	return slices.IndexFunc(All, func(one Analyser) bool { return one.Name == name })
@@ -96,6 +88,7 @@ func TestBrokenLists(t *testing.T) {
 	}
 }
 
+// @relation(REV-062, scope=function)
 func TestVHDLWithAnyStandard(t *testing.T) {
 	// Only the version of 1993 can read this one.
 	program(t, "ghdl", `case "$2 $4" in

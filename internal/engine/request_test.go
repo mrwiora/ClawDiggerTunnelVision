@@ -10,7 +10,7 @@ import (
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/model"
 )
 
-// The requests are from the real engine, see tests/test_go_claude.py.
+// requests that the engine of the last version in Python has sent. They are fixed examples now and must not change.
 func requests(t *testing.T) (found []struct {
 	Hour    bool
 	Request json.RawMessage

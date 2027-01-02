@@ -13,7 +13,9 @@ import (
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/texts"
 )
 
-// The cases are from tests/test_go_requirements.py.
+// The last version in Python wrote down the cases in testdata. They are fixed examples now and must not change.
+//
+// @relation(REV-039, REV-116, REV-133, scope=function)
 func TestRepositories(t *testing.T) {
 	cases.Each(t, "testdata/repositories.json", func(t *testing.T, s *snapshot.Snapshot, settings cases.Settings, told cases.Told) {
 		found, err := Check(s, settings.NeedParent, settings.StatusNames(), settings.Every)
@@ -61,7 +63,7 @@ func TestParts(t *testing.T) {
 		switch one.Kind {
 		case "document":
 			cases.Same(t, fmt.Sprintf("%q", one.Text), nodesOfText(one.Text), want)
-		case "mask": // Python ends with an error if "project" is a number in the TOML. Here it chooses nothing
+		case "mask": // if "project" is a number in the TOML, it chooses nothing
 			found := masksIn(one.Path, one.Text)
 			var got []string
 			for _, masks := range [][]mask{found.include, found.exclude} {

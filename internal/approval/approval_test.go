@@ -25,7 +25,7 @@ func load(t *testing.T, name string, to any) {
 	}
 }
 
-// situation is written down by the Python service, see tests/test_go_intake.py.
+// situation is a case of testdata. The last version in Python wrote them down. They are fixed examples now and must not change.
 type situation struct {
 	Review   *Review
 	Talks    []string

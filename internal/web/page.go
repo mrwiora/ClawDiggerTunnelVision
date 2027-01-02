@@ -32,6 +32,9 @@ var themes = []theme{{"auto", "Auto"}, {"light", "Light"}, {"dark", "Dark"}}
 type theme struct{ Value, Name string }
 
 var (
+	// pageFiles have all links. Exactly those to other sites open in a new tab.
+	//
+	// @relation(REV-104, scope=line)
 	//go:embed pages/*.html
 	pageFiles embed.FS
 	//go:embed german.json

@@ -167,6 +167,7 @@ func guideBlocks(review *Review, described *Described, t texts.Texts) (blocks []
 	return blocks
 }
 
+// @relation(REV-114, scope=function)
 func reports(review *Review, t texts.Texts) string {
 	head := make([]string, 0, 5)
 	for _, name := range []string{"Analyser", "Files", "State", "Messages", "Confirmed"} {

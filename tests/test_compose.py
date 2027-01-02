@@ -35,7 +35,7 @@ def test_engines_have_nothing(name: str) -> None:
 
 
 def test_analysers_have_a_container_of_their_own() -> None:
-    """@relation(REV-108, scope=function)"""
+    """@relation(REV-079, REV-108, scope=function)"""
     checkers = SERVICES["checkers"]
     assert checkers["network_mode"] == "none"
     assert not {"environment", "env_file", "ports", "networks"} & set(checkers)
@@ -88,6 +88,7 @@ def test_only_the_service_has_the_data() -> None:
 
 
 def test_every_container_is_locked_up() -> None:
+    """Also the web page is only reachable at the address that somebody enters. @relation(REV-117, scope=function)"""
     for one in SERVICES.values():
         assert (one["read_only"], one["cap_drop"], one["security_opt"]) == (True, ["ALL"], ["no-new-privileges:true"])
     networks = [network for one in SERVICES.values() for network in one.get("networks", [])]

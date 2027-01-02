@@ -69,6 +69,8 @@ type Token struct {
 func (Token) String() string { return "(token)" }
 
 // API is the address of the API that belongs to the web page url.
+//
+// @relation(REV-035, scope=function)
 func API(url string) string {
 	if url == publicURL {
 		return "https://api.github.com"

@@ -14,7 +14,9 @@ import (
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/snapshot"
 )
 
-// The cases are from tests/test_go_requirements.py.
+// The last version in Python wrote down the cases in testdata. They are fixed examples now and must not change.
+//
+// @relation(REV-140, scope=function)
 func TestRepositories(t *testing.T) {
 	cases.Each(t, "../requirements/testdata/repositories.json", func(t *testing.T, s *snapshot.Snapshot, settings cases.Settings, told cases.Told) {
 		if !told.Trees {
