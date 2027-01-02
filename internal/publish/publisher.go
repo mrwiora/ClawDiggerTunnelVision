@@ -76,8 +76,12 @@ func (p *Publisher) Next(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	log := slog.With("job", post.Job, "repository", post.Repository, "number", post.Number)
+	publishes, err := p.Repositories.Publishes(ctx, post.Repository)
+	if err != nil {
+		return false, err
+	}
 	switch {
-	case !p.Repositories.Publishes(ctx, post.Repository):
+	case !publishes:
 		return true, p.Store.EndPost(ctx, post.Job, "skipped", "the service does not write into this repository")
 	case post.Newer:
 		return true, p.Store.EndPost(ctx, post.Job, "superseded", "a newer review replaced it")
@@ -140,7 +144,7 @@ func (p *Publisher) write(ctx context.Context, post *store.Post) (*store.Posted,
 	if err := w.writeGuide(ctx, guide(&w.review, described, w.t, found, w.settings.Overruled, w.settings.Unknown)); err != nil {
 		return nil, err
 	}
-	isNews := slices.ContainsFunc(w.review.Findings, func(one Finding) bool { return !one.stands(post.Written) })
+	isNews := slices.ContainsFunc(w.review.Findings, func(one Finding) bool { return !one.stands(post.Standing) })
 	if isNews && !slices.ContainsFunc(standing, func(one platform.Post) bool { return strings.HasPrefix(one.Text, w.reviewMark()) }) {
 		if err := w.writeReview(ctx, found); err != nil {
 			return nil, err
@@ -237,7 +241,7 @@ func (w *writing) look(ctx context.Context) (found []Entry, standing []platform.
 	placed = slices.DeleteFunc(placed, func(one platform.Placed) bool { return one.Author != w.own })
 	standing, err = w.Platform.Reviews(ctx, w.post.Repository, w.post.Number)
 	standing = slices.DeleteFunc(standing, func(one platform.Post) bool { return one.Author != w.own || !strings.HasPrefix(one.Text, reviewMark) })
-	return entries(&w.review, w.post.Job, w.earlier, placed, w.talks, w.post.Written), standing, err
+	return entries(&w.review, w.post.Job, w.earlier, placed, w.talks, w.post.Standing), standing, err
 }
 
 func (w *writing) writeGuide(ctx context.Context, text string) error {
@@ -255,11 +259,17 @@ func (w *writing) writeGuide(ctx context.Context, text string) error {
 	return w.Platform.WriteComment(ctx, w.post.Repository, w.post.Number, text, replaces)
 }
 
-func isOneOf(err error, statuses ...int) bool { return slices.Contains(statuses, github.StatusOf(err)) }
+// isRefused says whether the platform does not take this content, or does not know the commit.
+func isRefused(err error) bool {
+	status := github.StatusOf(err)
+	return status == http.StatusNotFound || status == http.StatusUnprocessableEntity
+}
+
+func isForbidden(err error) bool { return github.StatusOf(err) == http.StatusForbidden }
 
 func (w *writing) writeReview(ctx context.Context, found []Entry) error {
 	err := w.writeOnLines(ctx, found)
-	if !isOneOf(err, http.StatusNotFound, http.StatusUnprocessableEntity) {
+	if !isRefused(err) {
 		return err
 	}
 	// The platform does not know or refuses a commit that a forced push has removed. Then everything goes into the text.
@@ -273,10 +283,10 @@ func (w *writing) writeOnLines(ctx context.Context, found []Entry) error {
 	if err != nil {
 		return err
 	}
-	onFiles := fileRemarks(&w.review, w.post.Job, visible, found, w.post.Written, w.Settings.URL+"/"+w.post.Repository, w.t)
+	onFiles := fileRemarks(&w.review, w.post.Job, visible, found, w.post.Standing, w.Settings.URL+"/"+w.post.Repository, w.t)
 	for _, one := range onFiles {
 		// What the platform refuses goes into the text of the review.
-		if err := w.Platform.WriteFileRemark(ctx, w.post.Repository, w.post.Number, w.post.Head, one); isOneOf(err, http.StatusNotFound, http.StatusUnprocessableEntity) {
+		if err := w.Platform.WriteFileRemark(ctx, w.post.Repository, w.post.Number, w.post.Head, one); isRefused(err) {
 			w.log.Warn("no comment on a file", "path", one.Path, "error", err)
 		} else if err != nil {
 			return err
@@ -287,7 +297,7 @@ func (w *writing) writeOnLines(ctx context.Context, found []Entry) error {
 			return err
 		}
 	}
-	remarks := newRemarks(&w.review, w.post.Job, visible, found, w.post.Written, w.t)
+	remarks := newRemarks(&w.review, w.post.Job, visible, found, w.post.Standing, w.t)
 	text := overview(&w.review, found, w.address(), w.t, remarks)
 	return w.Platform.WriteReview(ctx, w.post.Repository, w.post.Number, w.post.Head, w.reviewMark()+"\n"+text, remarks)
 }
@@ -315,7 +325,7 @@ func (w *writing) markFixed(ctx context.Context, found []Entry) error {
 		}
 		if known && !closed && mayClose {
 			switch err := w.Platform.CloseConversation(ctx, w.post.Repository, talk.ID); {
-			case isOneOf(err, http.StatusForbidden):
+			case isForbidden(err):
 				w.log.Warn("conversations stay open", "error", err)
 				mayClose = false
 			case err != nil:
@@ -351,7 +361,7 @@ func (w *writing) refresh(ctx context.Context, standing []platform.Post, text st
 			continue
 		}
 		err := w.Platform.RewriteReview(ctx, w.post.Repository, w.post.Number, one.ID, wanted)
-		if isOneOf(err, http.StatusForbidden, http.StatusNotFound, http.StatusUnprocessableEntity) {
+		if isForbidden(err) || isRefused(err) {
 			w.log.Warn("the list of findings is not up to date", "error", err)
 		} else if err != nil {
 			return err
@@ -423,7 +433,7 @@ func (p *Publisher) ShowChecks(ctx context.Context, name string, id int64) error
 // show one entry. stop: the platform takes none from this service.
 func (p *Publisher) show(ctx context.Context, name string, id int64, job store.Shown, address string, wanted entry) (stop bool, err error) {
 	run, err := p.Platform.ShowCheck(ctx, name, job.Head, job.Job, job.Run, address, wanted.Check)
-	if isOneOf(err, http.StatusForbidden) {
+	if isForbidden(err) {
 		slog.Warn("no entries among the checks", "repository", name, "error", err)
 		if p.noChecks == nil {
 			p.noChecks = map[int64]time.Time{}
@@ -431,7 +441,7 @@ func (p *Publisher) show(ctx context.Context, name string, id int64, job store.S
 		p.noChecks[id] = p.Now().Add(checksPause)
 		return true, nil
 	}
-	if isOneOf(err, http.StatusNotFound, http.StatusUnprocessableEntity) {
+	if isRefused(err) {
 		slog.Warn("no entry among the checks", "repository", name, "number", job.Number, "error", err)
 		run = 0 // the commit is gone, for example after a forced push
 	} else if err != nil {

@@ -243,8 +243,11 @@ func (r *review) pause(ctx context.Context, pause *engine.Pause) error {
 // @relation(REV-051, scope=function)
 func (r *review) tell(ctx context.Context, limit, hard bool, text string, values ...any) error {
 	w, job := r.worker, r.job
-	if r.repository == "" || job.Number == 0 || !w.repositories().Publishes(ctx, r.repository) {
+	if r.repository == "" || job.Number == 0 {
 		return nil
+	}
+	if publishes, err := w.repositories().Publishes(ctx, r.repository); !publishes || err != nil {
+		return err
 	}
 	language := r.language
 	if language == "" { // it has ended before its settings were read

@@ -108,7 +108,11 @@ func TestReviewsAsInPython(t *testing.T) {
 				t.Errorf("%d %s:\n got %.1500q\nwant %.700q", i, what, got, want)
 			}
 		}
-		found := entries(&review, one.Job, earlier, one.Placed, one.Talks, one.Written)
+		var standing []int64
+		for job := range one.Written {
+			standing = append(standing, job+1)
+		}
+		found := entries(&review, one.Job, earlier, one.Placed, one.Talks, standing)
 		for j, entry := range found[:min(len(found), 12)] {
 			id := 0.0
 			if entry.remark != nil {
@@ -132,9 +136,9 @@ func TestReviewsAsInPython(t *testing.T) {
 				}
 			}
 		}
-		writing := newRemarks(&review, one.Job, one.Visible, found, one.Written, say)
+		writing := newRemarks(&review, one.Job, one.Visible, found, standing, say)
 		remarks("remarks", writing, one.Remarks)
-		remarks("files", fileRemarks(&review, one.Job, one.Visible, found, one.Written, repository, say), one.Files)
+		remarks("files", fileRemarks(&review, one.Job, one.Visible, found, standing, repository, say), one.Files)
 		same("guide", guide(&review, one.Described, say, found, one.Overruled, unknown), one.Guide)
 		same("overview", overview(&review, found, pull, say, writing), one.Overview)
 		same("replaced", replaced(pull, say), one.Replaced)

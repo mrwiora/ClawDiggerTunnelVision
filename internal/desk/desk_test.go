@@ -439,3 +439,12 @@ func TestPersonLearnsWhatThePlatformRefuses(t *testing.T) {
 		t.Error(status, text)
 	}
 }
+
+func TestOrdersItsOwnReviewAgain(t *testing.T) {
+	w := begin(t)
+	id, secret := w.token(all) // 5 $, as much as the review needs
+	w.begun(id)
+	if _, state, answer := w.act(secret, `"name":"review","repository":"a/fixed","number":5`); state != "done" {
+		t.Error(answer)
+	}
+}

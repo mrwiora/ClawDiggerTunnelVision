@@ -5,7 +5,6 @@ package rights
 import (
 	"context"
 	"errors"
-	"log/slog"
 	"slices"
 	"strings"
 	"time"
@@ -57,16 +56,12 @@ func (r Repositories) IsActive(ctx context.Context, name string) (bool, error) {
 }
 
 // Publishes says whether the service writes into this repository. The settings decide for those that they contain.
-func (r Repositories) Publishes(ctx context.Context, name string) bool {
+func (r Repositories) Publishes(ctx context.Context, name string) (bool, error) {
 	if r.IsFixed(name) {
-		return slices.Contains(r.publish, name)
+		return slices.Contains(r.publish, name), nil
 	}
 	known, err := r.known(ctx, name)
-	if err != nil {
-		slog.Error("nothing is written, because it is not known whether that is wanted", "repository", name, "error", err)
-		return false
-	}
-	return known.IsActive() && known.Choice == store.Publish
+	return known.IsActive() && known.Choice == store.Publish, err
 }
 
 // PausedSince says whether a repository is paused, and from when on.

@@ -16,13 +16,18 @@ const (
 	// Pictures of the levels, from this repository. Without access to it, GitHub shows their names.
 	badges = "https://raw.githubusercontent.com/the78mole/ClawDiggerTunnelVision/main/docs/badges"
 
+	// For the lists of findings in the text of a review. What they leave is for the findings without a comment.
+	openRoom = 25_000
+	doneRoom = 10_000
+
 	maxTree    = 150
 	maxFiles   = 10 // for one part of the change
 	maxUnknown = 10 // entries in the settings
 
-	guideMark  = "<!-- clawdigger:guide -->"
-	reviewMark = "<!-- clawdigger:review:"
-	fixedMark  = "<!-- clawdigger:fixed -->"
+	guideMark   = "<!-- clawdigger:guide -->"
+	reviewMark  = "<!-- clawdigger:review:"
+	findingMark = "<!-- clawdigger:finding:"
+	fixedMark   = "<!-- clawdigger:fixed -->"
 	// The conversation of the fixed finding was closed. If it is open all the same, a person has opened it again.
 	closedMark = "<!-- clawdigger:closed -->"
 )
@@ -223,7 +228,7 @@ type EarlierFix struct {
 	Fixed
 }
 
-var marked = regexp.MustCompile(`^(?:` + fixedMark + `\n)?(<!-- clawdigger:finding:[0-9]+-[0-9]+ -->)`)
+var marked = regexp.MustCompile(`^(?:` + fixedMark + `\n)?(` + findingMark + `[0-9]+-[0-9]+ -->)`)
 
 // commentOf gives the place of the comment on a line that belongs to a finding, or -1: it stands in the text of a review, or
 // somebody has deleted it.
@@ -246,7 +251,7 @@ func commentOf(found Finding, mark string, remarks []platform.Placed) int {
 // this service.
 //
 // @relation(REV-005, REV-007, scope=function)
-func entries(review *Review, job int64, earlier []EarlierFix, placed []platform.Placed, conversations map[int64]platform.Conversation, written int64) []Entry {
+func entries(review *Review, job int64, earlier []EarlierFix, placed []platform.Placed, conversations map[int64]platform.Conversation, standing []int64) []Entry {
 	left := slices.Clone(placed)
 	take := func(found Finding, mark string) *platform.Placed {
 		at := commentOf(found, mark, left)
@@ -276,7 +281,7 @@ func entries(review *Review, job int64, earlier []EarlierFix, placed []platform.
 			closed = append(closed, one)
 			continue
 		}
-		if found.stands(written) {
+		if found.stands(standing) {
 			one.state = isOpen
 		}
 		pending = append(pending, one)
@@ -328,10 +333,10 @@ func shown(one Entry, t texts.Texts) string {
 }
 
 // news are the findings that are not in the pull request yet, and have no comment there after an interruption either.
-func news(review *Review, job int64, there []Entry, written int64, each func(found Finding, mark string)) {
+func news(review *Review, job int64, there []Entry, standing []int64, each func(found Finding, mark string)) {
 	for number, found := range review.Findings {
 		mark := found.mark(job, number)
-		if !found.stands(written) && !slices.ContainsFunc(there, func(one Entry) bool { return one.remark != nil && one.mark == mark }) {
+		if !found.stands(standing) && !slices.ContainsFunc(there, func(one Entry) bool { return one.remark != nil && one.mark == mark }) {
 			each(found, mark)
 		}
 	}
@@ -340,8 +345,8 @@ func news(review *Review, job int64, there []Entry, written int64, each func(fou
 // newRemarks are comments for the new findings on visible lines, which are those that the platform shows in the change.
 //
 // @relation(REV-007, scope=function)
-func newRemarks(review *Review, job int64, visible map[string][]int, there []Entry, written int64, t texts.Texts) (remarks []platform.Remark) {
-	news(review, job, there, written, func(found Finding, mark string) {
+func newRemarks(review *Review, job int64, visible map[string][]int, there []Entry, standing []int64, t texts.Texts) (remarks []platform.Remark) {
+	news(review, job, there, standing, func(found Finding, mark string) {
 		if slices.Contains(visible[found.Path], found.Line) {
 			remarks = append(remarks, platform.Remark{Path: found.Path, Line: found.Line, Text: remarkText(Entry{Finding: found, state: isNew, mark: mark}, t, false)})
 		}
@@ -353,8 +358,8 @@ func newRemarks(review *Review, job int64, visible map[string][]int, there []Ent
 // repository is its address.
 //
 // @relation(REV-046, scope=function)
-func fileRemarks(review *Review, job int64, visible map[string][]int, there []Entry, written int64, repository string, t texts.Texts) (remarks []platform.Remark) {
-	news(review, job, there, written, func(found Finding, mark string) {
+func fileRemarks(review *Review, job int64, visible map[string][]int, there []Entry, standing []int64, repository string, t texts.Texts) (remarks []platform.Remark) {
+	news(review, job, there, standing, func(found Finding, mark string) {
 		lines, changed := visible[found.Path]
 		if !changed || slices.Contains(lines, found.Line) {
 			return
@@ -425,8 +430,8 @@ func overview(review *Review, found []Entry, pull string, t texts.Texts, writing
 		}
 		lines = append(lines, details("<b>"+title+"</b>", strings.Join(fitting(items, room, t), "\n"), unfolded))
 	}
-	list(t.Say("Open findings: {}", len(pending)), pending, 25_000, true)
-	list(t.Say("Done: {}", len(done)), done, 10_000, false)
+	list(t.Say("Open findings: {}", len(pending)), pending, openRoom, true)
+	list(t.Say("Done: {}", len(done)), done, doneRoom, false)
 	// The fixed ones, too: their text stood in an earlier review, which now only points to this one.
 	var alone []string
 	for _, one := range slices.Concat(pending, done) {
@@ -441,7 +446,7 @@ func overview(review *Review, found []Entry, pull string, t texts.Texts, writing
 	}
 	if len(alone) > 0 {
 		lines = append(lines, "", "#### "+t.Say("Without a comment of its own"), "")
-		lines = append(lines, fitting(alone, maxBody-40_000, t)...)
+		lines = append(lines, fitting(alone, maxBody-openRoom-doneRoom-5_000, t)...)
 	}
 	return strings.Join(lines, "\n")
 }

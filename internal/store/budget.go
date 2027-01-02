@@ -135,9 +135,9 @@ func windowsFor(ctx context.Context, db querier, limits Limits, order Order, now
 // inScope chooses the jobs that a budget is for, with the repository as the second value and the payer as the third one.
 const inScope = "(?2 = 0 OR repository = ?2) AND (?3 = '' OR payer = ?3)"
 
-// restOfJob is what a job will probably still cost. One that somebody has asked for does not wait for batches any more, so it
-// costs the whole price from then on.
-const restOfJob = "(MAX(0, estimate - (SELECT COALESCE(SUM(cost), 0) FROM spending WHERE job = jobs.id)) * IIF(batched > 0 AND requested, 2, 1))"
+// restOfJob is what a job will probably still cost. One that somebody has asked for does not wait for batches any more. From
+// then on it costs the whole price, and nobody knows which part of it is done. So this is rather too much than too little.
+const restOfJob = "MAX(0, estimate * IIF(batched > 0 AND requested, 2, 1) - (SELECT COALESCE(SUM(cost), 0) FROM spending WHERE job = jobs.id))"
 
 // checked fits needed into the windows. For each of them, others gives a query for what is reserved by others within its
 // scope, with job as the first value.
@@ -309,9 +309,9 @@ func (o *OverBudget) Error() string {
 	return fmt.Sprintf("%s are needed, and %s are left", o.Needed, o.Left)
 }
 
-// Left of a budget in this month, without what the open jobs of its payer will probably still cost.
-func (s *Store) Left(ctx context.Context, budget Budget, now time.Time) (Money, error) {
-	return left(ctx, s.db, budget, now, 0)
+// Left of a budget in this month, without what the open jobs of its payer will probably still cost, besides one of them.
+func (s *Store) Left(ctx context.Context, budget Budget, now time.Time, besides int64) (Money, error) {
+	return left(ctx, s.db, budget, now, besides)
 }
 
 func left(ctx context.Context, db querier, budget Budget, now time.Time, besides int64) (Money, error) {
