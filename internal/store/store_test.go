@@ -973,3 +973,31 @@ func TestSizesAndTold(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+func TestWaitingReviewsDoNotHoldUpEachOther(t *testing.T) {
+	s, _ := filled(t, 1, 2)
+	limits := plain
+	limits.Month = Limit{Amount: 5 * Dollar}
+	jobs := []*Job{claim(t, s, start), claim(t, s, start)}
+	for _, job := range jobs {
+		_ = must[Verdict](t)(s.Begin(ctx, job.Lease, 3*Dollar, plain, start))
+		if err := s.Retry(ctx, job.Lease, start, "the first request has failed"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	job := claim(t, s, start)
+	if verdict := must[Verdict](t)(s.Begin(ctx, job.Lease, 3*Dollar, limits, start)); !verdict.Start {
+		t.Error("waits for one that waits for it:", verdict)
+	}
+	// With an answer, the rest stays reserved.
+	if err := s.Paid(ctx, job.Lease, "", "m", Dollar, Place{}, []byte("x"), start); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Postpone(ctx, job.Lease, start.Add(time.Hour), "x"); err != nil {
+		t.Fatal(err)
+	}
+	other := claim(t, s, start)
+	if verdict := must[Verdict](t)(s.Begin(ctx, other.Lease, 3*Dollar, limits, start)); verdict.Start {
+		t.Error("takes what a review that has begun still needs:", verdict)
+	}
+}

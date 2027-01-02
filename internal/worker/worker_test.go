@@ -55,6 +55,11 @@ func (w *world) NewestCommit(context.Context, string, string) (string, error) {
 	return w.git("rev-parse", "main"), nil
 }
 
+func (w *world) File(_ context.Context, _, path string) (string, bool, error) {
+	text, err := exec.Command("git", "-C", w.folder, "show", "main:"+path).Output()
+	return string(text), err == nil, nil
+}
+
 func (w *world) OwnName(context.Context) (string, error) { return "digger[bot]", nil }
 
 func (w *world) Send(_ context.Context, request []byte) (*claude.Message, error) {
@@ -478,6 +483,17 @@ func TestWithoutAnAnswerNothingHasBegun(t *testing.T) {
 	w.add(func(order *store.Order) { order.Requested = true })
 	w.next()
 	w.state("skipped", store.Paused, "Write it again when the pause ends.")
+}
+
+func TestNoteInTheLanguageOfTheRepository(t *testing.T) {
+	w := begin(t, "")
+	w.commit("main", map[string]string{".clawdigger.yml": "language: German\n"})
+	w.add(nil)
+	if err := os.WriteFile(filepath.Join(w.Settings.Control, "pause-a%2Fb"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w.next()
+	w.state("skipped", store.Paused, "ClawDigger ist für dieses Repository pausiert")
 }
 
 func TestErrorsOnDifferentDaysDoNotAddUp(t *testing.T) {
