@@ -225,6 +225,7 @@ GO = {
     "github.com/ncruces/go-strftime": "MIT",
     "github.com/remyoudompheng/bigfft": "BSD-3-Clause",
     "go.yaml.in/yaml/v3": "MIT AND Apache-2.0",
+    "golang.org/x/crypto": "BSD-3-Clause",
     "golang.org/x/sys": "BSD-3-Clause",
     "modernc.org/libc": "BSD-3-Clause AND MIT",  # with parts of musl
     "modernc.org/mathutil": "BSD-3-Clause",
