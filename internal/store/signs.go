@@ -29,8 +29,12 @@ func (s *Store) LastSign(ctx context.Context, name string) (at time.Time, err er
 // other one runs may call this. Gives how many reviews there are.
 func (s *Store) Interrupted(ctx context.Context) (count int64, err error) {
 	err = s.write(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, "UPDATE posts SET guide_until = 0 WHERE guide_until > 0"); err != nil {
-			return err
+		for _, query := range []string{"UPDATE posts SET guide_until = 0 WHERE guide_until > 0",
+			// Nobody knows whether these have happened.
+			"UPDATE actions SET state = 'failed', answer = 'The service was interrupted. Look whether it has happened.' WHERE state = 'running'"} {
+			if _, err := tx.ExecContext(ctx, query); err != nil {
+				return err
+			}
 		}
 		result, err := tx.ExecContext(ctx, "UPDATE jobs SET lease_until = 0 WHERE state = 'running'")
 		if err != nil {

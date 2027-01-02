@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -109,7 +110,7 @@ func (f *former) all(ctx context.Context, platform string) error {
 				"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", nil},
 		{"reviews", "SELECT repository, job, json_array_length(data, '$.findings'), reviews.model, lines, CAST(at * 1000 AS INTEGER), CAST(data AS BLOB), text FROM reviews JOIN jobs ON jobs.id = job",
 			"INSERT INTO reviews (job, findings, model, lines, at, data, text, settings) VALUES (?, ?, ?, ?, ?, ?, ?, '{}')", noRepository},
-		{"posts", `SELECT repository, posts.job, posts.state, posts.reason, CAST(posts.ready_at * 1000 AS INTEGER), posts.attempts, COALESCE(guide, ''), COALESCE(posts.comment, 0),
+		{"posts", `SELECT repository, posts.job, IIF(posts.state IN ('waiting', 'done', 'superseded', 'failed'), posts.state, 'skipped'), posts.reason, CAST(posts.ready_at * 1000 AS INTEGER), posts.attempts, COALESCE(guide, ''), COALESCE(posts.comment, 0),
     verdict, pending, NULLIF(conversations, '') FROM posts JOIN jobs ON jobs.id = posts.job JOIN reviews ON reviews.job = posts.job`,
 			"INSERT INTO posts (job, state, reason, ready, attempts, guide, comment, verdict, pending, conversations) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", noRepository},
 		{"checks", "SELECT repository, job, run, shown FROM checks JOIN jobs ON jobs.id = job", "INSERT INTO checks (job, run, shown) VALUES (?, ?, ?)", noRepository},
@@ -240,9 +241,10 @@ func (f *former) spending(ctx context.Context) error {
 	return rows.Err()
 }
 
-// choices of people on the web page. Without them, a repository that somebody has paused would cost money again.
+// choices of people on the web page, and which accounts the names in the settings belong to. Without them, a repository that
+// somebody has paused would cost money again, and whoever has taken over a name would get its rights.
 //
-// @relation(REV-049, REV-086, scope=function)
+// @relation(REV-049, REV-086, REV-125, scope=function)
 func (f *former) choices(ctx context.Context) error {
 	files, err := os.ReadDir(f.folder)
 	if errors.Is(err, os.ErrNotExist) {
@@ -253,7 +255,16 @@ func (f *former) choices(ctx context.Context) error {
 	for _, file := range files {
 		kind, quoted, _ := strings.Cut(file.Name(), "-")
 		name, err := url.PathUnescape(quoted)
-		if err != nil || !file.Type().IsRegular() || kind != "pause" && kind != "active" {
+		if err != nil || !file.Type().IsRegular() {
+			continue
+		}
+		if kind == "account" || kind == "blocked" {
+			if err := f.account(ctx, kind, file.Name(), name); err != nil {
+				return err
+			}
+			continue
+		}
+		if kind != "pause" && kind != "active" {
 			continue
 		}
 		about, err := file.Info()
@@ -281,4 +292,24 @@ func (f *former) choices(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// account whose number belongs to a name. That of a blocked one stands behind the name, and otherwise in the file.
+func (f *former) account(ctx context.Context, kind, file, name string) error {
+	query, text := "INSERT INTO blocked (name, number) VALUES (?, ?) ON CONFLICT DO NOTHING", ""
+	if kind == "account" {
+		content, err := os.ReadFile(filepath.Join(f.folder, file))
+		if err != nil {
+			return err
+		}
+		query, text = "INSERT INTO accounts (name, number) VALUES (?, ?) ON CONFLICT DO NOTHING", strings.TrimSpace(string(content))
+	} else if place := strings.LastIndex(name, "-"); place >= 0 {
+		name, text = name[:place], name[place+1:]
+	}
+	number, err := strconv.ParseInt(text, 10, 64)
+	if err != nil || number <= 0 || name == "" {
+		return fmt.Errorf("the file %q has no number of an account", file)
+	}
+	_, err = f.tx.ExecContext(ctx, query, name, number)
+	return err
 }

@@ -66,8 +66,9 @@ func TestTakeOver(t *testing.T) {
 	if err := s.KeepInstalled(ctx, github, []platform.Installed{{Number: 8, Name: "other/one"}, {Number: 7, Name: "A/b"}}, now); err != nil {
 		t.Fatal(err)
 	}
-	folder, path := t.TempDir(), formerFile(t, "")
-	for name, text := range map[string]string{"pause-a%2Fb": "", "active-a%2Fb": "quiet", "active-other%2Fone": "publish ended", "active-x%2Fgone": "publish", "active-a%2F%2e%2e": "wrong", "found": "{}", "first-a%2Fb": ""} {
+	folder, path := t.TempDir(), formerFile(t, "UPDATE posts SET state = 'off' WHERE job = 6;")
+	for name, text := range map[string]string{"pause-a%2Fb": "", "active-a%2Fb": "quiet", "active-other%2Fone": "publish ended", "active-x%2Fgone": "publish", "active-a%2F%2e%2e": "wrong", "found": "{}", "first-a%2Fb": "",
+		"account-mole": "4711", "blocked-bad-one-5": "", "blocked-bad-one-6": "", "new-account-x": "1"} {
 		if err := os.WriteFile(filepath.Join(folder, name), []byte(text), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -88,8 +89,9 @@ func TestTakeOver(t *testing.T) {
 			"5 0 h5 skipped " + notFinished + " 5 1800000000000", "6 0 h6 done  6 1800000000000", "7 7 h7 skipped because 7 1800000007000"},
 		"SELECT requested || deep || force || author_group || comment || model || payer || title || body FROM jobs WHERE id = 4":           {"110maintainers77mTitle äBody"},
 		"SELECT job || ' ' || findings || ' ' || lines || ' ' || at || ' ' || text || ' ' || json_extract(data, '$.verdict') FROM reviews": {"4 1 12 1800000050000 text ä open", "6 1 12 1800000050000 text ä open"},
-		"SELECT job || state || attempts || guide || comment || verdict || pending || COALESCE(conversations, 'unknown') FROM posts":       {`4done1{"summary":"s"}77open1{"5": true}`, "6waiting000unknown"},
-		"SELECT job || ' ' || run || shown FROM checks":                                                                                        {`4 9{"status": "completed"}`},
+		"SELECT job || state || attempts || guide || comment || verdict || pending || COALESCE(conversations, 'unknown') FROM posts":       {`4done1{"summary":"s"}77open1{"5": true}`, "6skipped000unknown"},
+		"SELECT job || ' ' || run || shown FROM checks": {`4 9{"status": "completed"}`},
+		"SELECT name || ' ' || number FROM accounts":    {"mole 4711"}, "SELECT name || ' ' || number FROM blocked": {"bad-one 5", "bad-one 6"},
 		"SELECT comment || ' ' || at || command || author FROM commands":                                                                       {"77 1800000004000review deepmole"},
 		"SELECT number || text FROM notes":                                                                                                     {"2note"},
 		"SELECT job || left_out || mark || ended || issue || advisory || batch FROM wholes ORDER BY job":                                       {"5[]m1" + notFinished + "00", `6["big"]m2limit6https://x1`},
@@ -129,6 +131,13 @@ func TestTakeOverWithoutAnything(t *testing.T) {
 	if taken, err := s.TakeOver(ctx, filepath.Join(t.TempDir(), "missing"), "/missing", github, now); err != nil || taken.Done {
 		t.Errorf("%+v %v", taken, err)
 	}
+	wrong := t.TempDir()
+	if err := os.WriteFile(filepath.Join(wrong, "account-mole"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.TakeOver(ctx, formerFile(t, ""), wrong, github, now); err == nil || !strings.Contains(err.Error(), "account-mole") {
+		t.Error("a name without its account", err)
+	}
 	// A half never stays: whatever is wrong, nothing is taken over.
 	for name, one := range map[string]struct{ change, want string }{
 		"other version": {"PRAGMA user_version = 14;", "version 14"}, "broken review": {"UPDATE reviews SET data = 'x';", "reviews"}, "absurd cost": {"UPDATE spending SET dollars = -1;", "costs"},
@@ -145,5 +154,26 @@ func TestTakeOverWithoutAnything(t *testing.T) {
 	}
 	if _, err := s.TakeOver(ctx, formerFile(t, ""), "/missing", github, now); err == nil || !strings.Contains(err.Error(), "already") {
 		t.Error(err)
+	}
+}
+
+// A program that waits for the result of its order gets an answer, also if the service has ended in between.
+//
+// @relation(REV-132, scope=function)
+func TestInterruptedActionsEnd(t *testing.T) {
+	ctx, now := t.Context(), time.Unix(1_800_000_000, 0)
+	s, err := Open(ctx, filepath.Join(t.TempDir(), "x.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if err := s.BeginAction(ctx, Action{ID: "a", Token: "t", Way: "api", Name: "review", State: "running"}, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Interrupted(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if found, err := s.Action(ctx, "a", "t"); err != nil || found.State != "failed" || !strings.Contains(found.Answer, "interrupted") {
+		t.Errorf("%+v %v", found, err)
 	}
 }
