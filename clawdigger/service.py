@@ -32,13 +32,13 @@ from clawdigger import (
     output,
     publish,
     starter,
-    vulnerabilities,
     whole,
 )
 from clawdigger.access import Token, Tokens, is_valid, spent_this_month
 from clawdigger.actions import Action, Actions
 from clawdigger.broker import Broker
 from clawdigger.control import PUBLISH, QUIET, Control, Found, Repositories, Setup
+from clawdigger.engine import ComparisonError, plan
 from clawdigger.lists import Lists
 from clawdigger.platform import (
     Approval,
@@ -64,7 +64,6 @@ from clawdigger.provider import (
 from clawdigger.publish import Entry
 from clawdigger.review import Finding, readable, review
 from clawdigger.settings import (
-    DATA,
     REPO_FILE,
     REPO_FILES,
     ReviewSettings,
@@ -168,10 +167,6 @@ INACTIVE = "the repository is not active any more"
 ABORTED = "stopped at once on the web page"
 NOT_CARRIED_OUT = ("ClawDigger is paused for this repository and has not carried out the command. "
                    "Write it again when the pause ends.")
-
-
-class ComparisonError(Exception):
-    """Nobody knows whether there is something to report. A later attempt can work."""
 
 
 class NotReviewed(Exception):  # no error, but the reason why there is no review
@@ -1785,26 +1780,19 @@ class Service:
         since, earlier, look_again = self._earlier(job, folder, base)
         snapshot = Snapshot.open(folder, base, job.head, settings.ignore, since)
         last = self._store.earlier_review(job)
-        self._store.keep_unread(job, snapshot.unread_files(json.loads(last["unread"] or "[]") if last else []))
-        if since and not snapshot.touched_files:  # for example only the target branch was merged
+        look = plan(snapshot, settings, earlier, look_again, json.loads(last["unread"] or "[]") if last else [])
+        self._store.keep_unread(job, look.unread)
+        if look.same:
             self._store.keep_base(job, base)
         if not (settings.after_push or job.requested) and last:
             raise NotReviewed("skipped", "reviews after a push are switched off")
-        # What counts for the model. Packages are compared without it.
-        counting = replace(snapshot, ignore=(*settings.ignore, *DATA))
-        moved = [finding for finding in earlier if finding.path in snapshot.moved_files] if since else []
-        from_lists = [finding for finding in moved if finding.search == 0 and finding.analyser in analysers.WITH_LIST]
-        free = not counting.touched_files and from_lists == moved and bool(moved or vulnerabilities.concerns(snapshot))
-        if free:
-            snapshot, look_again = counting, False  # the other findings stay as they are
-        elif not counting.touched_files and not moved:
-            raise NotReviewed("skipped", "only generated or ignored files and data" if not since else
-                              "nothing new since the last review, except generated or ignored files and data")
+        if look.skip:
+            raise NotReviewed("skipped", look.skip)
         if pull and self._waits_for_merge(job, pull, name):  # last, so it promises no review that would be skipped
             return
         if job.reason == CONFLICT:
             job = self._store.forget_reason(job)
-        lines = readable(snapshot, settings).size
+        free, lines = look.free, look.lines
         dollars = limits.estimate(settings.model, lines, self._store.earlier_reviews(settings.model))
         if free:
             dollars = 0.0
@@ -1841,16 +1829,12 @@ class Service:
         inner = self._new_inner(job, settings.model, settings.effort, hurry)
         if isinstance(inner, BatchProvider):
             inner.check()  # before the analysers run again
-        result = review(snapshot, KeepingProvider(inner, self._store, job), f"{job.title}\n\n{job.description}",
+        result = review(look.snapshot, KeepingProvider(inner, self._store, job), f"{job.title}\n\n{job.description}",
                         settings, lambda shown: analysers.run(shown, check=self._check, packs=settings.rules),
-                        job.marker, earlier, look_again, self._texts(settings.language, job),
+                        job.marker, earlier, look.look_again, self._texts(settings.language, job),
                         lambda progress: self._store.keep_progress(job, progress), self._vulnerabilities)
-        if free and not result.fixed and all(finding.origin for finding in result.findings):  # there is nothing new to say
-            compared = [report for report in result.reports if report.tool in analysers.WITH_LIST]
-            states = "".join(f", {report.tool}: {report.state}" for report in compared)
-            if any(report.failed for report in compared):
-                raise ComparisonError(f"the packages were not compared{states}")
-            raise NotReviewed("skipped", "only generated or ignored files and data" + states)
+        if skip := look.nothing_to_say(result):
+            raise NotReviewed("skipped", skip)
         self._store.keep_review(job, result.model, result.reviewed_lines, result.cost, output.data(result),
                                 output.markdown(result), self._clock(), self._repositories.publishes(job.repository))
         log.info("%s: %d findings, %.2f $, see job %d", name, len(result.findings), result.cost, job.id)

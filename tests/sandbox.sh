@@ -69,6 +69,18 @@ sleep 0.5
 again "and after the rights to its folder were taken away"
 docker rm --force "$name" >/dev/null
 
+start -stream sh  # the connection itself is the input and output of the job
+expect "hostile job with the whole connection" "$(job 'setsid sh -c "trap \"\" TERM HUP; while :; do echo x >/tmp/again; sleep 0.01; done" >/dev/null 2>&1 &
+    (sleep 1000 &); echo x >/dev/shm/x; echo 1')" 1
+expect "nothing is left of it either" "$(job "$look")" "[0, 0]"
+python3 - "$folder/checkers.sock" <<'PYTHON'
+import socket, sys
+with socket.socket(socket.AF_UNIX) as s:
+    s.connect(sys.argv[1]); s.sendall(b'echo; trap "" TERM HUP PIPE; while :; do sleep 1; done\n'); s.recv(1)
+PYTHON
+expect "a job ends with its connection, also if it does not want to" "$(job "$look")" "[0, 0]"
+docker rm --force "$name" >/dev/null
+
 start python -I -m clawdigger.checkers
 expect "a real analyser" "$(job '{"number": 0, "files": {"a.py": "aW1wb3J0IG9zCg=="}}' | grep -c '"rows".*F401')" 1
 expect "a path to another folder" "$(job '{"number": 0, "files": {"../a.py": ""}}' | grep -c 'unsafe path')" 1

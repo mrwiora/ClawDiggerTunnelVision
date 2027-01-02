@@ -4,6 +4,7 @@ package sandbox
 // @relation(REV-019, REV-108, scope=file)
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"io"
@@ -45,7 +46,7 @@ func ask(t *testing.T, path, request string) string {
 
 func TestCleansBeforeItAnswers(t *testing.T) {
 	var cleaned atomic.Int32
-	r := Runner{[]string{"sh"}, time.Second, time.Second, 100, 20, func() error { cleaned.Add(1); return nil }}
+	r := Runner{Command: []string{"sh"}, Timeout: time.Second, Patience: time.Second, MaxRequest: 100, MaxAnswer: 20, Clean: func() error { cleaned.Add(1); return nil }}
 	path, ended, cancel := start(t, r)
 	ask(t, path, "echo 0")
 	if cleaned.Load() != 2 {
@@ -73,9 +74,72 @@ func TestCleansBeforeItAnswers(t *testing.T) {
 	}
 }
 
+func TestStream(t *testing.T) {
+	var cleaned atomic.Int32
+	r := Runner{Command: []string{"sh"}, Timeout: 2 * time.Second, Stream: true, Clean: func() error {
+		if cleaned.Load() > 0 { // after a job, an end of the connection that comes too early is there before the count
+			time.Sleep(300 * time.Millisecond)
+		}
+		cleaned.Add(1)
+		return nil
+	}}
+	path, _, _ := start(t, r)
+	connection, err := net.Dial("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer connection.Close()
+	answers := bufio.NewReader(connection)
+	for _, one := range []string{"first", "second"} { // the command answers, and waits for more
+		_, _ = io.WriteString(connection, "echo "+one+"\n")
+		if line, err := answers.ReadString('\n'); line != one+"\n" || err != nil {
+			t.Fatalf("%q %v", line, err)
+		}
+	}
+	if cleaned.Load() != 1 {
+		t.Error("cleaned during a job")
+	}
+	_, _ = io.WriteString(connection, "sleep 0.5; echo late; exit 3\n")
+	if err := connection.(*net.UnixConn).CloseWrite(); err != nil { // nothing more to send, but the answer is still wanted
+		t.Fatal(err)
+	}
+	if rest, _ := io.ReadAll(answers); string(rest) != "late\n" || cleaned.Load() != 2 {
+		t.Errorf("the end of the connection comes before everything is clean: %q %d", rest, cleaned.Load())
+	}
+	// Other processes of a job can hold the connection open until they are ended by Clean, see tests/sandbox.sh.
+	before := time.Now()
+	if got := ask(t, path, "exec sleep 60"); got != "" || time.Since(before) > 20*time.Second {
+		t.Error("no limit for the time of a job:", got)
+	}
+}
+
+func TestStreamEndsWithTheConnection(t *testing.T) {
+	cleaned := make(chan struct{}, 9)
+	r := Runner{Command: []string{"sh"}, Timeout: time.Minute, Stream: true, Clean: func() error { cleaned <- struct{}{}; return nil }}
+	path, _, _ := start(t, r)
+	<-cleaned // at the start
+	connection, err := net.Dial("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// It reads nothing, so it does not notice by itself. What waits for it makes no difference.
+	_, _ = io.WriteString(connection, "exec sleep 50\nmore\n")
+	select {
+	case <-cleaned:
+		t.Fatal("ended too early")
+	case <-time.After(500 * time.Millisecond):
+	}
+	_ = connection.Close()
+	select {
+	case <-cleaned:
+	case <-time.After(5 * time.Second):
+		t.Error("a job keeps its place although nobody waits for it")
+	}
+}
+
 func TestEndsIfItCannotClean(t *testing.T) {
 	cleaned := 0
-	r := Runner{[]string{"sh"}, time.Second, time.Second, 100, 20, func() error {
+	r := Runner{Command: []string{"sh"}, Timeout: time.Second, Patience: time.Second, MaxRequest: 100, MaxAnswer: 20, Clean: func() error {
 		if cleaned++; cleaned > 1 {
 			return errors.New("left")
 		}

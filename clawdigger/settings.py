@@ -669,6 +669,16 @@ def for_repository(settings: Settings, text: str | None, path: str = REPO_FILE) 
         raise SettingsError(f"{path}, {error}") from error
 
 
+def stored_settings(data: dict[str, Any]) -> ReviewSettings:
+    """The settings as ``dataclasses.asdict`` and the coordinator in Go write them into JSON."""
+    values = {name: tuple(value) if isinstance(value, list) else value for name, value in data.items()}
+    return ReviewSettings(**values | {
+        "own_rules": tuple(OwnRules(rules["path"], tuple(rules["only"]), rules["text"]) for rules in data["own_rules"]),
+        "status_names": StatusNames(**{stage: tuple(names) for stage, names in data["status_names"].items()}),
+        "scope_limits": ScopeLimits(**data["scope_limits"]),
+        "unknown": tuple(Unknown(*entry) for entry in data["unknown"])})
+
+
 def approval_unclear(unknown: Iterable[Unknown]) -> bool:
     """Whether one of the entries is about approvals. Then only a person approves."""
     return any(re.match(r"(review\.)?approve\b", entry.name) for entry in unknown)

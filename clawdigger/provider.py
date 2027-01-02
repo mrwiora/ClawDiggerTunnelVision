@@ -306,7 +306,7 @@ class BatchProvider(AnthropicProvider):
         return Conversation(**found | {"usage": Usage(**found["usage"])})
 
     def _save(self, talk: Conversation | None) -> None:
-        self._memory.save(talk and json.dumps(asdict(talk), default=_plain))
+        self._memory.save(talk and json.dumps(asdict(talk), default=plain_block))
 
     def _send(self, talk: Conversation) -> tuple[Any, bool]:
         if not talk.batch:
@@ -330,7 +330,7 @@ class BatchProvider(AnthropicProvider):
         return self._send_now(talk)
 
 
-def _plain(block: Any) -> Any:
+def plain_block(block: Any) -> Any:
     """A block of the model as it came, because the API refuses changed ones."""
     return block.to_dict()
 

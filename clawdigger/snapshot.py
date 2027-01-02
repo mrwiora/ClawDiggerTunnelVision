@@ -186,13 +186,18 @@ class Snapshot:
         named = self._names(self._start, self.head, "--", *(f":(glob){pattern}" for pattern in patterns))
         return not set(self.touched_files).isdisjoint(named)
 
+    @cached_property
+    def all_files(self) -> list[str]:
+        """All files of the whole change, also those that ``ignore`` leaves out."""
+        return self._names(self.base, self.head)
+
     def unread_files(self, before: list[str]) -> list[str]:
         """Files of the whole change that ``ignore`` leaves out. ``before``: those that the review of ``since`` left out.
 
         They still count, also if ``ignore`` does not name them any more, because only what is new since then is read.
         """
         read = set(replace(self, since="").touched_files) - (set(before) if self.since else set())
-        return [path for path in self._names(self.base, self.head) if path not in read]
+        return [path for path in self.all_files if path not in read]
 
     @cached_property
     def moved_files(self) -> list[str]:
