@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"time"
 )
@@ -21,8 +20,8 @@ type Post struct {
 	Settings     []byte
 	Guide        string // as JSON, empty: nobody has asked the model, "null": it gave no answer
 	Attempts     int
-	Newer        bool  // a newer review of the pull request replaces it
-	Written      int64 // the last review before that stands in the pull request, 0: none
+	Newer        bool    // a newer review of the pull request replaces it
+	Standing     []int64 // the jobs up to the last review that stands in the pull request
 }
 
 // NextPost that is ready, or nil. It stays the next one until it is finished or postponed, also after a restart.
@@ -30,16 +29,21 @@ func (s *Store) NextPost(ctx context.Context, platform string, now time.Time) (*
 	found := &Post{}
 	err := s.db.QueryRowContext(ctx, `SELECT jobs.id, jobs.repository, name, repositories.number, jobs.number, head, target, data, settings, guide,
     posts.attempts, EXISTS (SELECT 1 FROM posts AS other JOIN jobs AS of ON of.id = other.job
-        WHERE of.repository = jobs.repository AND of.number = jobs.number AND of.id > jobs.id),
-    (SELECT COALESCE(MAX(of.id), 0) FROM posts AS other JOIN jobs AS of ON of.id = other.job
-        WHERE of.repository = jobs.repository AND of.number = jobs.number AND of.id < jobs.id AND (other.state = 'done' OR other.verdict <> ''))
+        WHERE of.repository = jobs.repository AND of.number = jobs.number AND of.queued > jobs.queued)
 FROM posts JOIN jobs ON jobs.id = posts.job JOIN reviews ON reviews.job = jobs.id JOIN repositories ON repositories.id = jobs.repository
 WHERE posts.state = 'waiting' AND new_guide = 0 AND posts.ready <= ? AND platform = ? AND key IS NOT NULL ORDER BY jobs.id LIMIT 1`, millis(now), platform).
 		Scan(&found.Job, &found.RepositoryID, &found.Repository, &found.Platform, &found.Number, &found.Head, &found.Target, &found.Data, &found.Settings,
-			&found.Guide, &found.Attempts, &found.Newer, &found.Written)
+			&found.Guide, &found.Attempts, &found.Newer)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil //nolint:nilnil // described above
 	}
+	if err != nil {
+		return nil, err
+	}
+	// The order in the queue counts, because a job whose commit comes back waits again with its old number.
+	found.Standing, err = s.numbers(ctx, "SELECT id FROM jobs WHERE repository = ?1 AND number = ?2 AND queued <= (SELECT MAX(queued) FROM jobs JOIN posts ON job = id "+
+		"WHERE repository = ?1 AND number = ?2 AND queued < (SELECT queued FROM jobs WHERE id = ?3) AND (posts.state = 'done' OR verdict <> ''))",
+		found.RepositoryID, found.Number, found.Job)
 	return found, err
 }
 
@@ -57,8 +61,8 @@ func (s *Store) EndPost(ctx context.Context, job int64, state, reason string) er
 
 // EarlierGuide is the last one that a model has written for an earlier review of this pull request, or empty.
 func (s *Store) EarlierGuide(ctx context.Context, post *Post) (guide string, err error) {
-	err = s.db.QueryRowContext(ctx, "SELECT guide FROM posts JOIN jobs ON jobs.id = posts.job WHERE repository = ? AND number = ? AND jobs.id < ? "+
-		"AND guide NOT IN ('', 'null') ORDER BY jobs.id DESC LIMIT 1", post.RepositoryID, post.Number, post.Job).Scan(&guide)
+	err = s.db.QueryRowContext(ctx, "SELECT guide FROM posts JOIN jobs ON jobs.id = posts.job WHERE repository = ? AND number = ? AND queued < (SELECT queued FROM jobs WHERE id = ?) "+
+		"AND guide NOT IN ('', 'null') ORDER BY queued DESC LIMIT 1", post.RepositoryID, post.Number, post.Job).Scan(&guide)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = nil
 	}
@@ -114,13 +118,13 @@ func (s *Store) RetryGuide(ctx context.Context, lease Lease, ready time.Time) er
 // EarlierFix is what an earlier review has found fixed, as the engine has written it.
 type EarlierFix struct {
 	Head string // the commit
-	Data json.RawMessage
+	Data []byte
 }
 
 // EarlierFixes of the same pull request before this job, the newest first.
 func (s *Store) EarlierFixes(ctx context.Context, post *Post) (found []EarlierFix, err error) {
 	rows, err := s.db.QueryContext(ctx, "SELECT jobs.head, value FROM reviews JOIN jobs ON jobs.id = job, json_each(data, '$.fixed') "+
-		"WHERE repository = ? AND number = ? AND jobs.id < ? AND json_each.type = 'object' ORDER BY jobs.id DESC, key", post.RepositoryID, post.Number, post.Job)
+		"WHERE repository = ? AND number = ? AND queued < (SELECT queued FROM jobs WHERE id = ?) AND json_each.type = 'object' ORDER BY queued DESC, key", post.RepositoryID, post.Number, post.Job)
 	if err != nil {
 		return nil, err
 	}

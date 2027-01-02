@@ -9,9 +9,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/publish"
-	"github.com/the78mole/ClawDiggerTunnelVision/internal/store"
 )
 
 func said(stop string, content any) string {
@@ -98,14 +98,20 @@ func TestRealEngine(t *testing.T) {
 		t.Errorf("%+v", post)
 	}
 	w.answers = []string{said("end_turn", none), said("end_turn", none), described}
-	second := w.add(nil)
+	second, head := w.add(nil), w.pull.Head
 	w.next()
 	var data struct{ Head, Base string }
-	before, err := w.Store.Before(t.Context(), &store.Job{Lease: store.Lease{Job: second + 1}, Order: store.Order{Repository: 1, Number: 5}})
+	w.pull.Head = w.commit("work", nil)
+	w.add(nil)
+	next, err := w.Store.Claim(t.Context(), w.now, time.Hour)
+	if err != nil || next == nil {
+		t.Fatal(next, err)
+	}
+	before, err := w.Store.Before(t.Context(), next)
 	if err != nil || before == nil {
 		t.Fatal(before, err)
 	}
-	if err := json.Unmarshal(before.Data, &data); err != nil || before.Job != second || data.Head != w.pull.Head || data.Base == "" {
+	if err := json.Unmarshal(before.Data, &data); err != nil || before.Job != second || data.Head != head || data.Base == "" {
 		t.Error(before.Job, string(before.Data), err)
 	}
 	if last := w.asked[len(w.asked)-1]; !strings.Contains(fmt.Sprint(w.asked[7:]), "ä \\u003cb\\u003e") {

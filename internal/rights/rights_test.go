@@ -105,8 +105,11 @@ func TestRepositories(t *testing.T) {
 		access    control.Access
 	}{"a/Fixed": {true, control.Full}, "a/quiet": {false, control.Full}, "a/ON": {true, control.Full}, "a/silent": {false, control.Full},
 		"a/off": {false, control.None}, "a/never": {false, control.None}, "a/unknown": {false, control.None}} {
-		if access, err := r.Access(ctx, name); access != want.access || err != nil || r.Publishes(ctx, name) != want.publishes {
+		if access, err := r.Access(ctx, name); access != want.access || err != nil {
 			t.Error(name, access, err)
+		}
+		if publishes, err := r.Publishes(ctx, name); publishes != want.publishes || err != nil {
+			t.Error(name, publishes, err)
 		}
 	}
 	// What has begun is finished, however long it takes.
@@ -140,6 +143,9 @@ func TestRepositories(t *testing.T) {
 	}
 	access(control.None)
 	_ = s.Close()
+	if publishes, err := r.Publishes(ctx, "a/on"); publishes || err == nil {
+		t.Error("writes although nobody knows whether that is wanted")
+	}
 	if got, err := r.Access(ctx, "a/silent"); got != control.None || err == nil {
 		t.Error("access although nobody knows", got)
 	}

@@ -3,6 +3,7 @@ package publish
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -33,8 +34,10 @@ func (f Finding) blocks() bool { return f.Kind == "defect" && f.Severity != "low
 
 func (f Finding) isFixedCheck() bool { return f.Search != nil && *f.Search == 0 }
 
-// stands says whether a review up to the job "written" has brought it into the pull request.
-func (f Finding) stands(written int64) bool { return f.Origin != nil && f.Origin.Job <= written }
+// stands says whether one of these reviews has brought it into the pull request.
+func (f Finding) stands(standing []int64) bool {
+	return f.Origin != nil && slices.Contains(standing, f.Origin.Job)
+}
 
 // mark names a finding by the review that found it and its place there. job and number are for a new one.
 func (f Finding) mark(job int64, number int) string {
@@ -44,7 +47,7 @@ func (f Finding) mark(job int64, number int) string {
 		}
 		job, number = f.Origin.Job, *f.Origin.Number
 	}
-	return fmt.Sprintf("<!-- clawdigger:finding:%d-%d -->", job, number)
+	return fmt.Sprintf(findingMark+"%d-%d -->", job, number)
 }
 
 // Fixed finding of an earlier review.

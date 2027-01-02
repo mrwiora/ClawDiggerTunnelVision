@@ -268,7 +268,9 @@ func (r *review) task(ctx context.Context, repository *mirror.Repository) (engin
 	}
 	task := engine.Job{Base: base, Head: job.Head, Settings: settings, Earlier: json.RawMessage("[]"), Unread: []string{},
 		Description: job.Title + "\n\n" + job.Body, Marker: r.kept.Marker, CacheHour: r.batched()}
-	if w.repositories().Publishes(ctx, r.repository) {
+	if publishes, err := w.repositories().Publishes(ctx, r.repository); err != nil {
+		return engine.Job{}, err
+	} else if publishes {
 		task.Guide = w.Settings.GuideModel
 	}
 	if r.earlier, err = w.Store.Before(ctx, job); err != nil || r.earlier == nil {
@@ -353,12 +355,16 @@ func (r *review) lead(ctx context.Context, repository *mirror.Repository, task e
 	if result.Skip != "" {
 		return skipped(result.Skip)
 	}
+	publishes, err := w.repositories().Publishes(ctx, r.repository)
+	if err != nil {
+		return err
+	}
 	shown, err := json.Marshal(publish.Settings{Language: r.settings.Language, Overruled: r.settings.Overruled, Unknown: r.settings.Unknown})
 	if err != nil {
 		return err
 	}
 	if err := w.Store.KeepReview(ctx, job.Lease, store.Review{Base: r.base, Unread: r.plan.Unread, Findings: result.Findings, Model: r.kept.Model,
-		Lines: result.Lines, Data: result.Review, Text: result.Text, Settings: shown, Guide: string(result.Guide)}, w.repositories().Publishes(ctx, r.repository), w.Now()); err != nil {
+		Lines: result.Lines, Data: result.Review, Text: result.Text, Settings: shown, Guide: string(result.Guide)}, publishes, w.Now()); err != nil {
 		return err
 	}
 	slog.Info("reviewed", "job", job.Job, "name", r.label, "findings", result.Findings)

@@ -119,8 +119,8 @@ func (r *review) guideAlone(ctx context.Context, base string) (string, error) {
 		return "", err
 	}
 	r.repository, r.label = name, fmt.Sprintf("%s#%d", name, job.Number)
-	if !w.repositories().Publishes(ctx, name) {
-		return "", nil
+	if publishes, err := w.repositories().Publishes(ctx, name); !publishes || err != nil {
+		return "", err
 	}
 	access, err := w.Platform.Access(ctx, name)
 	if err != nil {

@@ -36,7 +36,7 @@ type Earlier struct {
 func (s *Store) Before(ctx context.Context, job *Job) (*Earlier, error) {
 	found, unread := &Earlier{}, sql.NullString{}
 	err := s.db.QueryRowContext(ctx, "SELECT job, unread, data FROM reviews JOIN jobs ON jobs.id = job WHERE repository = ? AND number = ? "+
-		"AND jobs.id < ? ORDER BY jobs.id DESC LIMIT 1", job.Repository, job.Number, job.Job).Scan(&found.Job, &unread, &found.Data)
+		"AND queued < (SELECT queued FROM jobs WHERE id = ?) ORDER BY queued DESC LIMIT 1", job.Repository, job.Number, job.Job).Scan(&found.Job, &unread, &found.Data)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil //nolint:nilnil // described above
 	}
@@ -153,8 +153,11 @@ func (s *Store) FinishPost(ctx context.Context, job int64, posted Posted) error 
 
 // LastReview of a pull request, 0: there is none.
 func (s *Store) LastReview(ctx context.Context, repository int64, number int) (job int64, err error) {
-	err = s.db.QueryRowContext(ctx, "SELECT COALESCE(MAX(jobs.id), 0) FROM reviews JOIN jobs ON jobs.id = job WHERE repository = ? AND number = ?",
+	err = s.db.QueryRowContext(ctx, "SELECT job FROM reviews JOIN jobs ON jobs.id = job WHERE repository = ? AND number = ? ORDER BY queued DESC LIMIT 1",
 		repository, number).Scan(&job)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = nil
+	}
 	return job, err
 }
 
@@ -181,7 +184,7 @@ func (s *Store) LastList(ctx context.Context, repository int64, number int) (fou
 	var talks sql.NullString
 	found = &List{}
 	err = s.db.QueryRowContext(ctx, "SELECT job, posts.state, conversations, findings FROM posts JOIN jobs ON jobs.id = posts.job "+
-		"JOIN reviews USING (job) WHERE repository = ? AND number = ? ORDER BY posts.job DESC LIMIT 1", repository, number).
+		"JOIN reviews USING (job) WHERE repository = ? AND number = ? ORDER BY queued DESC LIMIT 1", repository, number).
 		Scan(&found.Job, &state, &talks, &findings)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, false, nil
@@ -208,7 +211,7 @@ func (s *Store) Written(ctx context.Context, repository int64, number int, head 
 	var of, base string
 	var unread sql.NullString
 	err := s.db.QueryRowContext(ctx, "SELECT jobs.id, head, base, unread, posts.state, verdict, pending FROM posts JOIN jobs ON jobs.id = posts.job "+
-		"WHERE repository = ? AND number = ? ORDER BY posts.job DESC LIMIT 1", repository, number).
+		"WHERE repository = ? AND number = ? ORDER BY queued DESC LIMIT 1", repository, number).
 		Scan(&job, &of, &base, &unread, &found.State, &found.Verdict, &found.Pending)
 	if errors.Is(err, sql.ErrNoRows) {
 		if found.Busy { // the first one is to come
@@ -220,8 +223,8 @@ func (s *Store) Written(ctx context.Context, repository int64, number int, head 
 	}
 	if of != head || !unread.Valid || base == "" {
 		// A later commit without anything new for the review.
-		err := s.db.QueryRowContext(ctx, "SELECT base, unread FROM jobs WHERE repository = ? AND number = ? AND head = ? AND id > ? "+
-			"AND state = 'skipped' AND base <> '' AND unread IS NOT NULL ORDER BY id DESC LIMIT 1", repository, number, head, job).Scan(&base, &unread)
+		err := s.db.QueryRowContext(ctx, "SELECT base, unread FROM jobs WHERE repository = ? AND number = ? AND head = ? AND queued > (SELECT queued FROM jobs WHERE id = ?) "+
+			"AND state = 'skipped' AND base <> '' AND unread IS NOT NULL ORDER BY queued DESC LIMIT 1", repository, number, head, job).Scan(&base, &unread)
 		if errors.Is(err, sql.ErrNoRows) {
 			return found, nil
 		} else if err != nil {

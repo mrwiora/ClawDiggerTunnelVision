@@ -92,7 +92,7 @@ func (p progress) candidates(t texts.Texts) string {
 // and errors are not named, because their texts are meant for the log. command starts the review at once, and is empty if
 // nothing does.
 //
-// @relation(REV-044, REV-055, REV-072, REV-089, scope=function)
+// @relation(REV-044, REV-072, scope=function)
 func check(job store.Shown, t texts.Texts, now time.Time, command string) *platform.Check {
 	log := t.Say("The log of the service has the reason.")
 	comes := t.Say("The result comes into the pull request.")
@@ -152,6 +152,9 @@ func check(job store.Shown, t texts.Texts, now time.Time, command string) *platf
 
 func plain(reason string) string { return strings.TrimPrefix(reason, store.LimitMark) }
 
+// waits says for what, and for how long.
+//
+// @relation(REV-055, REV-089, scope=function)
 func waits(job store.Shown, t texts.Texts, now time.Time) (title, text string) {
 	if job.Reason == store.Conflict {
 		return t.Say("The review waits until the merge conflict is resolved"), t.Say("Then it starts by itself.")

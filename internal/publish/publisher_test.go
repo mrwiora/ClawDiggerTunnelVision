@@ -464,3 +464,57 @@ func TestGuide(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+func TestThirdReviewAfterAFixedFinding(t *testing.T) {
+	b := begin(t)
+	one := bug("one", "b.py", 1)
+	first := b.reviewed("aaa", []Finding{one})
+	b.write()
+	b.reviewed("bbb", nil, Fixed{from(one, first, 0), "guarded"})
+	b.write()
+	b.reviewed("ccc", []Finding{bug("new", "b.py", 2)})
+	b.write()
+	if len(b.reviews) != 2 || !strings.Contains(b.reviews[1].Text, "Fixed with commit bbb: guarded") || !strings.Contains(b.reviews[1].Text, "1 open (1 new), 1 done") {
+		t.Errorf("%d %+v", len(b.reviews), b.reviews)
+	}
+}
+
+// A is pushed, B replaces it before its review, and then somebody pushes A again.
+func TestReviewOfACommitThatComesBack(t *testing.T) {
+	b := begin(t)
+	add := func(head string) {
+		t.Helper()
+		if _, _, err := b.Store.Add(t.Context(), store.Order{Repository: b.repository(), Number: 5, Head: head, Target: "base", Ready: b.now}, b.now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add("aaa")
+	two := bug("two", "b.py", 2)
+	second := b.reviewed("bbb", []Finding{two})
+	b.write()
+	again := b.reviewed("aaa", []Finding{from(two, second, 0), bug("one", "b.py", 1)})
+	b.write()
+	if again > second || len(b.reviews) != 2 || !strings.Contains(b.reviews[1].Text, "2 open (1 new)") || !strings.Contains(b.reviews[1].Text, "Commit aaa") {
+		t.Errorf("%d %d %+v", second, again, b.reviews)
+	}
+	b.reviewed("ccc", []Finding{from(two, second, 0)})
+	b.write()
+	if len(b.reviews) != 2 || !strings.Contains(b.reviews[1].Text, "1 open, 0 done") {
+		t.Errorf("counts what stands there as new: %+v", b.reviews)
+	}
+}
+
+func TestProblemOfTheDatabaseIsNoDecision(t *testing.T) {
+	b := begin(t)
+	b.reviewed("aaa", nil)
+	broken := begin(t)
+	_ = broken.Store.Close()
+	b.Settings.Repositories = nil
+	b.Repositories = rights.NewRepositories(b.Settings, broken.Store)
+	if _, err := b.Next(t.Context()); err == nil {
+		t.Error("a problem is silent")
+	}
+	if post, err := b.Store.NextPost(t.Context(), url, b.now); post == nil || err != nil {
+		t.Error("the review is given up", err)
+	}
+}

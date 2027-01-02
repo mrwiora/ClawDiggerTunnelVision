@@ -211,7 +211,10 @@ func (i *Intake) lookAt(ctx context.Context, name string) (settled bool, err err
 	if err != nil {
 		return false, err
 	}
-	publishes := i.repositories.Publishes(ctx, name)
+	publishes, err := i.repositories.Publishes(ctx, name)
+	if err != nil {
+		return false, err
+	}
 	if publishes { // first, because the rest takes long or can fail
 		if err := i.takeBackOld(ctx, name, id, pulls); err != nil {
 			return false, err
@@ -374,7 +377,10 @@ func (i *Intake) consider(ctx context.Context, name string, id int64, pull platf
 		return false, err
 	}
 	// Once per pull request, and not again for every push.
-	if isNew && order.Skip == paused && (latest == nil || latest.Reason != paused) && i.repositories.Publishes(ctx, name) {
+	if isNew && order.Skip == paused && (latest == nil || latest.Reason != paused) {
+		if publishes, err := i.repositories.Publishes(ctx, name); !publishes || err != nil {
+			return settled, err
+		}
 		t, err := i.texts(ctx, name)
 		if err != nil {
 			return false, err
@@ -545,7 +551,9 @@ func (i *Intake) WriteNotes(ctx context.Context) {
 }
 
 func (i *Intake) writeNote(ctx context.Context, note store.Note) error {
-	if !i.repositories.Publishes(ctx, note.Repository) { // switched off since then
+	if publishes, err := i.repositories.Publishes(ctx, note.Repository); err != nil {
+		return err
+	} else if !publishes { // switched off since then
 		return i.store.RemoveNote(ctx, note.ID)
 	}
 	err := i.writeOnce(ctx, note)
