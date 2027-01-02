@@ -1,0 +1,163 @@
+package store
+
+// @relation(REV-022, REV-054, REV-088, scope=file)
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"time"
+
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/approval"
+)
+
+// Review is the result of a job.
+type Review struct {
+	Base     string   // from which commit on it has seen the change
+	Unread   []string // files of the change that it does not read
+	Findings int
+	Data     []byte
+}
+
+// KeepReview ends the job with its result, which then waits to be written to the platform if publish is set.
+func (s *Store) KeepReview(ctx context.Context, lease Lease, review Review, publish bool, now time.Time) error {
+	unread, err := list(review.Unread)
+	if err != nil {
+		return err
+	}
+	return s.write(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		result, err := tx.ExecContext(ctx, "UPDATE jobs SET state = 'done', reason = '', estimate = 0, base = ?, unread = ? "+
+			"WHERE id = ? AND lease = ? AND state = 'running'", review.Base, unread, lease.Job, lease.number)
+		if err := changed(result, err, ErrLeaseLost); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, "INSERT INTO reviews (job, findings, data) VALUES (?, ?, ?)", lease.Job, review.Findings,
+			review.Data); err != nil || !publish {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, "INSERT INTO posts (job, ready) VALUES (?, ?)", lease.Job, millis(now))
+		return err
+	})
+}
+
+// KeepSame ends a job without a review of its own: nothing that is reviewed is new since the last one, so that one also
+// holds for this commit.
+func (s *Store) KeepSame(ctx context.Context, lease Lease, base string, unread []string, reason string) error {
+	files, err := list(unread)
+	if err != nil {
+		return err
+	}
+	return s.held(ctx, lease, "state = 'skipped', reason = ?, estimate = 0, base = ?, unread = ?", reason, base, files)
+}
+
+func list(paths []string) (string, error) {
+	if paths == nil {
+		paths = []string{}
+	}
+	text, err := json.Marshal(paths)
+	return string(text), err
+}
+
+// Posted is how a review stands on the platform.
+type Posted struct {
+	State         string // "done", "skipped" or "failed"
+	Reason        string
+	Verdict       string
+	Pending       int
+	Conversations map[int64]bool // whether those with a finding are closed, by their first comment
+}
+
+// FinishPost records that a review was written.
+func (s *Store) FinishPost(ctx context.Context, job int64, posted Posted) error {
+	if posted.Conversations == nil {
+		posted.Conversations = map[int64]bool{}
+	}
+	talks, err := json.Marshal(posted.Conversations)
+	if err != nil {
+		return err
+	}
+	result, err := s.db.ExecContext(ctx, "UPDATE posts SET state = ?, reason = ?, verdict = ?, pending = ?, conversations = ?, new_guide = 0 "+
+		"WHERE job = ?", posted.State, posted.Reason, posted.Verdict, posted.Pending, string(talks), job)
+	return changed(result, err, ErrUnknown)
+}
+
+// LastReview of a pull request, 0: there is none.
+func (s *Store) LastReview(ctx context.Context, repository int64, number int) (job int64, err error) {
+	err = s.db.QueryRowContext(ctx, "SELECT COALESCE(MAX(jobs.id), 0) FROM reviews JOIN jobs ON jobs.id = job WHERE repository = ? AND number = ?",
+		repository, number).Scan(&job)
+	return job, err
+}
+
+// WriteAgain lets a review wait to be written. newGuide: the model writes the guide again. comment is the one with the
+// command, 0: no person has asked for it, and then no model is asked either.
+func (s *Store) WriteAgain(ctx context.Context, job, comment int64, newGuide bool, now time.Time) error {
+	_, err := s.db.ExecContext(ctx, "INSERT INTO posts (job, ready, comment, new_guide) VALUES (?1, ?2, ?3, ?4) ON CONFLICT (job) DO UPDATE "+
+		"SET state = 'waiting', reason = '', attempts = 0, ready = ?2, comment = ?3, new_guide = MAX(new_guide, ?4)",
+		job, millis(now), comment, newGuide)
+	return err
+}
+
+// List of findings as it stands in a pull request.
+type List struct {
+	Job           int64
+	Conversations map[int64]bool // whether those with a finding were closed then, nil: not known
+}
+
+// LastList of a pull request, or nil: it has none, or it is written just now, which waiting tells.
+func (s *Store) LastList(ctx context.Context, repository int64, number int) (found *List, waiting bool, err error) {
+	var state string
+	var findings int
+	var talks sql.NullString
+	found = &List{}
+	err = s.db.QueryRowContext(ctx, "SELECT job, posts.state, conversations, findings FROM posts JOIN jobs ON jobs.id = posts.job "+
+		"JOIN reviews USING (job) WHERE repository = ? AND number = ? ORDER BY posts.job DESC LIMIT 1", repository, number).
+		Scan(&found.Job, &state, &talks, &findings)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, false, nil
+	} else if err != nil {
+		return nil, false, err
+	}
+	if state != "done" || findings == 0 {
+		return nil, state == "waiting", nil
+	}
+	if talks.Valid {
+		err = json.Unmarshal([]byte(talks.String), &found.Conversations)
+	}
+	return found, false, err
+}
+
+// Written is what an approval of the commit head has to know of the newest review of the pull request, or nil.
+func (s *Store) Written(ctx context.Context, repository int64, number int, head string) (*approval.Review, error) {
+	found := &approval.Review{}
+	if err := s.db.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM jobs WHERE repository = ? AND number = ? "+
+		"AND state IN ('waiting', 'running'))", repository, number).Scan(&found.Busy); err != nil {
+		return nil, err
+	}
+	var job int64
+	var of, base string
+	var unread sql.NullString
+	err := s.db.QueryRowContext(ctx, "SELECT jobs.id, head, base, unread, posts.state, verdict, pending FROM posts JOIN jobs ON jobs.id = posts.job "+
+		"WHERE repository = ? AND number = ? ORDER BY posts.job DESC LIMIT 1", repository, number).
+		Scan(&job, &of, &base, &unread, &found.State, &found.Verdict, &found.Pending)
+	if errors.Is(err, sql.ErrNoRows) {
+		if found.Busy { // the first one is to come
+			return found, nil
+		}
+		return nil, nil
+	} else if err != nil {
+		return nil, err
+	}
+	if of != head || !unread.Valid || base == "" {
+		// A later commit without anything new for the review.
+		err := s.db.QueryRowContext(ctx, "SELECT base, unread FROM jobs WHERE repository = ? AND number = ? AND head = ? AND id > ? "+
+			"AND state = 'skipped' AND base <> '' AND unread IS NOT NULL ORDER BY id DESC LIMIT 1", repository, number, head, job).Scan(&base, &unread)
+		if errors.Is(err, sql.ErrNoRows) {
+			return found, nil
+		} else if err != nil {
+			return nil, err
+		}
+	}
+	found.Base = base
+	return found, json.Unmarshal([]byte(unread.String), &found.Unread)
+}

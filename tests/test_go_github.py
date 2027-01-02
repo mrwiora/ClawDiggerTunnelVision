@@ -219,8 +219,12 @@ def texts() -> list[dict[str, Any]]:
     return [{"text": text, "command": _plain(commands.parse(text, "digger"))} for text in (*TEXTS, *made)]
 
 
-def check(path: Path, found: Any) -> None:
-    text = json.dumps(found, indent=1, ensure_ascii=False, sort_keys=True) + "\n"
+def check(path: Path, found: Any, short: bool = False) -> None:
+    """``short``: one line for every case, which costs less in a review."""
+    if short:
+        text = "[\n" + ",\n".join(json.dumps(one, ensure_ascii=False, sort_keys=True, separators=(",", ":")) for one in found) + "\n]\n"
+    else:
+        text = json.dumps(found, indent=1, ensure_ascii=False, sort_keys=True) + "\n"
     if os.environ.get("CLAWDIGGER_WRITE_CASES"):
         path.parent.mkdir(exist_ok=True)
         path.write_text(text, encoding="utf-8")
