@@ -441,7 +441,13 @@ func TestService(t *testing.T) {
 	}
 	ctx, stop := context.WithCancel(t.Context())
 	ended := make(chan error, 1)
-	go func() { ended <- w.serve(ctx) }()
+	go func() {
+		err := w.serve(ctx)
+		if ctx.Err() == nil {
+			t.Error("the service has ended by itself:", err)
+		}
+		ended <- err
+	}()
 	w.until("the first look", func() bool { _, err := w.command("status", "-healthy"); return err == nil })
 	if err := w.second(); err == nil || !strings.Contains(err.Error(), "another coordinator") {
 		t.Error("two of them work with the same data", err)

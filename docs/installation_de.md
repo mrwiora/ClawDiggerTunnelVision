@@ -1087,8 +1087,8 @@ Dieser Abschnitt ist für dich, wenn deine `compose.yml` noch keinen Container `
 und eine eigene Datenbank, darum braucht sie einmal die neue `compose.yml`.
 
 **Vorher:** Die Webseite zeigt die Version, die gerade läuft. Es muss 0.43.0 oder neuer sein. Ist sie älter, nimm zuerst die
-[`compose.yml` von 0.47.2](https://github.com/the78mole/ClawDiggerTunnelVision/blob/v0.47.2/deploy/compose.yml), schreibe
-`CLAWDIGGER_VERSION=0.47.2` in `.env` und starte diese Version einmal.
+[`compose.yml` von 0.52.2](https://github.com/the78mole/ClawDiggerTunnelVision/blob/v0.52.2/deploy/compose.yml), schreibe
+`CLAWDIGGER_VERSION=0.52.2` in `.env` und starte diese Version einmal.
 
 Ist die GitHub App in mehreren Konten installiert, nenne sie zuerst unter [`github.accounts`](#mehrere-konten). Sonst
 bleiben deren Repositories außen vor.

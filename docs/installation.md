@@ -1053,8 +1053,8 @@ This section is for you if your `compose.yml` has no container `engine-1` yet. T
 database of its own, so it needs the new `compose.yml` once.
 
 **Before:** the web page shows the version that runs. It has to be 0.43.0 or newer. If it is older, first take
-[`compose.yml` of 0.47.2](https://github.com/the78mole/ClawDiggerTunnelVision/blob/v0.47.2/deploy/compose.yml), write
-`CLAWDIGGER_VERSION=0.47.2` into `.env` and start that version once.
+[`compose.yml` of 0.52.2](https://github.com/the78mole/ClawDiggerTunnelVision/blob/v0.52.2/deploy/compose.yml), write
+`CLAWDIGGER_VERSION=0.52.2` into `.env` and start that version once.
 
 If the GitHub App is installed in several accounts, name them under [`github.accounts`](#several-accounts) first. Otherwise
 their repositories are left out.

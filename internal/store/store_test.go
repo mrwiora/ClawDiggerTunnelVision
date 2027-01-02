@@ -1186,3 +1186,27 @@ func TestRaisedLimitsHoldAtOnce(t *testing.T) {
 		}
 	}
 }
+
+// At the first start, the check whether the service is alive may open the database in the same moment.
+//
+// @relation(REV-022, scope=function)
+func TestNewDatabaseIsOpenedByManyAtOnce(t *testing.T) {
+	for range 40 {
+		path := filepath.Join(t.TempDir(), "x.db")
+		failed := make(chan error, 6)
+		for range cap(failed) {
+			go func() {
+				s, err := Open(t.Context(), path)
+				if err == nil {
+					err = s.Close()
+				}
+				failed <- err
+			}()
+		}
+		for range cap(failed) {
+			if err := <-failed; err != nil {
+				t.Error(err)
+			}
+		}
+	}
+}
