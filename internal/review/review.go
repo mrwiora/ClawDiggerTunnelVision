@@ -200,6 +200,9 @@ func (r *running) prepare() error {
 	return nil
 }
 
+// Context is the number of lines around a change that the model gets to read.
+const Context = 5
+
 // change is everything that the model gets to read about it. What comes from strangers stands between the markers.
 //
 // @relation(REV-018, scope=function)
@@ -208,7 +211,7 @@ func (r *running) change() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	diff, err := r.Change.Snapshot.Diff(5)
+	diff, err := r.Change.Snapshot.Diff(Context)
 	if err != nil {
 		return "", err
 	}

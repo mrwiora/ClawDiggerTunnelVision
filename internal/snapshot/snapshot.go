@@ -598,10 +598,35 @@ func (s *Snapshot) RemovedLines() ([]string, error) {
 	return removed, nil
 }
 
-// Diff is the whole change as text, without the content of binary files.
+// maxDiff is the size in bytes from which on a diff only names deleted files. A model can read about twice as much, and the rest of
+// the request needs room, too.
+const maxDiff = 1_500_000
+
+// Diff is the whole change as text, without the content of binary files. If it is very large, it also lacks the content of the
+// files that OmittedFiles names, because what is left matters more than what is gone.
 func (s *Snapshot) Diff(context int) (string, error) {
-	out, err := s.diff("-c", "core.quotePath=false", "diff", fmt.Sprintf("--unified=%d", context), "--find-renames", "--no-ext-diff", "--no-textconv", "--no-color")
+	out, err := s.patch(context)
+	if err == nil && len(out) > maxDiff {
+		out, err = s.patch(context, "--irreversible-delete")
+	}
 	return Decode(out), err
+}
+
+func (s *Snapshot) patch(context int, more ...string) ([]byte, error) {
+	return s.diff(append([]string{"-c", "core.quotePath=false", "diff", fmt.Sprintf("--unified=%d", context), "--find-renames", "--no-ext-diff", "--no-textconv",
+		"--no-color"}, more...)...)
+}
+
+// OmittedFiles are deleted ones whose content is not in Diff with so many lines around a change.
+func (s *Snapshot) OmittedFiles(context int) ([]string, error) {
+	if out, err := s.patch(context); err != nil || len(out) <= maxDiff {
+		return nil, err
+	}
+	out, err := s.diff("diff", "--name-only", "-z", "--find-renames", "--diff-filter=D", "--no-ext-diff")
+	if err != nil {
+		return nil, err
+	}
+	return strings.FieldsFunc(string(out), func(one rune) bool { return one == 0 }), nil
 }
 
 // Read gives lines of a file with their numbers up to the line end, but never more than some hundred.

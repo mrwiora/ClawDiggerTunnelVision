@@ -35,7 +35,7 @@ type Described struct {
 //
 // @relation(REV-006, scope=function)
 func Guide(ctx context.Context, m *Model, change *kicad.Change, description, language, marker string) (*Described, error) {
-	diff, err := change.Snapshot.Diff(5)
+	diff, err := change.Snapshot.Diff(Context)
 	if err != nil {
 		return nil, err
 	}

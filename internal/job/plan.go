@@ -61,6 +61,15 @@ func (p *plan) decide(settings *config.Review, earlier []review.Finding, unread 
 	if err != nil {
 		return err
 	}
+	omitted, err := s.OmittedFiles(review.Context) // nobody may approve what the model has not seen
+	if err != nil {
+		return err
+	}
+	for _, path := range omitted {
+		if !slices.Contains(now, path) {
+			now = append(now, path)
+		}
+	}
 	p.Unread = shown(now)
 	touched, err := s.TouchedFiles()
 	if err != nil {

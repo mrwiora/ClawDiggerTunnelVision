@@ -7,6 +7,7 @@ import (
 	"math"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/recipe"
@@ -185,5 +186,30 @@ func TestWhatIsNoCommit(t *testing.T) {
 	stop()
 	if _, err := s.Tree(); !errors.Is(err, context.Canceled) {
 		t.Error(err)
+	}
+}
+
+// A change that deletes a lot must still fit into a request. What is left out counts as not read, see OmittedFiles.
+//
+// @relation(REV-018, scope=function)
+func TestDeletedFilesInAVeryLargeChange(t *testing.T) {
+	line, small, changed := "a line that is gone\n", "small and gone\n", "b\n"
+	folder, names := recipe.Build(t, []recipe.Commit{
+		{Files: []recipe.File{{Path: "large.py", Data: &line, Times: 100_000}, {Path: "small.py", Data: &small}, {Path: "a.py", Data: &line}}},
+		{Files: []recipe.File{{Path: "large.py"}, {Path: "small.py"}, {Path: "a.py", Data: &changed}}, Parents: []int{0}},
+		{Files: []recipe.File{{Path: "small.py"}, {Path: "a.py", Data: &changed}}, Parents: []int{0}},
+	})
+	for head, omitted := range map[int][]string{1: {"large.py", "small.py"}, 2: nil} {
+		s, err := Open(t.Context(), folder, names[0], names[head], Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		diff, err := s.Diff(5)
+		if err != nil || len(diff) > 2000 || !strings.Contains(diff, "+b") || !strings.Contains(diff, "deleted file mode") || strings.Contains(diff, "-small and gone") != (head == 2) {
+			t.Errorf("%d: %d bytes, %v\n%.500s", head, len(diff), err, diff)
+		}
+		if found, err := s.OmittedFiles(5); err != nil || !reflect.DeepEqual(found, omitted) {
+			t.Error(head, found, err)
+		}
 	}
 }

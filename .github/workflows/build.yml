@@ -113,7 +113,7 @@ jobs:
           failed=0
           go test -race -json -coverprofile=reports/cover.out ./... > reports/go.json || failed=1
           if [ "$failed" = 1 ]; then
-            sed -n 's/^.*"Output":"\(.*\)\\n"}$/\1/p' reports/go.json | grep -v "^=== \|^--- PASS\|^ok \| INFO \| WARN \| ERROR \|level=" | tail -n 300
+            sed -n 's/^.*"Output":"\(.*\)\\n"}$/\1/p' reports/go.json | grep -E "^ *--- FAIL|^FAIL|^panic|DATA RACE|_test\.go:[0-9]+" | grep -v "level=\| INFO \| WARN \| ERROR " | tail -n 200
           fi
           go tool cover -html=reports/cover.out -o reports/coverage/index.html
           go tool cover -func=reports/cover.out | tail -n 1 | tee -a "$GITHUB_STEP_SUMMARY"

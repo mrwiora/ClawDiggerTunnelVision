@@ -231,13 +231,12 @@ func TestChecksEndInAQuietRepository(t *testing.T) {
 }
 
 // growing is a keyring that has one more repository at every look.
-type growing struct{ looks int }
+type growing struct{ looks atomic.Int64 }
 
 func (g *growing) Repositories(context.Context) ([]platform.Installed, error) {
-	g.looks++
 	found := []platform.Installed{}
-	for number := range g.looks {
-		found = append(found, platform.Installed{Number: int64(number + 1), Name: fmt.Sprintf("a/r%d", number+1)})
+	for number := range g.looks.Add(1) {
+		found = append(found, platform.Installed{Number: number + 1, Name: fmt.Sprintf("a/r%d", number+1)})
 	}
 	return found, nil
 }
@@ -262,8 +261,8 @@ func TestNewRepositoriesAreFound(t *testing.T) {
 			time.Sleep(time.Second)
 			synctest.Wait()
 			all, err := s.AllKnown(t.Context(), settings.URL)
-			if err != nil || len(all) != look || keys.looks != look {
-				t.Error(look, keys.looks, all, err)
+			if err != nil || len(all) != look || keys.looks.Load() != int64(look) {
+				t.Error(look, keys.looks.Load(), all, err)
 			}
 			for _, one := range all {
 				if one.IsActive() {
