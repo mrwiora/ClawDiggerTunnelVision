@@ -3,8 +3,10 @@ package coordinator
 import (
 	"context"
 	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -29,6 +31,14 @@ func (g guarded) Token(_ context.Context, repository, purpose string) (string, e
 
 func TestCheck(t *testing.T) {
 	settings := config.Settings{URL: "https://github.com", Repositories: []string{"a/b", "a/quiet"}, Publish: []string{"a/b"}}
+	settings.Checkers = filepath.Join(t.TempDir(), "x.sock")
+	listener, err := net.Listen("unix", settings.Checkers)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	silent := settings
+	silent.Checkers += "x"
 	both := keyring{[]platform.Installed{{Number: 1, Name: "A/b"}, {Number: 2, Name: "a/quiet"}}}
 	status := func(number int) error { return &github.Error{Status: number, Text: "no"} }
 	for name, one := range map[string]struct {
@@ -37,20 +47,25 @@ func TestCheck(t *testing.T) {
 		fails    bool
 		has, not []string
 	}{
-		"right":         {guarded{keyring: both}, 404, false, []string{"GitHub App digger[bot]", "ok:       a/b: write reviews", "ok:       API key"}, []string{"a/quiet: write", "FAILED", "note", "/permissions"}},
+		"right":         {guarded{keyring: both}, 404, false, []string{"GitHub App digger[bot]", "ok:       a/b: write reviews", "ok:       API key", "ok:       containers"}, []string{"a/quiet: write", "FAILED", "note", "/permissions"}},
 		"wrong key":     {guarded{keyring: both, name: status(401)}, 404, true, []string{"install.sh app"}, []string{"ok:"}},
 		"not installed": {guarded{keyring: both, refused: map[string]error{"a/b read": status(404)}}, 404, true, []string{"a/b: the app is not installed", "/apps/digger/installations/new", "a/quiet: read"}, []string{"a/b: write"}},
 		"optional":      {guarded{keyring: both, refused: map[string]error{"a/b check": status(422)}}, 404, false, []string{"optional: a/b: cannot show the state", "/apps/digger/permissions"}, []string{"FAILED"}},
 		"needed":        {guarded{keyring: both, refused: map[string]error{"a/b comment": status(422)}}, 404, true, []string{"FAILED:   a/b: cannot write reviews"}, nil},
 		"down":          {guarded{keyring: both, refused: map[string]error{"a/b read": errors.New("the broker does not answer")}}, 404, true, []string{"does not answer"}, nil},
 		"model":         {guarded{keyring: both}, 401, true, []string{"FAILED:   API key", "install.sh keys"}, nil},
+		"no analysers":  {guarded{keyring: both}, 404, true, []string{"FAILED:   these containers do not answer: checkers."}, nil},
 		"more":          {guarded{keyring: keyring{append([]platform.Installed{{Number: 3, Name: "x/y"}}, both.found...)}}, 400, false, []string{"1 other repositories"}, nil},
 	} {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			http.Error(w, `{"error":{"type":"x","message":"y"}}`, one.model)
 		}))
 		var out strings.Builder
-		err := Check(t.Context(), settings, one.keys, &claude.Client{URL: server.URL, HTTP: server.Client()}, &out)
+		about := settings
+		if name == "no analysers" {
+			about = silent
+		}
+		err := Check(t.Context(), about, one.keys, &claude.Client{URL: server.URL, HTTP: server.Client()}, &out)
 		server.Close()
 		if errors.Is(err, ErrCheck) != one.fails {
 			t.Error(name, err)

@@ -85,11 +85,17 @@ func (t Tokens) Create(ctx context.Context, creator Creator, name string, rights
 	return token, secret, t.store.AddToken(ctx, token, sha256.Sum256([]byte(secret)))
 }
 
-func isPossible(name string, rights store.Rights) bool {
-	levels := []string{NoAccess, Read, Write}
+// Levels that a token can have for the API and for the MCP server.
+var Levels = []string{NoAccess, Read, Write}
+
+// IsName says whether a token can have this name.
+func IsName(name string) bool {
 	return name != "" && name == strings.TrimSpace(name) && utf8.ValidString(name) && utf8.RuneCountInString(name) <= MaxName &&
-		!strings.ContainsFunc(name, func(r rune) bool { return !unicode.IsPrint(r) }) &&
-		slices.Contains(levels, rights.API) && slices.Contains(levels, rights.MCP) && (rights.API != NoAccess || rights.MCP != NoAccess) &&
+		!strings.ContainsFunc(name, func(r rune) bool { return !unicode.IsPrint(r) })
+}
+
+func isPossible(name string, rights store.Rights) bool {
+	return IsName(name) && slices.Contains(Levels, rights.API) && slices.Contains(Levels, rights.MCP) && (rights.API != NoAccess || rights.MCP != NoAccess) &&
 		rights.Budget >= 0 && rights.Budget <= MaxBudget*money.Dollar && rights.Everywhere == (len(rights.Repositories) == 0)
 }
 

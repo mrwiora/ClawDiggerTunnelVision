@@ -9,6 +9,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -1138,6 +1139,48 @@ func TestWhereAReviewComesFrom(t *testing.T) {
 	for i, job := range jobs {
 		if name, hasNewer, err := s.WhereFrom(ctx, job); name == "" || hasNewer != (i == 0) || err != nil {
 			t.Error(i, name, hasNewer, err)
+		}
+	}
+}
+
+// A program that waits for the result of its order gets an answer, also if the service has ended in between.
+//
+// @relation(REV-132, scope=function)
+func TestInterruptedActionsEnd(t *testing.T) {
+	s, _ := filled(t)
+	if err := s.BeginAction(ctx, Action{ID: "a", Token: "t", Way: "api", Name: "review", State: "running"}, start); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Interrupted(ctx, start); err != nil {
+		t.Fatal(err)
+	}
+	if found, err := s.Action(ctx, "a", "t"); err != nil || found.State != "failed" || !strings.Contains(found.Answer, "interrupted") {
+		t.Errorf("%+v %v", found, err)
+	}
+}
+
+// @relation(REV-013, scope=function)
+func TestRaisedLimitsHoldAtOnce(t *testing.T) {
+	s, _ := filled(t)
+	later := start.Add(6 * 24 * time.Hour)
+	for number, reason := range []string{1: LimitMark + "1.00 $ are needed", 2: "the answer came late", 3: LimitMark + "1.00 $ are needed"} {
+		if reason == "" {
+			continue
+		}
+		if _, _, err := s.Add(ctx, Order{Repository: 1, Number: 900 + number, Head: "h", Ready: start}, start); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.db.ExecContext(ctx, "UPDATE jobs SET ready = ?, reason = ? WHERE number = ?", millis(later), reason, 900+number); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.Interrupted(ctx, start); err != nil {
+		t.Fatal(err)
+	}
+	for number, want := range map[int]time.Time{901: start, 902: later, 903: start} {
+		var ready int64
+		if err := s.db.QueryRowContext(ctx, "SELECT ready FROM jobs WHERE number = ?", number).Scan(&ready); err != nil || ready != millis(want) {
+			t.Error(number, time.UnixMilli(ready), err)
 		}
 	}
 }

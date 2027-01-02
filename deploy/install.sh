@@ -176,8 +176,10 @@ wait_for_app() {  # only after the app was created here
 start() {
     # Always new containers, because Compose does not notice other keys or settings. Reviews go on where they stopped.
     docker compose up --detach --remove-orphans --force-recreate
-    for _ in $(seq 30); do
-        docker compose exec -T service test -S /run/broker/broker.sock 2>/dev/null && break
+    # The broker only answers for repositories once the service has begun to work. An installation that is updated takes
+    # its earlier reviews over before that.
+    for _ in $(seq 20); do
+        ! check -quiet >/dev/null 2>&1 || break
         sleep 1
     done
     wait_for_app

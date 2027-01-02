@@ -99,12 +99,20 @@ du ihm gibst.
 flowchart LR
     you["Du, im Browser"] --> web["web: die Webseite"]
     web <-->|"Ergebnisse und Aufträge"| service["service: plant und schreibt Reviews"]
-    service <-->|"Dateien und Meldungen"| checkers["checkers: Analysewerkzeuge, kein Netzwerk"]
-    service -->|"bittet um einen Ausweis"| broker["broker: hat die Schlüssel"]
+    service <-->|"Dateien, Befunde, Fragen an Claude"| engines["engine-1 bis engine-4: machen die Reviews, kein Netzwerk"]
+    service <-->|"bittet um einen Ausweis und fragt Claude"| broker["broker: hat die Schlüssel"]
     service <-->|"liest und schreibt mit dem Ausweis"| github["GitHub"]
     broker -->|"holt den Ausweis"| github
     broker <-->|"Fragen und Antworten"| claude["Claude bei Anthropic"]
 ```
+
+- **`service`** entscheidet alles und hat als einziger Zugriff auf die Datenbank. Auch die Webseite fragt ihn.
+- **`engine-1` bis `engine-4`** machen jeweils ein Review auf einmal. Sie lesen den Code und starten die Analysewerkzeuge. Jede
+  Datei und jede Antwort von Claude bekommen sie von `service`. Normalerweise arbeiten zwei gleichzeitig, und du kannst
+  [das ändern](installation_de.md#mehrere-reviews-gleichzeitig).
+- **`broker`** hat die Schlüssel, siehe den nächsten Abschnitt.
+- Zwei weitere Container laufen nur, wenn du willst: `api` für [Programme und Sprachmodelle](installation_de.md#api-und-mcp-server)
+  und `webhook` für [Nachrichten von GitHub](installation_de.md#webhooks).
 
 Einmal pro Minute fragt `service` GitHub nach Neuem. Deshalb musst du keinen Port zum Internet öffnen.
 
@@ -122,8 +130,8 @@ Kommentar schreiben“.
 
 - **Ein Teil geht an Anthropic:** die Änderung, die Beschreibung des Pull Requests und die Dateien, die das Modell liest, um
   sie zu verstehen.
-- **Er wird nie ausgeführt.** Die Analysewerkzeuge lesen ihn nur. Sie laufen in einem Container ohne Netzwerk und ohne
-  Schlüssel, der nach jedem Lauf geleert wird.
+- **Er wird nie ausgeführt.** ClawDigger und die Analysewerkzeuge lesen ihn nur. Das passiert in einem Container ohne
+  Netzwerk und ohne Schlüssel, der nach jedem Review geleert wird.
 - **Die Ergebnisse bleiben bei dir,** in einer Datenbank auf deinem Rechner, und auf GitHub, falls du das erlaubt hast. Dann
   können alle, die das Repository lesen können, auch die Reviews lesen.
 
@@ -162,7 +170,8 @@ deploy/install.sh limits   # die Limits für die Kosten ändern
 deploy/install.sh app      # die GitHub App neu anlegen oder eine andere nutzen
 ```
 
-Wenn du Rechte auf GitHub änderst, musst du sie auch für die Installation der App annehmen.
+Wenn du Rechte auf GitHub änderst, musst du sie auch für die Installation der App annehmen. Hast du schon ein älteres
+ClawDigger, lies zuerst, [was ein Update übernimmt](installation_de.md#update-von-einer-früheren-version).
 
 Jedes Repository kann eigene Einstellungen haben, in der `.clawdigger.yml` oder im Ordner `.clawdigger`. Dort kann es auch
 [eigene Prüfregeln](installation_de.md#eigene-regeln) ablegen. Beides zählt erst, wenn es im Ziel-Branch steht. Ein Pull

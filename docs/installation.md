@@ -25,7 +25,8 @@ deploy/install.sh limits   # change the limits for the cost
 deploy/install.sh check    # check keys and repositories, costs nothing
 ```
 
-The rest of this guide is for the published images.
+The rest of this guide is for the published images. If ClawDigger runs here already, see
+[Update from an earlier version](#update-from-an-earlier-version).
 
 ## 1. Create the GitHub App
 
@@ -75,9 +76,9 @@ The containers run as user 10001. Only this user should read the keys:
 sudo chown -R 10001 secrets && sudo chmod 500 secrets && sudo chmod 400 secrets/*
 ```
 
-Only the container `broker` gets these two keys. It never reads content of strangers. The service, which
-does, asks it for tokens that hold for an hour, for one active repository and one purpose, and sends its
-requests to Claude through it.
+Only the container `broker` gets these two keys. The service asks it for tokens that hold for an hour, for
+one active repository and one purpose, and sends its requests to Claude through it. The containers that read
+the files of strangers, `engine-1` to `engine-4`, reach neither the keys nor a network.
 
 In `clawdigger.yml`, enter the app ID and the repositories. All other settings have
 defaults that the file explains. Reviews are in English unless a repository names another
@@ -100,14 +101,16 @@ after the last push. Drafts wait until they are ready.
 If a pull request is merged or closed before its review starts, there is no review.
 
 ```sh
-docker compose exec service clawdigger status                  # limits and jobs
-docker compose exec service clawdigger show 12                 # review of job 12
-docker compose exec service clawdigger review owner/name#34    # add one by hand
-docker compose exec service clawdigger review owner/name#34 --force
-docker compose run --rm --no-deps --entrypoint clawdigger checkers analysers    # do all analysers run?
+docker compose exec service /program check                     # check keys and permissions, costs nothing
+docker compose exec service /program status                    # limits and jobs
+docker compose exec service /program show 12                   # review of job 12
+docker compose exec service /program review owner/name#34      # add one by hand
+docker compose exec service /program review -force owner/name#34
+docker compose run --rm --no-deps --entrypoint clawdigger engine-1 analysers    # do all analysers run?
 ```
 
-`--force` also starts if a limit is reached.
+`-force` also starts if a soft [limit](#limits) is reached, and `-deep` reads the whole change with the better model. Both
+stand before the name of the repository.
 
 ## Settings in a repository
 
@@ -150,7 +153,7 @@ For languages other than English and German, the model of the guide translates t
 once at the first review, such as headings and checks. Until then they are English, and the
 pictures of the severities stay so. `review.language` in `clawdigger.yml` has no effect any more.
 
-If the file has an error, such as `after_push: maybe`, no review starts, and `clawdigger status` shows the line.
+If the file has an error, such as `after_push: maybe`, no review starts, and `/program status` shows the line.
 
 ### Unknown entries
 
@@ -164,10 +167,10 @@ ten minutes. Guide and page name the entries with their lines.
 - **Approvals:** as long as there is an unknown entry under `approve`, the service approves nothing and takes
   back its approvals, because the entry could be a restriction.
 - **Many unknown entries:** with more than 50, no review starts.
-- **Also in `clawdigger.yml`:** the overview of the web page, the log and `clawdigger status` show the warning. A
-  misspelt restriction does not hold: with `limit:` instead of `limits:`, the default limits apply, and with
-  `sign_inn:`, the web page is open. So look at the overview after every change. Only `sign_in` without a method
-  that the service knows still stops the start.
+- **Also in `clawdigger.yml`:** the overview of the web page and the log show the warning. A misspelt restriction
+  does not hold: with `limit:` instead of `limits:`, the default limits apply. So look at the overview after every
+  change. With `sign_inn:` instead of `sign_in:`, the web page does not start, and `sign_in` without a method that
+  the service knows stops the whole start.
 
 ### Your own rules
 
@@ -219,12 +222,12 @@ repositories, every finished review appears in the pull request:
 The app needs *Pull requests: Read and write*. If you change the permission later, GitHub
 asks you to accept it for the installation. The service only uses the right to write for
 these comments, everything else works with a token that can only read. If writing fails,
-the service tries again four times. `clawdigger status` names the reason.
+the service tries again four times. `/program status` names the reason.
 
 A review from before can be written later, without a new one:
 
 ```sh
-docker compose exec service clawdigger publish 3               # writes the review of job 3
+docker compose exec service /program publish 3                 # writes the review of job 3
 ```
 
 Everyone who can read the repository then sees the findings and the cost. A small model
@@ -404,8 +407,23 @@ limits:
   noticing it. Elsewhere, unknown entries are only left out and reported.
 - **Other programs** with the same key do not count here. So also set a limit for the key in the Claude Console.
 
-Restart the service after a change: `docker compose restart service web`. For an installation from the source,
+Restart the service after a change: `docker compose restart service`. For an installation from the source,
 `deploy/install.sh limits` asks for everything and restarts it.
+
+### Several reviews at once
+
+```yaml
+reviews_at_once: 2    # in clawdigger.yml, from 1 to 4
+```
+
+So many reviews run side by side, each in a container of its own, `engine-1` to `engine-4`. All four containers
+always run, but without a review they need next to nothing. With one, each can use up to 2 GB of memory.
+
+- More of them only help if many pull requests wait.
+- A pull request never has two reviews at the same time.
+- All of them together keep to the limits. A new review also leaves room for what the others will probably still cost.
+
+Restart the service after a change: `docker compose restart service`.
 
 ### Webhooks
 
@@ -497,7 +515,7 @@ After `docker compose up -d`, the page is at `http://192.168.1.20:8080`.
 those of private repositories, can activate and pause repositories, can start
 waiting reviews at once and [reviews of whole repositories](#review-of-a-whole-repository), which cost money up to your
 limits. In both cases, never enter an address that is open to the internet. The page runs in a container of its own without the keys
-of the service, which can only read the database.
+of the service and without access to the database. It asks the service for everything, and the service checks every order.
 
 The links in the upper right corner lead to ClawDigger's own repository. For the number of stars
 the container asks GitHub at most every six hours; without access to the internet it is left out.
@@ -526,9 +544,7 @@ Under *Details* you can also **pause** a repository:
 - When you end the pause, the reviews that were left out in open pull requests start by
   themselves, within the limits. Commands have to be written again.
 
-The comments only appear in repositories in which the service writes. If you installed ClawDigger
-before the page could pause or activate repositories or review whole ones, take over `compose.yml` once more:
-the web page and the service both write to the volume `control`.
+The comments only appear in repositories in which the service writes.
 
 For a name such as `clawdigger.lan` instead of the IP address, add it to
 `clawdigger.yml`: `web: {names: [clawdigger.lan]}`.
@@ -545,7 +561,7 @@ the service reviews nothing there, writes nothing and costs nothing. On the page
 
 It takes effect within about a minute, without a restart. Pull requests that are open at that time
 are only reviewed after a command. The repositories in `clawdigger.yml` stay active as before, the
-page can only pause them. The choice is kept in the volume `control`.
+page can only pause them. The choice is kept in the database, and stays with a repository that gets a new name.
 
 When you activate a repository without a settings file, the service opens **one pull request**
 that adds the file, with the content of [`clawdigger_default.yml`](../clawdigger/clawdigger_default.yml).
@@ -601,17 +617,17 @@ web:
       hash: v1:...                           # the line that the command has printed
 ```
 
-Leave out `github` or `password` if you do not want it. If you installed ClawDigger before it
-had the sign-in, take over `compose.yml` once more. Then
-`docker compose up -d --force-recreate web`.
+Leave out `github` or `password` if you do not want it. Then
+`docker compose up -d --force-recreate service web`. Both need the change: the web page shows the form, and the
+service decides who may sign in.
 
 - **Accounts:** only those in the list, by their name on GitHub or by their number. All of them may
   do everything on the page. Rights in the repositories do not matter.
 - **Names can change hands:** if somebody renames their account, anybody can take the old name. So
   ClawDigger keeps the number of the account that first signs in under a name, and refuses any
-  other one later. If a different person is meant to have the name, delete the kept number:
-  `docker compose exec service rm /control/account-NAME`, with the name in lower case. A number
-  in the list instead of a name is safe from the start: `gh api users/NAME --jq .id`. The same
+  other one later. No command deletes this number. If a different person is meant to have the name,
+  write the number of their account into the list instead of the name: `gh api users/NAME --jq .id`.
+  The page also shows it when it refuses the account. A number is safe from the start. The same
   holds for `people.allow` in `clawdigger.yml`.
 - **Blocked names:** a name in `people.block` blocks whoever has it. Accounts that show up here under it
   from then on stay blocked after they are renamed, and so does the one kept for the name when it was
@@ -630,16 +646,16 @@ had the sign-in, take over `compose.yml` once more. Then
   encryption. Close it with a firewall for all but the proxy.
 - **Wrong passwords:** after five in a row, only one attempt every 30 seconds is checked, for
   everybody together. GitHub still works then.
-- **How long:** a sign-in lasts for 24 hours. A restart of the web page ends all of them, also
-  when you remove an account from the list.
+- **How long:** a sign-in lasts for 24 hours. A restart of the web page ends all of them. If you
+  remove an account from the list, restart both: `docker compose up -d --force-recreate service web`.
 
 ### API and MCP server
 
 Programs read reviews, repositories, limits and consumption over an API, and language models such as Claude
-the same over an MCP server (Streamable HTTP). With the right access token, they also pause repositories and start reviews. Both are off by default. They need the
+the same over an MCP server (Streamable HTTP, protocol version 2026-07-28 and the earlier ones from 2025-03-26 on). With the right access token, they also pause repositories and start reviews. Both are off by default. They need the
 [sign-in on the web page](#sign-in-on-the-web-page), because people create the access tokens there.
 
-If you installed ClawDigger before it had the API, take over `compose.yml` once more. Then add to the file `.env`, and keep
+Add to the file `.env`, and keep
 other names in `COMPOSE_PROFILES`, such as `webhook`:
 
 ```sh
@@ -698,7 +714,8 @@ description for programs, `GET /api/v1/openapi.json`, need no token, but they co
   0, and then it can start none, end no pause and activate no repository. The service checks the budget before every review, and before every
   part of a whole repository. Estimates can be wrong, so a single review can exceed it. Automatic reviews do not count for it,
   also those that begin because a token has ended a pause.
-- **What a token sees:** it reads the repositories that you choose. Of findings that could be security holes
+- **What a token sees:** it reads the repositories that you choose. The right belongs to the number of a repository on GitHub:
+  it stays after a new name, and does not pass to another repository that takes over the old one. Of findings that could be security holes
   it only learns that they exist, unless you allow more. Those that the service has written into a pull request are not held back.
   The messages of the analysers need this right, too, because nobody has judged them.
   The limits in `status` count for the whole server.
@@ -706,11 +723,12 @@ description for programs, `GET /api/v1/openapi.json`, need no token, but they co
   could try to steer it. The answers say so, but that is no protection. So give a token only what it needs. Without a budget, a
   language model can still prepare the review of a whole repository, and you start it on the web page.
 - **How long:** a token ends on the day that you choose, at once when you revoke it, and when the person who created it
-  may no longer sign in to the web page. If you take somebody out of `clawdigger.yml`, restart both:
-  `docker compose up -d --force-recreate web api`. ClawDigger only keeps a hash of it, in the volume `tokens`.
+  may no longer sign in to the web page. If you take somebody out of `clawdigger.yml`, restart service and web page:
+  `docker compose up -d --force-recreate service web`. ClawDigger only keeps a hash of it, in the database.
 - **HTTPS:** without it, everybody who can listen in your network can read the token. Put the same reverse proxy
   in front as for the web page, with the same list of addresses, and add the name to `clawdigger.yml`:
-  `api: {names: [clawdigger-api.example.com]}`. The API only answers under this name and its IP address.
+  `api: {names: [clawdigger-api.example.com]}`. Then `docker compose up -d --force-recreate api`. The API only answers
+  under this name and its IP address.
 - **Not for the internet:** Claude on the web and on the phone calls MCP servers from the internet, so it cannot reach this one.
   Claude Code on a computer in your network can.
 - **At most 60 requests a minute** for each token, after that the answer is 429.
@@ -770,7 +788,7 @@ this permission, and in private repositories, where GitHub does not offer such d
 findings only stand on the web page.
 
 If you add the permission later, accept it for the installation, too. Then
-`docker compose exec service clawdigger publish JOB` writes the draft and brings the issue up to
+`docker compose exec service /program publish JOB` writes the draft and brings the issue up to
 date. The number of the job is in the address of its page.
 
 ### Additional rules for hardware, embedded systems and vehicles
@@ -872,7 +890,7 @@ cannot be seen in the files. It stands in the issue and on the web page, is no f
 - It recognises common tools by their names in the workflows. It can miss an uncommon one.
 - Dangerous workflows, rights of tokens, dependencies without a fixed version and known
   vulnerabilities are not in the table. Every review checks the first three without this setting,
-  and known vulnerabilities only [for Rust](#static-analysers).
+  and known vulnerabilities only [for Rust](../README.md#static-analysers).
 - Files that `ignore` names do not count as compiled programs, for example `ignore: ["tests/data/**"]`.
   `gradle-wrapper.jar` is fine if a workflow checks it with an action of Gradle.
 - The table is not the score of the Scorecard and no proof for the Baseline or the Best Practices Badge.
@@ -978,7 +996,7 @@ The numbers are the defaults. They are experience and no standard. A number that
   API at half the price. Every step of the model is a batch of its own, which mostly
   takes less than an hour and at most 24. Such a review therefore takes several hours.
   After a day the rest goes on without batches. `batch` takes `maintainers`,
-  `collaborators` and `outside`, `batch: []` switches it off. `clawdigger review` never
+  `collaborators` and `outside`, `batch: []` switches it off. `/program review` never
   waits for batches and also takes a review out of them. For a [whole
   repository](#review-of-a-whole-repository), you choose it when you start. Anthropic stores requests and
   answers of batches for 29 days.
@@ -989,15 +1007,78 @@ The numbers are the defaults. They are experience and no standard. A number that
   the last copy counts, and the table of the analysers names its day. Packages that are only unmaintained are not reported.
   A pull request that changes nothing but `Cargo.lock` is compared, too, without the model and without cost.
   It only gets a review if there is something to report.
-  The list lies in the volume `lists`, which has a folder for every tool that needs one. The container of the
-  analysers can only read it. If you installed ClawDigger before it had this volume, take over `compose.yml` once
-  more, otherwise only this comparison is missing.
-- **Containers of their own:** the static analysers read files of strangers. They run in a
-  container without network, keys and data.
+  The list lies in the volume `lists`, which has a folder for every tool that needs one. The containers of the
+  reviews can only read it.
+- **Containers of their own:** a review reads files of strangers, and so do the static analysers. Therefore it runs
+  in a container without network, keys and data, which asks the service for every file and every answer of the model.
+  After each review, all its programs are ended and its folders emptied.
 - **Restart:** an interrupted review goes on with the answers it already has.
 - **Update:** `docker compose pull && docker compose up -d`. To stay on one version,
-  write `CLAWDIGGER_VERSION=1.2.3` into the file `.env`.
-- **Backup:** everything is in the volume `data`, in the file `clawdigger.sqlite3`.
-  The folder `repositories` next to it can be fetched again.
-- **Licenses in the image:** shellcheck, hadolint and cppcheck are under the GPL,
-  version 3, GHDL is under version 2 or later. They are separate programs that the service starts.
+  write `CLAWDIGGER_VERSION=1.2.3` into the file `.env`. If your `compose.yml` still has a container `checkers`,
+  see [Update from an earlier version](#update-from-an-earlier-version).
+- **Backup:** everything is in the volume `data`, in the file `coordinator.sqlite3`. Before you copy it,
+  run `docker compose stop service`, because the newest changes can still be in a second file until then.
+  The copies of the repositories in the volume `mirrors` can be fetched again.
+- **Licenses in the image:** the image of `engine-1` to `engine-4` contains shellcheck, hadolint and cppcheck under the
+  GPL, version 3, and GHDL under version 2 or later. They are separate programs that the review starts.
+
+## Update from an earlier version
+
+This section is for you if your `compose.yml` has a container `checkers`. The new version has other containers and a
+database of its own, so it needs the new `compose.yml` once.
+
+**Before:** the web page shows the version that runs. It has to be 0.43.0 or newer. If it is older, first take
+[`compose.yml` of 0.47.2](https://github.com/the78mole/ClawDiggerTunnelVision/blob/v0.47.2/deploy/compose.yml), write
+`CLAWDIGGER_VERSION=0.47.2` into `.env` and start that version once.
+
+**Update:** if you have changed `compose.yml`, do the same in the new one. If `CLAWDIGGER_VERSION` stands in `.env`, delete
+the line or enter the new version.
+
+```sh
+cp compose.yml compose.old.yml    # for the way back
+curl -fsSLO https://raw.githubusercontent.com/the78mole/ClawDiggerTunnelVision/main/deploy/compose.yml
+docker compose pull
+docker compose up -d --remove-orphans
+docker compose logs -f service
+```
+
+For an installation [from the source](#from-the-source), note the present commit with `git rev-parse HEAD`. Then `git pull` and
+`deploy/install.sh` are enough.
+
+**What is taken over:** at its first start, the service takes over all reviews, the costs and what you have chosen on the web
+page, such as active and paused repositories. The kept numbers of accounts come along, too. The limits go on where they were. The log says how many jobs and dollars
+it was. If GitHub does not answer, the service tries again every minute and begins nothing else before.
+
+- A review of a pull request that waited or ran begins anew.
+- A review of a whole repository that was not finished has to be ordered again.
+- Repositories that the GitHub App does not reach any more are left out, also their costs. The log names them.
+
+**What you have to do:**
+
+- **Sign-in:** everybody signs in to the web page again. Without `web.sign_in` or `open_to_everyone: true` in `clawdigger.yml`, the
+  page does not start, see [Web page](#web-page).
+- **Access tokens:** create them again on the web page, and enter them in your programs.
+- **Commands:** in the container `service`, they now begin with `/program` instead of `clawdigger`, and options have one dash, see
+  [Start](#3-start).
+
+Nothing else has to change in `clawdigger.yml`. The line `checkers` has no effect any more, but the way back needs it.
+
+**The way back:** the service only reads the earlier database, `clawdigger.sqlite3` in the volume `data`, and never changes it. So
+you can start the earlier version again:
+
+```sh
+cp compose.old.yml compose.yml    # and the earlier CLAWDIGGER_VERSION in .env, if there was one
+docker compose up -d --remove-orphans
+```
+
+From the source: `git checkout COMMIT` with the commit that you have noted, then `deploy/install.sh`. What happened in between is missing
+there, and costs in between do not count for its limits. The data is only taken over once: if you update again later, the
+service goes on with its own database, without what the earlier version did in the meantime.
+
+**Clean up:** once you are sure that you do not want to go back, you can delete what nobody uses any more. If one of the volumes does not
+exist, Docker says so, and deletes the others.
+
+```sh
+docker volume rm clawdigger_socket clawdigger_tokens clawdigger_actions
+docker compose exec service sh -c 'rm -rf /data/repositories /data/clawdigger.sqlite3*'
+```

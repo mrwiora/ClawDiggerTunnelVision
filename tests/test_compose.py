@@ -1,10 +1,8 @@
-"""The containers of an installation: who has which keys, networks and sockets.
-
-@relation(DEL-004, scope=file)
-"""
+"""The containers of an installation: who has which keys, networks and sockets."""
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any
 
@@ -34,6 +32,33 @@ def test_engines_have_nothing(name: str) -> None:
     assert engine["volumes"] == [f"{name}:/run/clawdigger", "lists:/lists:ro"]
     assert engine["entrypoint"][:2] == ["clawdigger-sandbox", "-stream"]
     assert f"{name}:/run/engines/{name.removeprefix('engine-')}:ro" in SERVICES["service"]["volumes"]
+
+
+def test_analysers_have_a_container_of_their_own() -> None:
+    """@relation(REV-108, scope=function)"""
+    checkers = SERVICES["checkers"]
+    assert checkers["network_mode"] == "none"
+    assert not {"environment", "env_file", "ports", "networks"} & set(checkers)
+    assert checkers["volumes"] == ["socket:/run/clawdigger", "lists:/lists:ro"]
+    assert checkers["entrypoint"][0] == "clawdigger-sandbox"
+    assert "checkers" in SERVICES["service"]["depends_on"]
+
+
+def test_service_has_everything_that_its_program_expects() -> None:
+    """Otherwise it would start, and something would be missing later, such as the analysers in every review."""
+    settings = (ROOT / "internal" / "config" / "config.go").read_text(encoding="utf-8")
+    paths = set(re.findall(r'(?:Data|Control|Lists|Wake|Broker|Engines|Desk|Mirrors): "(/[^"]+)"', settings))
+    coordinator = (ROOT / "internal" / "coordinator" / "coordinator.go").read_text(encoding="utf-8")
+    paths |= set(re.findall(r'cmp\.Or\(settings\.Checkers, "([^"]+)"\)', coordinator))
+    assert len(paths) == 9
+    mounted = {mount.split(":")[1] for mount in SERVICES["service"]["volumes"]}
+    assert not {path for path in paths if not any(place == path or place.startswith(f"{path}/") or path.startswith(f"{place}/") for place in mounted)}
+
+
+def test_web_page_api_and_webhooks_are_off_by_default() -> None:
+    """@relation(REV-094, REV-117, scope=function)"""
+    assert {name: one["profiles"] for name, one in SERVICES.items() if "profiles" in one} == {
+        "web": ["web"], "api": ["api"], "webhook": ["webhook"]}
 
 
 def test_as_many_engines_as_the_settings_allow() -> None:
@@ -76,8 +101,9 @@ def test_release_publishes_all_images() -> None:
 
 
 def test_checkout_builds_every_image() -> None:
+    """@relation(DEL-004, scope=function)"""
     builds = yaml.safe_load((ROOT / "deploy" / "compose.build.yml").read_text(encoding="utf-8"))["services"]
     assert set(builds) == {*SERVICES, "setup"}
     assert all(one["pull_policy"] == "never" for one in builds.values())
     without = {name for name, one in builds.items() if "build" not in one}
-    assert without == set(ENGINES) - {"engine-1"}
+    assert without == {*ENGINES, "checkers"} - {"engine-1"}

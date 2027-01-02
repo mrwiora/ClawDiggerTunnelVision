@@ -417,10 +417,6 @@ func (w *world) command(arguments ...string) (string, error) {
 		w.Fatal(err)
 	}
 	var out bytes.Buffer
-	if arguments[0] == "check" {
-		err = check(w.Context(), settings, arguments[1:], &out)
-		return out.String(), err
-	}
 	err = command(w.Context(), settings, coordinator.Connect(settings), arguments, &out)
 	return out.String(), err
 }
@@ -463,7 +459,7 @@ func TestService(t *testing.T) {
 	}
 	w.mutex.Unlock()
 
-	if out, err := w.command("check"); err != nil || !strings.Contains(out, "ok:       a/b: write reviews") || !strings.Contains(out, "ok:       API key for Claude") {
+	if out, err := w.command("check"); err != nil || !strings.Contains(out, "ok:       a/b: write reviews") || !strings.Contains(out, "ok:       API key for Claude") || !strings.Contains(out, "ok:       containers for reviews") {
 		t.Error(out, err)
 	}
 	if out, err := w.command("check", "-quiet"); err != nil || out != "" {
@@ -546,7 +542,7 @@ func TestPublishSaysWhyNot(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	if err := s.KeepInstalled(ctx, settings.URL, []platform.Installed{{Number: 1, Name: "a/b"}, {Number: 2, Name: "a/quiet"}}, now); err != nil {
+	if err := s.KeepInstalled(ctx, settings.URL, []platform.Installed{{Number: 1, Name: "a/b"}, {Number: 2, Name: "a/quiet"}, {Number: 3, Name: "a/off"}}, now); err != nil {
 		t.Fatal(err)
 	}
 	for _, one := range []store.Order{{Repository: 1, Number: 5, Head: "old"}, {Repository: 1, Number: 5, Head: "new"}, {Repository: 2, Number: 5, Head: "x"}} {
@@ -561,10 +557,27 @@ func TestPublishSaysWhyNot(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for job, want := range map[string]string{"1": "a newer review", "2": "", "3": "does not write into a/quiet", "9": "has no review"} {
+	if err := errors.Join(s.Activate(ctx, 3, store.Publish), s.Deactivate(ctx, 3, now)); err != nil {
+		t.Fatal(err)
+	}
+	// Nobody would review that.
+	if err := command(ctx, settings, coordinator.Outside{Now: time.Now, Platform: pulls{number: 3}}, []string{"review", "a/off#5"}, io.Discard); err == nil || !strings.Contains(err.Error(), "a/off is not active") {
+		t.Error(err)
+	}
+	for job, want := range map[string]string{"1": "a newer review", "2": "", "3": "a/quiet: the service does not write", "9": "has no review"} {
 		err := command(ctx, settings, coordinator.Outside{Now: time.Now}, []string{"publish", job}, io.Discard)
 		if (err == nil) != (want == "") || err != nil && !strings.Contains(err.Error(), want) {
 			t.Error(job, err)
 		}
 	}
+}
+
+// pulls is a platform that only knows one pull request.
+type pulls struct {
+	coordinator.Platform
+	number int64
+}
+
+func (p pulls) Pull(context.Context, string, int) (platform.Pull, error) {
+	return platform.Pull{Number: 5, RepositoryNumber: p.number, Head: "h", Open: true}, nil
 }

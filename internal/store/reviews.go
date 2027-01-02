@@ -100,6 +100,10 @@ func (s *Store) KeepReview(ctx context.Context, lease Lease, review Review, publ
 			lease.Job, review.Findings, review.Model, review.Lines, millis(now), review.Data, review.Text, string(review.Settings)); err != nil {
 			return err
 		}
+		// They were only for going on after an interruption, and are large.
+		if _, err := tx.ExecContext(ctx, "DELETE FROM answers WHERE job = ?", lease.Job); err != nil {
+			return err
+		}
 		// The limits had room, so the next wait for them is news.
 		if _, err := tx.ExecContext(ctx, "DELETE FROM told WHERE (repository, number) = (SELECT repository, number FROM jobs WHERE id = ?)",
 			lease.Job); err != nil || !publish {

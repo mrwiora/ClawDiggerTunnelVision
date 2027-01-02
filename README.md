@@ -112,7 +112,7 @@ The consumption on the web page, with sample data:
 - **[API and MCP server](docs/installation.md#api-and-mcp-server):** programs and language models such as
   Claude read reviews, findings and consumption in your network, and order reviews within a budget, each with an access token of its own. Off by default.
 - **Safe with code from strangers:** code from pull requests is never
-  executed, and the model gets no keys. The analysers run in a container without
+  executed, and the model gets no keys. Every review runs in a container without
   network and keys.
 - **Self-hosted:** Docker Compose on arm64 and amd64, one SQLite file. No port has
   to be open to the internet. [Webhooks](docs/installation.md#webhooks) are optional and make
@@ -200,8 +200,8 @@ clawdigger dry-run --repo ../project --base "$(git -C ../project merge-base main
 
 | Path | Content |
 | --- | --- |
-| [`cmd`](cmd), [`internal`](internal) | The programs in Go: `clawdigger-broker` has the keys, `clawdigger-webhook` receives webhooks. More parts of the service will follow |
-| [`clawdigger`](clawdigger) | The service in Python. It writes only into the repositories that you name |
+| [`cmd`](cmd), [`internal`](internal) | The programs in Go: `clawdigger-coordinator` is the service and has the database, `clawdigger-broker` has the keys, `clawdigger-web` is the web page, `clawdigger-api` the API with the MCP server, `clawdigger-webhook` receives webhooks. `clawdigger-sandbox` starts the reviews in their containers, and `clawdigger-setup` creates the GitHub App |
+| [`clawdigger`](clawdigger) | The review in Python, with the analysers and the dry run. In an installation, it runs in the containers `engine-1` to `engine-4` |
 | [`deploy`](deploy) | Docker Compose file, example of the settings, list of the analysers in the image |
 | [`docs`](docs) | [Installation guide](docs/installation.md), [clean code principles](docs/clean-code.md), [database](docs/database.md) and logo |
 | [`clawdigger/rules`](clawdigger/rules) | The review rules with their sources |
@@ -246,17 +246,17 @@ GitHub Pages:
   `ClawDiggerTunnelVision-Requirements-v<version>.html` (requirements in one file).
   The notes consist of the section "Summary" of every pull request in it.
 - **Signature:** `ClawDiggerTunnelVision-v<version>.intoto.jsonl` proves which commit and
-  which workflow the files come from. The image has such a proof, too.
-- **Container images:** `ghcr.io/the78mole/clawdiggertunnelvision`, and the same with `-broker` and `-webhook`,
-  for amd64 and arm64, with the tags `<version>` and `latest`.
+  which workflow the files come from. Every image has such a proof, too.
+- **Container images:** `ghcr.io/the78mole/clawdiggertunnelvision-coordinator`, and the same with `-broker`, `-engine`, `-web`,
+  `-api` and `-webhook`, for amd64 and arm64, with the tags `<version>` and `latest`.
 - **GitHub Pages:** the [overview page](https://the78mole.github.io/ClawDiggerTunnelVision/)
   with requirements, test report and coverage.
 
-To check a file or the image with the [GitHub CLI](https://cli.github.com/):
+To check a file or an image with the [GitHub CLI](https://cli.github.com/):
 
 ```sh
 gh attestation verify clawdigger-<version>-py3-none-any.whl --repo the78mole/ClawDiggerTunnelVision
-gh attestation verify oci://ghcr.io/the78mole/clawdiggertunnelvision:<version> --repo the78mole/ClawDiggerTunnelVision
+gh attestation verify oci://ghcr.io/the78mole/clawdiggertunnelvision-coordinator:<version> --repo the78mole/ClawDiggerTunnelVision
 ```
 
 For a pull request the workflow builds everything but publishes nothing. The

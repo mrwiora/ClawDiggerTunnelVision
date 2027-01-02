@@ -28,7 +28,7 @@ services:
     <<: *common
     image: ghcr.io/the78mole/clawdiggertunnelvision-coordinator:${CLAWDIGGER_VERSION:-latest}
     init: true  # it starts git
-    depends_on: [broker, engine-1, engine-2, engine-3, engine-4]
+    depends_on: [broker, checkers, engine-1, engine-2, engine-3, engine-4]
     environment:
       TZ: ${TZ:-Europe/Berlin}
     stop_grace_period: 40s  # what is known of a running review still has to reach the database
@@ -42,6 +42,7 @@ services:
       - desk-web:/run/desk/web
       - desk-api:/run/desk/api
       - desk-broker:/run/desk/broker
+      - socket:/run/clawdigger:ro  # lets the static analysers work
       - engine-1:/run/engines/1:ro
       - engine-2:/run/engines/2:ro
       - engine-3:/run/engines/3:ro
@@ -78,6 +79,14 @@ services:
         bind: {create_host_path: false}
     mem_limit: 512m
     pids_limit: 64
+
+  # Runs the static analysers on the files of strangers. It has no network, no keys and no data either, and is not the
+  # container of a review, so that a broken analyser cannot speak in its name. Its first process starts one analyser after
+  # the other, and after each one it ends all other processes and empties all folders.
+  checkers:
+    <<: *engine
+    entrypoint: [clawdigger-sandbox, python, -I, -m, clawdigger.checkers]
+    volumes: [socket:/run/clawdigger, lists:/lists:ro]
 
   # As many of them work as reviews_at_once in clawdigger.yml says.
   engine-1:
@@ -170,4 +179,5 @@ volumes:
   engine-2:
   engine-3:
   engine-4:
+  socket:
   control:
