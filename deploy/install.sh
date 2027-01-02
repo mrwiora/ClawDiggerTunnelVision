@@ -77,7 +77,7 @@ ask_accounts() {  # ask_accounts VARIABLE: as a part of the line for the app
 }
 
 create_app() {
-    local owners owner how rights=() id slug pem found accounts
+    local owners owner choices how rights=() id slug pem found accounts
     owners=$(repositories | cut -d/ -f1 | tr '[:upper:]' '[:lower:]' | sort -u)
     accounts=$(kept_accounts)
     [ -n "$accounts" ] || ask_accounts accounts
@@ -97,7 +97,8 @@ create_app() {
     fi
     owner=$owners
     if [ "$(wc -l <<< "$owners")" -gt 1 ]; then
-        ask owner "Which account should own the app? ($(tr '\n' '/' <<< "$owners" | sed 's,/$,,'))" "$(tr '\n' '|' <<< "$owners" | sed 's,|$,,')"
+        choices=$(paste -s -d '|' - <<< "$owners")
+        ask owner "Which account should own the app? (${choices//|//})" "$choices"
     fi
     if [ "$owner" != "$owners" ] || [ -n "$accounts" ]; then
         echo "The app will be public, because GitHub does not let other accounts install it otherwise. Strangers can install it,"
