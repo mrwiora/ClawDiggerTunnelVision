@@ -21,6 +21,7 @@ type Review struct {
 	Lines    int
 	Data     []byte
 	Text     string // for people
+	Settings []byte // what its texts on the platform need of the settings, as JSON
 }
 
 // Earlier review of the same pull request.
@@ -94,8 +95,8 @@ func (s *Store) KeepReview(ctx context.Context, lease Lease, review Review, publ
 		if err := changed(result, err, ErrLeaseLost); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, "INSERT INTO reviews (job, findings, model, lines, at, data, text) VALUES (?, ?, ?, ?, ?, ?, ?)",
-			lease.Job, review.Findings, review.Model, review.Lines, millis(now), review.Data, review.Text); err != nil {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO reviews (job, findings, model, lines, at, data, text, settings) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+			lease.Job, review.Findings, review.Model, review.Lines, millis(now), review.Data, review.Text, string(review.Settings)); err != nil {
 			return err
 		}
 		// The limits had room, so the next wait for them is news.
@@ -128,7 +129,7 @@ func list(paths []string) (string, error) {
 
 // Posted is how a review stands on the platform.
 type Posted struct {
-	State         string // "done", "skipped" or "failed"
+	State         string // "done", "skipped", "superseded" or "failed"
 	Reason        string
 	Verdict       string
 	Pending       int

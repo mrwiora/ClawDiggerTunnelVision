@@ -19,13 +19,14 @@ import (
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/model"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/money"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/platform"
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/publish"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/rights"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/store"
 )
 
 // Reasons of jobs that wait or end without a review.
 const (
-	conflict = "merge conflict with the target branch"
+	conflict = store.Conflict
 )
 
 const (
@@ -355,8 +356,12 @@ func (r *review) lead(ctx context.Context, repository *mirror.Repository, task e
 	if err != nil {
 		return err
 	}
+	shown, err := json.Marshal(publish.Settings{Language: r.settings.Language, Overruled: r.settings.Overruled, Unknown: r.settings.Unknown})
+	if err != nil {
+		return err
+	}
 	if err := w.Store.KeepReview(ctx, job.Lease, store.Review{Base: r.base, Unread: r.plan.Unread, Findings: result.Findings, Model: r.kept.Model,
-		Lines: result.Lines, Data: result.Review, Text: result.Text}, publishes, w.Now()); err != nil {
+		Lines: result.Lines, Data: result.Review, Text: result.Text, Settings: shown}, publishes, w.Now()); err != nil {
 		return err
 	}
 	slog.Info("reviewed", "job", job.Job, "name", r.label, "findings", result.Findings)

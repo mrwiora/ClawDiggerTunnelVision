@@ -26,7 +26,10 @@ var german = func() map[string]string {
 }()
 
 // Texts in one language. What is not known stays English.
-type Texts struct{ known map[string]string }
+type Texts struct {
+	known  map[string]string
+	german bool
+}
 
 // IsGerman says whether the German texts are meant.
 func IsGerman(language string) bool {
@@ -36,10 +39,31 @@ func IsGerman(language string) bool {
 
 // New gives the texts of a language, with the translations that are known.
 func New(language string, known map[string]string) Texts {
-	if IsGerman(language) {
+	isGerman := IsGerman(language)
+	if isGerman {
 		known = german
 	}
-	return Texts{known}
+	return Texts{known, isGerman}
+}
+
+// German says whether these are the German texts.
+func (t Texts) German() bool { return t.german }
+
+// Number with so many digits after the point, and a mark for thousands.
+func (t Texts) Number(value float64, digits int) string {
+	text := strconv.FormatFloat(value, 'f', digits, 64)
+	sign, text := text[:len(text)-len(strings.TrimPrefix(text, "-"))], strings.TrimPrefix(text, "-")
+	whole, rest, _ := strings.Cut(text, ".")
+	for at := len(whole) - 3; at > 0; at -= 3 {
+		whole = whole[:at] + "," + whole[at:]
+	}
+	if digits > 0 {
+		whole += "." + rest
+	}
+	if t.german {
+		whole = strings.NewReplacer(",", ".", ".", ",").Replace(whole)
+	}
+	return sign + whole
 }
 
 // Say a text with these values in its gaps, {} or {0}. The values are never read as texts with gaps.

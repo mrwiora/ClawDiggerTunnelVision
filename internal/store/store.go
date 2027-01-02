@@ -94,22 +94,26 @@ CREATE TABLE reviews (
     lines INTEGER NOT NULL CHECK (lines >= 0),
     at INTEGER NOT NULL,
     data BLOB NOT NULL,
-    text TEXT NOT NULL -- for people
+    text TEXT NOT NULL, -- for people
+    settings TEXT NOT NULL -- what its texts on the platform need of the settings then, as JSON
 ) STRICT;
 -- Reviews that wait to be written to the platform, or stand there. "verdict" and "pending" are as they stand there, and
 -- "conversations" says for every comment with a finding whether its conversation was closed then, as JSON.
 CREATE TABLE posts (
     job INTEGER PRIMARY KEY REFERENCES reviews (job),
-    state TEXT NOT NULL DEFAULT 'waiting' CHECK (state IN ('waiting', 'done', 'skipped', 'failed')),
+    state TEXT NOT NULL DEFAULT 'waiting' CHECK (state IN ('waiting', 'done', 'skipped', 'superseded', 'failed')),
     reason TEXT NOT NULL DEFAULT '',
     ready INTEGER NOT NULL,
     attempts INTEGER NOT NULL DEFAULT 0,
+    guide TEXT NOT NULL DEFAULT '', -- of the model, as JSON. Empty: it was not asked, "null": it gave no answer
     new_guide INTEGER NOT NULL DEFAULT 0, -- a person wants the model to write the guide again
     comment INTEGER NOT NULL DEFAULT 0,
     verdict TEXT NOT NULL DEFAULT '',
     pending INTEGER NOT NULL DEFAULT 0,
     conversations TEXT
 ) STRICT;
+-- Entries among the checks of a commit. "run" is the number on the platform, 0: it refused one, and there is none.
+CREATE TABLE checks (job INTEGER PRIMARY KEY REFERENCES jobs (id), run INTEGER NOT NULL, shown TEXT NOT NULL) STRICT;
 -- Comments whose command was carried out or refused. Two platforms can use the same number.
 CREATE TABLE commands (
     repository INTEGER NOT NULL REFERENCES repositories (id),
