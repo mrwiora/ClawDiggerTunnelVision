@@ -841,7 +841,7 @@ func TestSkippedOrderReplacesNothingThatHasBegun(t *testing.T) {
 		if len(dropped) != 0 || err != nil {
 			t.Error("a review that has begun is dropped:", dropped, err)
 		}
-		if going, err := s.Hurry(ctx, job.Job, 5, "", "", false, start); going != paid || err != nil {
+		if going, err := s.Hurry(ctx, job.Job, Order{Comment: 5, Payer: "", Way: "", Force: false}, nil, start); going != paid || err != nil {
 			t.Error(going, err)
 		}
 	}
@@ -1002,6 +1002,41 @@ func TestWaitingReviewsDoNotHoldUpEachOther(t *testing.T) {
 	}
 }
 
+func TestTakingOverABatch(t *testing.T) {
+	s, _ := filled(t)
+	id, _ := see(t, s, "https://github.com", 77, "a/payer")
+	budget := Budget{Name: "x", Limit: Limit{Amount: 10 * Dollar}, Payer: "one", MonthStartsOn: 1}
+	many := Limit{Amount: 100 * Dollar}
+	wide := Limits{FiveHours: many, Week: many, Month: many, MonthStartsOn: 1}
+	var begunJobs []int64
+	for number := range 2 { // each has an estimate of 5 $ with batches, of which 1 $ is spent
+		add(t, s, Order{Repository: id, Number: number + 1, Head: "x", Ready: start})
+		job := claim(t, s, start)
+		_ = must[Verdict](t)(s.Begin(ctx, job.Lease, 5*Dollar, wide, start))
+		if err := errors.Join(s.Keep(ctx, job.Lease, Kept{Model: "m", Batched: start}), s.Paid(ctx, job.Lease, "", "m", Dollar, Place{}, []byte("x"), start),
+			s.Postpone(ctx, job.Lease, start.Add(time.Hour), "")); err != nil {
+			t.Fatal(err)
+		}
+		begunJobs = append(begunJobs, job.Job)
+	}
+	take := func(job int64) (bool, error) {
+		return s.Hurry(ctx, job, Order{Payer: "one", Way: "api"}, &budget, start)
+	}
+	if going, err := take(begunJobs[0]); !going || err != nil {
+		t.Fatal(going, err)
+	}
+	if rest := must[Money](t)(s.Left(ctx, budget, start)); rest != 2*Dollar { // the rest costs 8 $ without batches
+		t.Error(rest)
+	}
+	var over *OverBudget
+	if going, err := take(begunJobs[1]); going || !errors.As(err, &over) || over.Needed != 8*Dollar || over.Left != 2*Dollar {
+		t.Error(going, err)
+	}
+	if latest := must[*Seen](t)(s.Latest(ctx, id, 2)); latest.Requested {
+		t.Error("taken over all the same")
+	}
+}
+
 func TestBatchStaysWithItsPayer(t *testing.T) {
 	s, _ := filled(t)
 	id, _ := see(t, s, "https://github.com", 77, "a/payer")
@@ -1013,7 +1048,7 @@ func TestBatchStaysWithItsPayer(t *testing.T) {
 	if err := s.Postpone(ctx, job.Lease, start.Add(time.Hour), ""); err != nil {
 		t.Fatal(err)
 	}
-	if going := must[bool](t)(s.Hurry(ctx, job.Job, 0, "two", "api", false, start)); !going {
+	if going := must[bool](t)(s.Hurry(ctx, job.Job, Order{Comment: 0, Payer: "two", Way: "api", Force: false}, nil, start)); !going {
 		t.Fatal("not taken over")
 	}
 	if err := s.Settle(ctx, Batch{ID: "b", Job: job.Job, Model: "m"}, 5, start); err != nil {

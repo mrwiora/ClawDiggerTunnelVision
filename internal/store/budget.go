@@ -135,6 +135,10 @@ func windowsFor(ctx context.Context, db querier, limits Limits, order Order, now
 // inScope chooses the jobs that a budget is for, with the repository as the second value and the payer as the third one.
 const inScope = "(?2 = 0 OR repository = ?2) AND (?3 = '' OR payer = ?3)"
 
+// restOfJob is what a job will probably still cost. One that somebody has asked for does not wait for batches any more, so it
+// costs the whole price from then on.
+const restOfJob = "(MAX(0, estimate - (SELECT COALESCE(SUM(cost), 0) FROM spending WHERE job = jobs.id)) * IIF(batched > 0 AND requested, 2, 1))"
+
 // checked fits needed into the windows. For each of them, others gives a query for what is reserved by others within its
 // scope, with job as the first value.
 func checked(ctx context.Context, db querier, state []Window, needed Money, job int64, others string, beyond bool, now time.Time,
@@ -185,8 +189,7 @@ func (s *Store) Begin(ctx context.Context, lease Lease, estimate Money, limits L
 		if err != nil {
 			return err
 		}
-		needed, others := estimate, "SELECT COALESCE(SUM(MAX(0, estimate - (SELECT COALESCE(SUM(cost), 0) FROM spending "+
-			"WHERE job = jobs.id))), 0) FROM jobs WHERE id <> ?1 AND estimate > 0 AND state IN ('waiting', 'running') AND "+inScope
+		needed, others := estimate, "SELECT COALESCE(SUM("+restOfJob+"), 0) FROM jobs WHERE id <> ?1 AND estimate > 0 AND state IN ('waiting', 'running') AND "+inScope
 		if hasBegun {
 			needed, others = max(0, estimate-paid), ""
 		}
@@ -299,21 +302,27 @@ INSERT INTO windows (name, began, used) VALUES (?1, ?2, ?3) ON CONFLICT (name) D
 	return nil
 }
 
-// Reserved is what the open jobs of a payer will probably still cost, without one of them.
-func (s *Store) Reserved(ctx context.Context, payer string, besides int64) (rest Money, err error) {
-	err = s.db.QueryRowContext(ctx, "SELECT COALESCE(SUM(MAX(0, estimate - (SELECT COALESCE(SUM(cost), 0) FROM spending WHERE job = jobs.id))), 0) "+
-		"FROM jobs WHERE payer = ? AND id <> ? AND state IN ('waiting', 'running')", payer, besides).Scan(&rest)
-	return rest, err
+// OverBudget means that the budget of a payer is not enough for the rest of a review that it would take over.
+type OverBudget struct{ Needed, Left Money }
+
+func (o *OverBudget) Error() string {
+	return fmt.Sprintf("%s are needed, and %s are left", o.Needed, o.Left)
 }
 
-// Rest is what a job that waits will probably still cost if it goes on without batches, 0 if it has not begun.
-func (s *Store) Rest(ctx context.Context, job int64) (rest Money, err error) {
-	err = s.db.QueryRowContext(ctx, "SELECT MAX(0, estimate - (SELECT COALESCE(SUM(cost), 0) FROM spending WHERE job = jobs.id)) * IIF(batched > 0, 2, 1) "+
-		"FROM jobs WHERE id = ? AND state = 'waiting'", job).Scan(&rest)
-	if errors.Is(err, sql.ErrNoRows) {
-		err = nil
+// Left of a budget in this month, without what the open jobs of its payer will probably still cost.
+func (s *Store) Left(ctx context.Context, budget Budget, now time.Time) (Money, error) {
+	return left(ctx, s.db, budget, now, 0)
+}
+
+func left(ctx context.Context, db querier, budget Budget, now time.Time, besides int64) (Money, error) {
+	state, err := windows(ctx, db, Limits{MonthStartsOn: 1, Also: []Budget{budget}}, now)
+	if err != nil {
+		return 0, err
 	}
-	return rest, err
+	var reserved Money
+	err = db.QueryRowContext(ctx, "SELECT COALESCE(SUM("+restOfJob+"), 0) FROM jobs WHERE payer = ? AND id <> ? AND state IN ('waiting', 'running')",
+		budget.Payer, besides).Scan(&reserved)
+	return budget.Amount - state[len(state)-1].Used - reserved, err
 }
 
 // Cost of a job so far.

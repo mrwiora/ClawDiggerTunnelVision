@@ -116,16 +116,34 @@ func (s *Store) DropWaiting(ctx context.Context, repository int64, open []int, r
 	return found, rows.Err()
 }
 
-// Hurry lets a review go on at once that has begun and waits, so the answers that are paid already are kept. false:
-// there is nothing to go on with. With force, it also goes beyond soft limits from now on.
-func (s *Store) Hurry(ctx context.Context, job int64, comment int64, payer, way string, force bool, now time.Time) (bool, error) {
-	result, err := s.db.ExecContext(ctx, "UPDATE jobs SET requested = 1, ready = ?, comment = ?, payer = ?, way = ?, force = MAX(force, ?) "+
-		"WHERE id = ? AND state = 'waiting' AND "+begun, millis(now), comment, payer, way, force, job)
-	if err != nil {
-		return false, err
-	}
-	count, err := result.RowsAffected()
-	return count > 0, err
+// Hurry lets a review go on at once that has begun and waits, so the answers that are paid already are kept. false: there is
+// nothing to go on with. order has who wants it. With a budget, its payer takes the review over and pays for the rest, which
+// has to fit: otherwise nothing changes, and the error is OverBudget.
+func (s *Store) Hurry(ctx context.Context, job int64, order Order, budget *Budget, now time.Time) (going bool, err error) {
+	err = s.write(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		result, err := tx.ExecContext(ctx, "UPDATE jobs SET requested = 1, ready = ?, comment = ?, payer = ?, way = ?, force = MAX(force, ?) "+
+			"WHERE id = ? AND state = 'waiting' AND "+begun, millis(now), order.Comment, order.Payer, order.Way, order.Force, job)
+		if err := changed(result, err, ErrUnknown); errors.Is(err, ErrUnknown) {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		going = true
+		if budget == nil {
+			return nil
+		}
+		var rest Money
+		if err := tx.QueryRowContext(ctx, "SELECT "+restOfJob+" FROM jobs WHERE id = ?", job).Scan(&rest); err != nil {
+			return err
+		}
+		if has, err := left(ctx, tx, *budget, now, job); err != nil {
+			return err
+		} else if rest > has {
+			return &OverBudget{rest, max(0, has)}
+		}
+		return nil
+	})
+	return going && err == nil, err
 }
 
 // Shorten the wait for further pushes. Waits for a limit or another attempt have a reason and stay. Without answered,
