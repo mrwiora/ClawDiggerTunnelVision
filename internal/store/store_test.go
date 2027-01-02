@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"strings"
 	"testing"
 	"time"
 
@@ -1139,5 +1140,21 @@ func TestWhereAReviewComesFrom(t *testing.T) {
 		if name, hasNewer, err := s.WhereFrom(ctx, job); name == "" || hasNewer != (i == 0) || err != nil {
 			t.Error(i, name, hasNewer, err)
 		}
+	}
+}
+
+// A program that waits for the result of its order gets an answer, also if the service has ended in between.
+//
+// @relation(REV-132, scope=function)
+func TestInterruptedActionsEnd(t *testing.T) {
+	s, _ := filled(t)
+	if err := s.BeginAction(ctx, Action{ID: "a", Token: "t", Way: "api", Name: "review", State: "running"}, start); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Interrupted(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if found, err := s.Action(ctx, "a", "t"); err != nil || found.State != "failed" || !strings.Contains(found.Answer, "interrupted") {
+		t.Errorf("%+v %v", found, err)
 	}
 }

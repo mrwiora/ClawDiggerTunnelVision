@@ -5,6 +5,7 @@
 //	show JOB                                   the review of a job
 //	review [-deep] [-force] OWNER/NAME#NUMBER  order a review
 //	publish JOB                                write the result of a job again
+//	version                                    which release this is
 //
 // @relation(DEL-002, scope=file)
 package main
@@ -25,15 +26,21 @@ import (
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/config"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/coordinator"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/order"
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/publish"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/rights"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/run"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/store"
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/version"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/worker"
 )
 
 func main() {
 	file := flag.String("config", "/etc/clawdigger/clawdigger.yml", "settings file")
 	flag.Parse()
+	if flag.Arg(0) == "version" {
+		fmt.Println("clawdigger", version.Number)
+		return
+	}
 	if flag.NArg() == 0 {
 		run.Main(func(ctx context.Context) error { return serve(ctx, *file) })
 		return
@@ -136,13 +143,11 @@ func mayWrite(ctx context.Context, s *store.Store, settings config.Settings, job
 		return err
 	}
 	publishes, err := rights.NewRepositories(settings, s).Publishes(ctx, name)
-	switch {
-	case err != nil:
+	if err != nil {
 		return err
-	case !publishes:
-		return fmt.Errorf("the service does not write into %s", name)
-	case hasNewer:
-		return fmt.Errorf("a newer review of the same pull request of %s stands there already", name)
+	}
+	if _, reason := publish.WhyNot(publishes, hasNewer); reason != "" {
+		return fmt.Errorf("%s: %s", name, reason)
 	}
 	return nil
 }
@@ -221,6 +226,11 @@ func review(ctx context.Context, s *store.Store, settings config.Settings, outsi
 	}
 	if pull.RepositoryNumber != about.Number {
 		return errors.New("the platform has another repository under this name")
+	}
+	if active, err := rights.NewRepositories(settings, s).IsActive(ctx, about.Name); err != nil {
+		return err
+	} else if !active {
+		return fmt.Errorf("%s is not active", about.Name)
 	}
 	job, _, err := order.Queue{Platform: outside.Platform, Store: s, Now: outside.Now}.Review(ctx, about.Name, about.ID, pull, wanted, nil)
 	if err != nil {

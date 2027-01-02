@@ -325,3 +325,26 @@ func (s *Store) LastAnswer(ctx context.Context, job int64, part int) (data []byt
 	}
 	return data, err
 }
+
+// Interrupted lets everything go on at once that an earlier run of the service had begun. Only the one who is sure that no
+// other one runs may call this. Gives how many reviews there are.
+//
+// @relation(REV-022, scope=function)
+func (s *Store) Interrupted(ctx context.Context) (count int64, err error) {
+	err = s.write(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		for _, query := range []string{"UPDATE posts SET guide_until = 0 WHERE guide_until > 0",
+			// Nobody knows whether these have happened.
+			"UPDATE actions SET state = 'failed', answer = 'The service was interrupted. Look whether it has happened.' WHERE state = 'running'"} {
+			if _, err := tx.ExecContext(ctx, query); err != nil {
+				return err
+			}
+		}
+		result, err := tx.ExecContext(ctx, "UPDATE jobs SET lease_until = 0 WHERE state = 'running'")
+		if err != nil {
+			return err
+		}
+		count, err = result.RowsAffected()
+		return err
+	})
+	return count, err
+}

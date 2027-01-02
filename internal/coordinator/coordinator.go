@@ -34,6 +34,7 @@ import (
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/rights"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/run"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/store"
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/version"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/worker"
 )
 
@@ -193,7 +194,7 @@ func (c *Coordinator) tell(ctx context.Context) {
 		publishes, err := c.repositories.Publishes(ctx, name)
 		return !publishes || err != nil
 	})
-	slog.Info("the coordinator works", "repositories", len(active), "writes into", strings.Join(writes, " "), "reviews at once", c.settings.ReviewsAtOnce)
+	slog.Info("the coordinator works", "version", version.Number, "repositories", len(active), "writes into", strings.Join(writes, " "), "reviews at once", c.settings.ReviewsAtOnce)
 }
 
 // keep a part working. A bug in one of them does not end the others.
