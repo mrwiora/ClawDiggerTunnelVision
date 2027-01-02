@@ -50,6 +50,9 @@ type Unknown struct {
 	Name string // such as "clean_code.colour" or "rules: cobol"
 }
 
+// IsAboutApprovals says whether it could forbid approvals. Then only a person approves.
+func (u Unknown) IsAboutApprovals() bool { return aboutApproval.MatchString(u.Name) }
+
 // MarshalJSON writes both in a list.
 func (u Unknown) MarshalJSON() ([]byte, error) { return json.Marshal([]any{u.Line, u.Name}) }
 
@@ -379,4 +382,9 @@ func set[T any](to *T, from block, name string) {
 	if value, ok := from[name].(T); ok {
 		*to = value
 	}
+}
+
+// UnmarshalJSON reads what MarshalJSON has written.
+func (u *Unknown) UnmarshalJSON(data []byte) error {
+	return json.Unmarshal(data, &[]any{&u.Line, &u.Name})
 }

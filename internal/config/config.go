@@ -417,7 +417,7 @@ var (
 
 // closed lets only people approve if one of the entries may forbid an approval.
 func (r Review) closed(left []Unknown) Review {
-	if slices.ContainsFunc(left, func(one Unknown) bool { return aboutApproval.MatchString(one.Name) }) {
+	if slices.ContainsFunc(left, func(one Unknown) bool { return one.IsAboutApprovals() }) {
 		r.OnlyPeopleApprove = true
 	}
 	return r

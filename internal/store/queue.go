@@ -26,6 +26,9 @@ const (
 	Moved  = "the pull request has another commit now"
 )
 
+// Conflict is the reason of a job that waits for the solution of one.
+const Conflict = "merge conflict with the target branch"
+
 // LimitMark stands before the reason of a job that waits for a limit.
 const LimitMark = "limit: "
 

@@ -1,0 +1,191 @@
+package publish
+
+import (
+	"fmt"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/texts"
+)
+
+// Analysers that compare with a public list. What they find is no secret.
+var withList = []string{"RustSec"}
+
+var (
+	// Rules about security: those of this service, those of ruff, and what zizmor reports.
+	securityRule = regexp.MustCompile(`(?i)^((SEC|CI)-|ERR-05|S[0-9]|zizmor|CWE|CVE)`)
+	// Words that hint at a security hole behind another rule, only as a net below the answer of the model.
+	securityWord = regexp.MustCompile(`(?i)vulnerab|exploit|attack|bypass|unauthori[sz]|signed[ -]in|malicious|untrusted|inject|travers|` +
+		`credential|password|passphrase|secret|(api|private|access)[ _-]?(key|token)|CWE-|CVE-|\b(XSS|CSRF|SSRF|RCE)\b`)
+)
+
+// Confidential says whether a finding could be a security hole. One hint is enough, and the model cannot take one back.
+//
+// @relation(REV-053, scope=function)
+func (f Finding) Confidential() bool {
+	// The list is public, and so is Cargo.lock wherever this matters. The model could write this name, too.
+	if f.isFixedCheck() && slices.Contains(withList, f.Analyser) {
+		return false
+	}
+	return f.Kind == "defect" && (f.Security || f.Severity == "critical" || f.Analyser == "zizmor" || securityRule.MatchString(f.Rule) ||
+		securityWord.MatchString(f.Title+" "+f.Text))
+}
+
+func wholeMark(name string) string { return "<!-- clawdigger:whole:" + name + " -->" }
+
+func wholeTitle(review *Review, t texts.Texts) string {
+	return "ClawDigger: " + t.Say("review of the whole repository, commit {}", commit(review.Head))
+}
+
+// wholeIssue is the text of the issue with the findings of a whole repository, which has the address "repository". Of the
+// confidential ones it only says that they exist, not even how many. advisories: where they stand, empty if only on the web
+// page.
+//
+// @relation(REV-053, scope=function)
+func wholeIssue(review *Review, mark string, advisories []string, repository string, t texts.Texts) string {
+	public := slices.DeleteFunc(slices.Clone(review.Findings), Finding.Confidential)
+	lines := []string{mark}
+	if len(public) < len(review.Findings) {
+		lines = append(lines, "> [!IMPORTANT]\n> "+whereSecretsAre(advisories, t), "")
+	}
+	defects, remarks := byLevel(public)
+	lines = append(lines, fmt.Sprintf("%s: %d. %s: %d. %s", t.Say("Findings"), len(defects), t.Say("Clean code remarks"), len(remarks),
+		t.Say("This is only a hint, not an approval.")))
+	if review.Parts.Done < review.Parts.Total {
+		lines = append(lines, "", t.Say("Only {} of {} parts were reviewed.", review.Parts.Done, review.Parts.Total))
+	}
+	for _, one := range review.Reports {
+		if slices.Contains(withList, one.Tool) && one.State != "ran" {
+			lines = append(lines, "", t.Say("Comparison with the list of known vulnerabilities, {}: {}", one.Tool, line(one.State)))
+		}
+	}
+	if len(review.LeftOut) > 0 {
+		paths := make([]string, 0, maxFiles)
+		for _, path := range review.LeftOut[:min(len(review.LeftOut), maxFiles)] {
+			paths = append(paths, asCode(path))
+		}
+		if more := len(review.LeftOut) - maxFiles; more > 0 {
+			paths = append(paths, t.Say("{} more", more))
+		}
+		lines = append(lines, "", t.Say("Not reviewed, too large")+": "+strings.Join(paths, ", "))
+	}
+	var blocks []string
+	if len(review.Criteria) > 0 { // in front, because a long list of findings can cut off the end
+		blocks = append(blocks, criteria(review.Criteria, t))
+	}
+	for _, one := range []struct {
+		title  string
+		chosen []Finding
+	}{{"Findings", defects}, {"Clean code", remarks}} {
+		if len(one.chosen) > 0 {
+			blocks = append(blocks, "\n### "+t.Say(one.title)+"\n")
+		}
+		for _, found := range one.chosen {
+			blocks = append(blocks, placed(found, review.Head, repository, t))
+		}
+	}
+	return filled(lines, blocks, footer(review, nil, t), t)
+}
+
+func whereSecretsAre(advisories []string, t texts.Texts) string {
+	switch len(advisories) {
+	case 0:
+		return t.Say("There are also findings that could be security holes. They only stand on the web page of ClawDigger.")
+	case 1:
+		return t.Say("There are also findings that could be security holes. They stand in a [private draft of a security advisory]({}).", advisories[0])
+	}
+	links := make([]string, 0, len(advisories))
+	for i, one := range advisories {
+		links = append(links, fmt.Sprintf("[%d](%s)", i+1, one))
+	}
+	return t.Say("There are also findings that could be security holes. They stand in private drafts of security advisories: {}.", strings.Join(links, ", "))
+}
+
+var (
+	criterionNames = map[string]string{
+		"security-policy": "Security policy", "license": "License", "contributing": "Guide for contributors",
+		"updates": "Automatic updates of dependencies", "sast": "Security analysis of the code (SAST)", "fuzzing": "Fuzzing",
+		"signing": "Signed releases", "binaries": "No compiled programs in the repository", "branches": "Protection of the main branch",
+	}
+	criterionStates = map[string]string{"met": "✅ met", "missing": "❌ missing", "unknown": "❔ cannot be seen in the files"}
+	criterionNotes  = map[string]string{
+		"security-policy": "A file SECURITY.md says how to report a vulnerability in private. GitHub also takes one from " +
+			"the repository .github of the account.",
+		"license":      "A file LICENSE belongs in the top folder.",
+		"contributing": "A file CONTRIBUTING.md explains how to contribute.",
+		"updates":      "There are no settings of Dependabot or Renovate.",
+		"sast":         "No workflow runs a known tool. CodeQL can also be switched on in the settings on GitHub.",
+		"fuzzing":      "There is no known fuzzing tool in the code. OSS-Fuzz keeps its settings elsewhere.",
+		"signing":      "The workflows publish releases, but do not sign them.",
+		"no-releases":  "No workflow publishes releases.",
+		"binaries":     "Nobody can review compiled programs.",
+		"branches":     "This stands in the settings on GitHub, under Rules.",
+	}
+)
+
+// criteria is the table with those of the OpenSSF.
+//
+// @relation(REV-135, scope=function)
+func criteria(all []Criterion, t texts.Texts) string {
+	lines := []string{"\n### " + t.Say("Criteria of the OpenSSF") + "\n",
+		t.Say("Only the files of the repository were compared. This is not the score of the OpenSSF Scorecard."), "",
+		fmt.Sprintf("| %s | %s | %s |", t.Say("Criterion"), t.Say("State"), t.Say("Note")), "| --- | --- | --- |"}
+	for _, one := range all {
+		name, state := criterionNames[one.Name], criterionStates[one.State]
+		if name == "" || state == "" { // only these words come from the engine
+			continue
+		}
+		const most = 10
+		files := make([]string, 0, most+1)
+		for _, path := range one.Files[:min(len(one.Files), most)] {
+			files = append(files, strings.ReplaceAll(asCode(path), "|", `\|`))
+		}
+		if more := len(one.Files) - most; more > 0 {
+			files = append(files, t.Say("{} more", more))
+		}
+		note := strings.Join(files, ", ")
+		if text := criterionNotes[one.Note]; text != "" {
+			note = strings.TrimSpace(t.Say(text) + " " + note)
+		}
+		sign, word, _ := strings.Cut(state, " ")
+		lines = append(lines, fmt.Sprintf("| %s | %s %s | %s |", t.Say(name), sign, t.Say(word), note))
+	}
+	return strings.Join(lines, "\n")
+}
+
+// wholeAdvisory is the text and the severity of the private draft with the confidential findings.
+//
+// @relation(REV-053, scope=function)
+func wholeAdvisory(review *Review, mark, repository string, t texts.Texts) (text, severity string) {
+	found, _ := byLevel(slices.DeleteFunc(slices.Clone(review.Findings), func(one Finding) bool { return !one.Confidential() }))
+	if len(found) == 0 {
+		return "", ""
+	}
+	blocks := make([]string, 0, len(found))
+	for _, one := range found {
+		blocks = append(blocks, placed(one, review.Head, repository, t))
+	}
+	return filled([]string{mark, t.Say("A language model has found this. Check each finding before you publish anything."), ""}, blocks,
+		footer(review, nil, t), t), found[0].Severity
+}
+
+// byLevel gives the defects, the worst first, and the remarks about clean code.
+func byLevel(findings []Finding) (defects, remarks []Finding) {
+	for _, one := range findings {
+		if one.Kind == "defect" {
+			defects = append(defects, one)
+		} else {
+			remarks = append(remarks, one)
+		}
+	}
+	slices.SortStableFunc(defects, func(a, b Finding) int {
+		return slices.Index(severities, a.Severity) - slices.Index(severities, b.Severity)
+	})
+	return defects, remarks
+}
+
+func placed(found Finding, head, repository string, t texts.Texts) string {
+	return fmt.Sprintf("[%s, %s](%s/blob/%s/%s#L%d)\n\n%s\n", asCode(found.Path), t.Say("line {}", found.Line), repository, head, escape(found.Path), found.Line,
+		folded(found, t, ""))
+}
