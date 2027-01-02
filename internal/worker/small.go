@@ -7,10 +7,10 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
-	"net"
 	"time"
 
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/engine"
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/run"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/store"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/texts"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/translate"
@@ -87,7 +87,11 @@ func (w *Worker) describe(ctx context.Context, socket string) (bool, error) {
 	within, cancel := context.WithTimeout(ctx, guideTime-time.Minute)
 	defer cancel()
 	r := &review{worker: w, job: &order.Job, socket: socket, label: fmt.Sprintf("repository %d", order.Repository)}
-	guide, failed := r.guideAlone(within, order.Base)
+	guide := ""
+	failed := run.Safely("worker", func() (err error) {
+		guide, err = r.guideAlone(within, order.Base)
+		return err
+	}, "job", order.Job.Job)
 	last, done := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer done()
 	switch {
@@ -98,6 +102,8 @@ func (w *Worker) describe(ctx context.Context, socket string) (bool, error) {
 		return true, nil
 	case ctx.Err() != nil: // the service ends, which is no failure
 		return true, w.Store.RetryGuide(last, order.Lease, w.Now(), false)
+	case errors.Is(failed, errDown): // neither is that, and another worker can write it
+		return true, w.Store.RetryGuide(last, order.Lease, w.Now().Add(idle), false)
 	}
 	slog.Error("no new guide", "job", order.Job.Job, "name", r.label, "error", failed)
 	if order.Attempts >= len(retries) {
@@ -134,7 +140,7 @@ func (r *review) guideAlone(ctx context.Context, base string) (string, error) {
 	} else if err != nil {
 		return "", err
 	}
-	limits, err := limitsOf(w.Settings.Limits)
+	limits, err := Limits(w.Settings.Limits)
 	if err != nil {
 		return "", err
 	}
@@ -148,9 +154,9 @@ func (r *review) guideAlone(ctx context.Context, base string) (string, error) {
 		return "", err
 	}
 	defer pack.Close()
-	connection, err := (&net.Dialer{}).DialContext(ctx, "unix", r.socket)
+	connection, err := w.dial(ctx, r.socket)
 	if err != nil {
-		return "", fmt.Errorf("the sandbox for reviews does not answer: %w", err)
+		return "", err
 	}
 	// With a new marker, the answer is a new one, too.
 	result, err := engine.Run(ctx, connection, engine.Job{Base: base, Head: job.Head, Settings: settings, Earlier: json.RawMessage("[]"), Unread: []string{},

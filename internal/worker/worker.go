@@ -9,7 +9,8 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
-	"runtime/debug"
+	"net"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -21,6 +22,7 @@ import (
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/mirror"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/platform"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/rights"
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/run"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/store"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/texts"
 )
@@ -57,7 +59,9 @@ type Worker struct {
 	Mirror   *mirror.Mirror
 	Lists    *lists.Lists
 	Now      func() time.Time
-	unknown  sync.Map // jobs for which the platform has not told yet whether there is a conflict, and since when
+	checking sync.Mutex // the container with the analysers takes one job after the other
+	down     sync.Map   // sockets that did not answer the last time
+	unknown  sync.Map   // jobs for which the platform has not told yet whether there is a conflict, and since when
 }
 
 func (w *Worker) repositories() rights.Repositories {
@@ -70,7 +74,18 @@ func (w *Worker) Run(ctx context.Context, engines []string) {
 	var all sync.WaitGroup
 	for _, socket := range engines {
 		all.Go(func() {
+			isMissing := false
 			for ctx.Err() == nil {
+				// Without its container, this loop would only take the reviews away from the others.
+				if err := w.isThere(ctx, socket); err != nil {
+					if !isMissing && ctx.Err() == nil {
+						slog.Error("a container for reviews is missing", "socket", socket, "error", err)
+					}
+					isMissing = true
+					rest(ctx, idle)
+					continue
+				}
+				isMissing = false
 				worked, err := w.Next(ctx, socket)
 				if err != nil && ctx.Err() == nil {
 					slog.Error("the queue", "error", err)
@@ -90,6 +105,40 @@ func (w *Worker) Run(ctx context.Context, engines []string) {
 		}
 	})
 	all.Wait()
+}
+
+// errDown is why nothing begins without its container. Its address is only in the log, because pull requests show the reason.
+var errDown = errors.New("the sandbox for reviews does not answer")
+
+// dial the container for reviews. Every connection lets it begin to work.
+func (w *Worker) dial(ctx context.Context, socket string) (net.Conn, error) {
+	connection, err := (&net.Dialer{}).DialContext(ctx, "unix", socket)
+	if err == nil {
+		w.down.Delete(socket)
+		return connection, nil
+	}
+	if ctx.Err() != nil {
+		return nil, err
+	}
+	if _, known := w.down.LoadOrStore(socket, true); !known {
+		slog.Warn(errDown.Error(), "socket", socket, "error", err)
+	}
+	return nil, errDown
+}
+
+// isThere says whether a container can work. After one has not answered, a file that it has left behind is no proof.
+func (w *Worker) isThere(ctx context.Context, socket string) error {
+	if _, err := os.Stat(socket); err != nil {
+		return err
+	}
+	if _, isDown := w.down.Load(socket); !isDown {
+		return nil
+	}
+	connection, err := w.dial(ctx, socket)
+	if err != nil {
+		return err
+	}
+	return connection.Close()
 }
 
 func rest(ctx context.Context, pause time.Duration) {
@@ -116,7 +165,7 @@ func (w *Worker) Next(ctx context.Context, socket string) (bool, error) {
 	}
 	go w.stayAlive(within, cancel, job.Lease, pause)
 	about := &review{worker: w, job: job, label: fmt.Sprintf("repository %d", job.Repository), socket: socket}
-	failed := about.safely(within)
+	failed := run.Safely("worker", func() error { return about.run(within) }, "job", job.Job)
 	if cause := context.Cause(within); cause != nil && ctx.Err() == nil {
 		failed = cause
 	}
@@ -127,17 +176,6 @@ func (w *Worker) Next(ctx context.Context, socket string) (bool, error) {
 		return true, about.endWhole(last, ctx.Err() != nil, failed)
 	}
 	return true, about.end(last, ctx.Err() != nil, failed)
-}
-
-// safely lets the other reviews go on, whatever one job does.
-func (r *review) safely(ctx context.Context) (failed error) {
-	defer func() {
-		if problem := recover(); problem != nil {
-			slog.Error("a bug", "job", r.job.Job, "problem", problem, "stack", string(debug.Stack()))
-			failed = errors.New("a bug in the worker, the log of the service says where")
-		}
-	}()
-	return r.run(ctx)
 }
 
 // stayAlive ends the work if another worker has the job.
@@ -263,7 +301,7 @@ func (r *review) tell(ctx context.Context, limit, hard bool, text string, values
 	}
 	language := r.language
 	if language == "" { // it has ended before its settings were read
-		language = w.languageOf(ctx, r.repository)
+		language = w.Language(ctx, r.repository)
 	}
 	translated, err := w.Store.Texts(ctx, language)
 	if err != nil {
@@ -290,8 +328,8 @@ func (r *review) tell(ctx context.Context, limit, hard bool, text string, values
 	return w.Store.AddNote(ctx, job.Repository, job.Number, answer, w.Now())
 }
 
-// languageOf a repository, by the settings file of its default branch.
-func (w *Worker) languageOf(ctx context.Context, name string) string {
+// Language of a repository now, by the settings file of its default branch.
+func (w *Worker) Language(ctx context.Context, name string) string {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second) // the note itself still needs some time
 	defer cancel()
 	for _, path := range config.Files {

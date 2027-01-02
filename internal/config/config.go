@@ -205,7 +205,11 @@ type Settings struct {
 	Tokens   string `json:"tokens"`
 	Broker   string `json:"broker"`
 	Checkers string `json:"checkers"`
+	Engines  string `json:"engines"` // has a folder with a socket for every container that reviews
+	Desk     string `json:"desk"`    // has folders with the sockets on which the service takes orders
+	Mirrors  string `json:"mirrors"`
 
+	ReviewsAtOnce        int    `json:"reviews_at_once"`
 	PollSeconds          int    `json:"poll_seconds"`
 	QuietMinutes         int    `json:"quiet_minutes"`
 	QuietMinutesAnswered int    `json:"quiet_minutes_answered"` // once every open finding has an answer
@@ -228,6 +232,11 @@ type Settings struct {
 	Review  Review    `json:"review"`
 	Unknown []Unknown `json:"unknown"` // entries of the file that were left out
 }
+
+// MaxAtOnce is how many containers for reviews compose.yml has.
+//
+// @relation(REV-905, scope=line)
+const MaxAtOnce = 4
 
 func reviewDefaults() Review {
 	return Review{Enabled: true, Language: "English", Model: "claude-sonnet-5-6", Effort: "medium", CleanCode: true,
@@ -268,7 +277,8 @@ var (
 		{"guide", mapping([]setting{{"model", choice(slices.Concat(model.Small, model.Names)...)}})},
 		{"deep", mapping([]setting{{"model", choice(model.Names...)}})},
 		{"data", text}, {"control", text}, {"lists", text}, {"wake", text}, {"tokens", text}, {"actions", text},
-		{"broker", text}, {"checkers", text},
+		{"broker", text}, {"checkers", text}, {"engines", text}, {"desk", text}, {"mirrors", text},
+		{"reviews_at_once", integer(1, MaxAtOnce)},
 		{"poll_seconds", integer(20, 3600)},
 		{"quiet_minutes", integer(0, 1440)},
 		{"quiet_minutes_answered", integer(0, 1440)},
@@ -457,7 +467,7 @@ func Parse(text string) (Settings, error) {
 	}
 	s := Settings{URL: GitHub, GuideModel: "claude-haiku-5-5", DeepModel: "claude-opus-5-6", Data: "/data", Control: "/control",
 		Lists: "/lists", Wake: "/wake", Actions: "/actions", Tokens: "/tokens", Broker: "/run/broker/broker.sock",
-		PollSeconds: 60, QuietMinutes: 5, QuietMinutesAnswered: 1, WholeStart: "04:00", Authors: []string{"maintainers"},
+		Engines: "/run/engines", Desk: "/run/desk", Mirrors: "/mirrors", ReviewsAtOnce: 2, PollSeconds: 60, QuietMinutes: 5, QuietMinutesAnswered: 1, WholeStart: "04:00", Authors: []string{"maintainers"},
 		Allow: []Account{}, Block: []Account{}, Commands: []string{"maintainers"}, Deep: []string{"maintainers"},
 		Publish: []string{}, Unknown: left, WebNames: []string{}, APINames: []string{},
 		Limits: Limits{6 * money.Dollar, 23 * money.Dollar, 100 * money.Dollar, 1, []string{}}}
@@ -475,9 +485,11 @@ func Parse(text string) (Settings, error) {
 		}
 	}
 	for to, name := range map[*string]string{&s.Data: "data", &s.Control: "control", &s.Lists: "lists", &s.Wake: "wake",
-		&s.Actions: "actions", &s.Tokens: "tokens", &s.Broker: "broker", &s.Checkers: "checkers"} {
+		&s.Actions: "actions", &s.Tokens: "tokens", &s.Broker: "broker", &s.Checkers: "checkers",
+		&s.Engines: "engines", &s.Desk: "desk", &s.Mirrors: "mirrors"} {
 		set(to, found, name)
 	}
+	set(&s.ReviewsAtOnce, found, "reviews_at_once")
 	set(&s.PollSeconds, found, "poll_seconds")
 	set(&s.QuietMinutes, found, "quiet_minutes")
 	set(&s.QuietMinutesAnswered, found, "quiet_minutes_answered")

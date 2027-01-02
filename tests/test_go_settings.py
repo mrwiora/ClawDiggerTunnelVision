@@ -43,7 +43,7 @@ INSTALLATIONS = [
         "anthropic: {api_key_file: /m}", "anthropic: {}", "publish: [a/b]", "publish: [a/x]", "publish: [A/b]", "publish: []",
         "guide: {model: claude-haiku-5-5}", "guide: {model: claude-opus-5-6}", "guide: {model: gpt}", "guide: {}", "deep: {model: claude-haiku-5-5}",
         "deep: {model: claude-opus-5-5}", "data: /d\ncontrol: /c\nlists: /l\nwake: /w\ntokens: /t\nactions: /a\nbroker: /b\ncheckers: /s",
-        "checkers: 5", "poll_seconds: 20", "poll_seconds: 19", "poll_seconds: 3601", "quiet_minutes: 0", "quiet_minutes_answered: 1441",
+        "checkers: 5", "engines: /e\ndesk: /k\nmirrors: /m", "reviews_at_once: 1", "reviews_at_once: 4", "reviews_at_once: 0", "reviews_at_once: 5", "poll_seconds: 20", "poll_seconds: 19", "poll_seconds: 3601", "quiet_minutes: 0", "quiet_minutes_answered: 1441",
         *(f"whole_repository: {{start_at: {value}}}" for value in ("04:00", "22:30", "'5:07'", "24:00", "4", "[4]", "04:00:00", "'4:5'")),
         "people: {authors: [], allow: [7, Mole, '8', renovate[bot]], block: [x_y], commands: [outside, outside], deep: []}",
         "people: {allow: ['renovate[bot]', A-b, a-B, 7, 7, '7']}", "people: {allow: [0]}", "people: {allow: [-a]}", "people: {allow: [1.5]}",

@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"runtime/debug"
 	"syscall"
 	"time"
 )
@@ -36,6 +37,18 @@ func start(log io.Writer, work func(context.Context) error) {
 // newLog writes one line per entry. Line breaks inside of values are escaped, so that no text from outside can look
 // like an entry of its own.
 func newLog(to io.Writer) *slog.Logger { return slog.New(slog.NewTextHandler(to, nil)) }
+
+// Safely does a piece of work of a part of the program. A bug in it becomes an error, so that everything else goes on. about are
+// further values for the log.
+func Safely(part string, work func() error, about ...any) (err error) {
+	defer func() {
+		if problem := recover(); problem != nil {
+			slog.Error("a bug", append([]any{"part", part, "problem", problem, "stack", string(debug.Stack())}, about...)...)
+			err = fmt.Errorf("a bug in the %s, the log of the service says where", part)
+		}
+	}()
+	return work()
+}
 
 // Serve answers requests until the context ends, and then gives those that run some seconds.
 func Serve(ctx context.Context, listener net.Listener, server *http.Server) error {

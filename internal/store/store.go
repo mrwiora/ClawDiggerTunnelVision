@@ -42,6 +42,8 @@ CREATE TABLE repositories (
     UNIQUE (platform, number),
     UNIQUE (platform, key)
 ) STRICT;
+-- When the parts of the service have last worked, so that somebody notices if they are stuck.
+CREATE TABLE signs (name TEXT PRIMARY KEY, at INTEGER NOT NULL) STRICT, WITHOUT ROWID;
 -- Times are milliseconds since 1970, and money is in millionths of a dollar.
 CREATE TABLE jobs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

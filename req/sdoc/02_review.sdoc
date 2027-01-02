@@ -3066,3 +3066,26 @@ Kommentar: [Claude] Von mrwiora am 02.01.2027 als Teil des Umstiegs auf Go gewü
 RELATIONS:
 - TYPE: Parent
   VALUE: REV-019
+
+[REQUIREMENT]
+MID: 1c5ba8ca201327904a67d69cf027debd
+UID: REV-905
+STATUS: Agreed
+STAGE: Base
+TITLE: Several reviews at the same time
+STATEMENT: >>>
+The installation must be able to set how many reviews run at the same time, from 1 to 4. Each of them must have a container of its own. Together they must keep to the limits, and two of them must never review the same pull request.
+<<<
+COMMENT: >>>
+[Claude] Requested by mrwiora on 01.01.2027. The default is 2. The coordinator in Go can do it and it is tested, but nothing uses it yet, so the requirement is not fulfilled.
+<<<
+COMMENT: >>>
+[DE] Mehrere Reviews gleichzeitig
+
+Aussage: Die Installation muss festlegen können, wie viele Reviews gleichzeitig laufen, von 1 bis 4. Jedes davon muss einen eigenen Container haben. Zusammen müssen sie die Limits einhalten, und zwei dürfen nie denselben Pull Request prüfen.
+
+Kommentar: [Claude] Von mrwiora am 01.01.2027 gewünscht. Der Standard ist 2. Der Koordinator in Go kann es, und es ist getestet, aber noch nutzt ihn nichts, die Anforderung ist also nicht erfüllt.
+<<<
+RELATIONS:
+- TYPE: Parent
+  VALUE: REV-903

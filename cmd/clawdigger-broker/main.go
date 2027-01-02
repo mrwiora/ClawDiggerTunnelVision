@@ -20,9 +20,10 @@ import (
 func main() {
 	file := flag.String("config", "/etc/clawdigger/clawdigger.yml", "settings file")
 	socket := flag.String("socket", "/run/broker/broker.sock", "Unix socket for the service")
+	coordinator := flag.String("coordinator", "", "Unix socket of the coordinator, which knows where the service is active. Empty: the folder control does")
 	flag.Parse()
 	run.Main(func(ctx context.Context) error {
-		handler, err := build(*file)
+		handler, err := build(*file, *coordinator)
 		if err != nil {
 			return err
 		}
@@ -34,7 +35,7 @@ func main() {
 	})
 }
 
-func build(file string) (http.Handler, error) {
+func build(file, coordinator string) (http.Handler, error) {
 	settings, err := config.Load(file)
 	if err != nil {
 		return nil, err
@@ -61,6 +62,9 @@ func build(file string) (http.Handler, error) {
 	if err != nil {
 		return nil, err
 	}
-	active := control.Repositories{Fixed: settings.Repositories, Folder: settings.Control, Now: time.Now}
+	var active broker.Repositories = control.Repositories{Fixed: settings.Repositories, Folder: settings.Control, Now: time.Now}
+	if coordinator != "" {
+		active = broker.NewAsking(coordinator)
+	}
 	return broker.Handler(app, active, claude), nil
 }

@@ -254,6 +254,10 @@ class Settings:
     tokens: Path = Path("/tokens")  # access tokens for the API, which people create on the web page
     broker: Path = Path("/run/broker/broker.sock")  # socket of the program that has the keys
     checkers: Path | None = None
+    engines: Path = Path("/run/engines")  # a folder with a socket for every container that reviews. Only for the service in Go
+    desk: Path = Path("/run/desk")  # folders with the sockets on which the service takes orders. Only for the service in Go
+    mirrors: Path = Path("/mirrors")  # copies of the repositories. Only for the service in Go
+    reviews_at_once: int = 2  # only for the service in Go
     poll_seconds: int = 60
     quiet_minutes: int = 5
     quiet_minutes_answered: int = 1  # once every open finding has an answer
@@ -459,6 +463,10 @@ _INSTALLATION = _mapping({
     "actions": _text,
     "broker": _text,
     "checkers": _text,
+    "engines": _text,
+    "desk": _text,
+    "mirrors": _text,
+    "reviews_at_once": _integer(1, 4),
     "poll_seconds": _integer(20, 3600),
     "quiet_minutes": _integer(0, 1440),
     "quiet_minutes_answered": _integer(0, 1440),
@@ -646,8 +654,9 @@ def installation(text: str) -> Settings:
         values["url"] = github["url"]
     if "start_at" in found.get("whole_repository", {}):
         values["whole_start"] = found["whole_repository"]["start_at"]
-    values |= {key: Path(found[key]) for key in ("data", "control", "lists", "wake", "tokens", "actions", "broker", "checkers") if key in found}
-    values |= {key: found[key] for key in ("poll_seconds", "quiet_minutes", "quiet_minutes_answered") if key in found}
+    values |= {key: Path(found[key]) for key in ("data", "control", "lists", "wake", "tokens", "actions", "broker", "checkers", "engines", "desk", "mirrors")
+               if key in found}
+    values |= {key: found[key] for key in ("poll_seconds", "quiet_minutes", "quiet_minutes_answered", "reviews_at_once") if key in found}
     return Settings(**values)
 
 

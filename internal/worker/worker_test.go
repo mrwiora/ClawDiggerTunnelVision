@@ -19,6 +19,7 @@ import (
 
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/claude"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/config"
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/engine"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/lists"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/mirror"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/model"
@@ -126,8 +127,13 @@ func (w *world) commit(branch string, files map[string]string) string {
 	return w.git("rev-parse", "HEAD")
 }
 
+var parallel sync.Map // tests that run side by side already
+
 func begin(t *testing.T, settings string) *world {
 	t.Helper()
+	if _, known := parallel.LoadOrStore(t, true); !known && os.Getenv("CLAWDIGGER_ENGINE") == "" { // there is only one real engine
+		t.Parallel()
+	}
 	w := &world{T: t, folder: t.TempDir(), now: time.Now().Truncate(time.Second)}
 	w.git("init", "-q", "-b", "main")
 	w.git("config", "uploadpack.allowAnySHA1InWant", "true")
@@ -431,7 +437,7 @@ func TestStopsInOrder(t *testing.T) {
 	w := begin(t, "")
 	started, ctx := make(chan struct{}), t.Context()
 	ctx, cancel := context.WithCancel(ctx)
-	w.script = func(_ map[string]any, say func(string) string) string { close(started); return say(`{"tell":"x"`) }
+	w.script = func(_ map[string]any, _ func(string) string) string { close(started); <-ctx.Done(); return "" }
 	w.add(nil)
 	go func() { <-started; cancel() }()
 	if _, err := w.Next(ctx, w.engine); err != nil {
@@ -669,10 +675,19 @@ func TestGuide(t *testing.T) {
 	if post := w.post(); post == nil || post.Guide != `{"summary":"It adds.","parts":[]}` {
 		t.Errorf("%+v", post)
 	}
-	w.engine += "x" // no sandbox
 	if err := w.Store.WriteAgain(t.Context(), job, 7, true, w.now); err != nil {
 		t.Fatal(err)
 	}
+	right := w.engine
+	w.engine += "x" // without its container, nothing is a failure
+	for range len(retries) + 2 {
+		w.next()
+		w.now = w.now.Add(time.Minute)
+	}
+	if w.post() != nil {
+		t.Error("gives up without a container")
+	}
+	w.engine, w.Platform = right, nil // a bug is a failure, and ends nothing else
 	for _, pause := range retries {
 		w.next()
 		if w.post() != nil {
@@ -737,4 +752,105 @@ func TestTranslatesOnce(t *testing.T) {
 	w.add(nil)
 	w.next()
 	w.state("skipped", "x", "")
+}
+
+func latest(w *world) store.Seen {
+	id, err := w.Store.Repository(context.Background(), "https://github.com", "a/b")
+	if err != nil {
+		w.Fatal(err)
+	}
+	found, err := w.Store.Latest(context.Background(), id, 5)
+	if err != nil {
+		w.Fatal(err)
+	}
+	return *found
+}
+
+// A container that does not answer, such as during its restart, is no failure of the review, and its loop takes none away.
+//
+// @relation(REV-905, scope=function)
+func TestMissingContainerCostsNoAttempt(t *testing.T) {
+	w := begin(t, "")
+	w.script, w.answers = w.reviewed, []string{`1`, `2`}
+	w.add(nil)
+	right := w.engine
+	w.engine += "x"
+	for range len(retries) + 2 {
+		w.next()
+		w.state("waiting", "does not answer", "")
+		w.now = w.now.Add(time.Minute)
+	}
+	if found := latest(w); strings.Contains(found.Reason, w.folder) {
+		t.Error("the address of the container stands in the pull request", found.Reason)
+	}
+	// Alone, neither a missing container nor one that has left its socket behind takes anything away.
+	if err := os.WriteFile(w.engine, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	before, short := latest(w), func(socket string, pause time.Duration, until func() bool) {
+		ctx, stop := context.WithTimeout(t.Context(), pause)
+		defer stop()
+		go func() {
+			for ctx.Err() == nil && !until() {
+				time.Sleep(20 * time.Millisecond)
+			}
+			stop()
+		}()
+		w.Worker.Run(ctx, []string{socket})
+	}
+	never := func() bool { return false }
+	short(w.engine, 300*time.Millisecond, never)
+	short(w.engine+"y", 300*time.Millisecond, never)
+	if after := latest(w); !reflect.DeepEqual(after, before) {
+		t.Errorf("%+v\n%+v", after, before)
+	}
+	short(right, 20*time.Second, func() bool { return latest(w).State == "done" })
+	w.state("done", "", "")
+}
+
+// The container with the analysers takes one job after the other. Waiting for it must not count as no answer.
+//
+// @relation(REV-905, scope=function)
+func TestChecksWaitForTheirTurn(t *testing.T) {
+	w := begin(t, "")
+	w.Settings.Checkers = filepath.Join(t.TempDir(), "s")
+	listener, err := net.Listen("unix", w.Settings.Checkers)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	var busy, most int
+	go func() {
+		for {
+			connection, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer connection.Close()
+				w.mutex.Lock()
+				busy++
+				most = max(most, busy)
+				w.mutex.Unlock()
+				_, _ = io.Copy(io.Discard, connection)
+				time.Sleep(50 * time.Millisecond)
+				w.mutex.Lock()
+				busy--
+				w.mutex.Unlock()
+				_, _ = io.WriteString(connection, `{"rows":[]}`)
+			}()
+		}
+	}()
+	var all sync.WaitGroup
+	for range 4 {
+		all.Go(func() {
+			if _, err := (&review{worker: w.Worker}).Check(t.Context(), engine.Check{}); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	all.Wait()
+	if most != 1 {
+		t.Error("so many at the same time:", most)
+	}
 }

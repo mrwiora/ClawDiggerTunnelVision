@@ -9,6 +9,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -1111,5 +1112,49 @@ func TestReviewOfACommitThatComesBackIsTheNewest(t *testing.T) {
 	}
 	if written := must[*approval.Review](t)(s.Written(ctx, id, 1, "A")); written == nil || written.Verdict != "A" || written.Base == "" {
 		t.Errorf("%+v", written)
+	}
+}
+
+func TestWhereAReviewComesFrom(t *testing.T) {
+	s, _ := filled(t)
+	var jobs []int64
+	for _, head := range []string{"one", "two"} {
+		job, _, err := s.Add(ctx, Order{Repository: 1, Number: 77, Head: head, Ready: start}, start)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := s.WhereFrom(ctx, job); !errors.Is(err, ErrUnknown) {
+			t.Error("there is no review yet", err)
+		}
+		for held := claim(t, s, start); ; held = claim(t, s, start) {
+			if held.Job == job {
+				if err := s.KeepReview(ctx, held.Lease, Review{Data: []byte("{}"), Settings: []byte("{}")}, true, start); err != nil {
+					t.Fatal(err)
+				}
+				break
+			}
+		}
+		jobs = append(jobs, job)
+	}
+	for i, job := range jobs {
+		if name, hasNewer, err := s.WhereFrom(ctx, job); name == "" || hasNewer != (i == 0) || err != nil {
+			t.Error(i, name, hasNewer, err)
+		}
+	}
+}
+
+// A program that waits for the result of its order gets an answer, also if the service has ended in between.
+//
+// @relation(REV-132, scope=function)
+func TestInterruptedActionsEnd(t *testing.T) {
+	s, _ := filled(t)
+	if err := s.BeginAction(ctx, Action{ID: "a", Token: "t", Way: "api", Name: "review", State: "running"}, start); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Interrupted(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if found, err := s.Action(ctx, "a", "t"); err != nil || found.State != "failed" || !strings.Contains(found.Answer, "interrupted") {
+		t.Errorf("%+v %v", found, err)
 	}
 }

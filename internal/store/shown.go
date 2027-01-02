@@ -57,3 +57,9 @@ func (s *Store) KeepShown(ctx context.Context, job, run int64, shown string) err
 		job, run, shown)
 	return err
 }
+
+// GiveUpChecks of a repository whose platform refuses them, after it was deactivated. Otherwise it would never be finished.
+func (s *Store) GiveUpChecks(ctx context.Context, repository int64) error {
+	_, err := s.db.ExecContext(ctx, "UPDATE checks SET run = 0 WHERE job IN (SELECT id FROM jobs WHERE repository = ?)", repository)
+	return err
+}
