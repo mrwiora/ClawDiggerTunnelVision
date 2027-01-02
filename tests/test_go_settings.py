@@ -132,3 +132,15 @@ def test_both_know_the_same_models() -> None:
     text = (ROOT / "internal" / "model" / "model.go").read_text(encoding="utf-8")
     names = {name: re.findall(r'"([^"]+)"', body) for name, body in re.findall(r"var (\w+) = \[\]string\{(.*?)\}", text, re.DOTALL)}
     assert names == {"Names": list(PRICES), "Small": list(SMALL_PRICES), "Efforts": list(EFFORTS)}
+
+
+def test_proposed_file_is_up_to_date() -> None:
+    """@relation(REV-087, REV-090, scope=function)"""
+    folder = ROOT / "internal" / "starter"
+    assert (folder / "clawdigger_default.yml").read_text(encoding="utf-8") == starter.TEXT
+    said = json.dumps([starter.BRANCH, starter.TITLE, starter.BODY, starter.TEXT], indent=1) + "\n"
+    file = folder / "testdata" / "starter.json"
+    if os.environ.get("CLAWDIGGER_WRITE_CASES"):
+        file.parent.mkdir(exist_ok=True)
+        file.write_text(said, encoding="utf-8")
+    assert file.read_text(encoding="utf-8") == said

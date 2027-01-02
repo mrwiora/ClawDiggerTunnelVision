@@ -78,7 +78,7 @@ func play(t *testing.T, with *host, lines ...string) (*Result, error, []string) 
 		}
 		answers <- found
 	}()
-	result, err := Run(t.Context(), here, Job{Base: "b", Head: "h", Settings: json.RawMessage("{}"), Earlier: json.RawMessage("[]"), Pack: 4, Guide: "claude-haiku-5-5", OnlyGuide: onlyGuide},
+	result, err := Run(t.Context(), here, Job{Base: "b", Head: "h", Settings: json.RawMessage("{}"), Earlier: json.RawMessage("[]"), Pack: 4, Guide: "claude-haiku-5-5", OnlyGuide: onlyGuide, Whole: step},
 		strings.NewReader("PACKmore"), Policy{Model: "claude-opus-5-6", Effort: "high", Hour: false}, with)
 	return result, err, <-answers
 }
@@ -98,7 +98,7 @@ func TestSession(t *testing.T) {
 	if want := []string{"plan {Unread:[a] Same:false Free:false Skip: Lines:7}", "progress 1", "message", "check {3 map[a.py:eA==]}", "list rustsec"}; !reflect.DeepEqual(with.seen, want) {
 		t.Errorf("%q", with.seen)
 	}
-	if !strings.HasSuffix(answers[0], "\"pack\":4}\nPACK") || !reflect.DeepEqual(answers[1:], []string{`{"answer":{"texts":{"new":"neu"}}}`,
+	if !strings.HasSuffix(answers[0], `"pack":4,"whole":""}`+"\nPACK") || !reflect.DeepEqual(answers[1:], []string{`{"answer":{"texts":{"new":"neu"}}}`,
 		`{"answer":{"message":{"a":1},"batched":false}}`, `{"answer":{"rows":[]}}`, `{"answer":"2027-01-01"}`}) {
 		t.Errorf("%q", answers)
 	}
@@ -191,3 +191,38 @@ func TestGuideHasRulesOfItsOwn(t *testing.T) {
 
 // onlyGuide is for the jobs of play.
 var onlyGuide bool
+
+// step is for the jobs of play.
+var step Step
+
+func TestStepsOfAWholeRepository(t *testing.T) {
+	message := `{"ask":"message","request":` + string(requests(t)[0].Request) + `}`
+	const review = `{"result":{"review":{"findings":[]}}}`
+	defer func() { step = "" }()
+	for _, one := range []struct {
+		name  string
+		step  Step
+		lines []string
+		good  bool
+	}{
+		{"split", Split, []string{`{"result":{"parts":[{"lines":5,"files":["a"]}],"left_out":["b"]}}`}, true},
+		{"nothing to split", Split, []string{`{"result":{"parts":[],"left_out":[]}}`}, true},
+		{"split asks the model", Split, []string{planned, message}, false}, {"split has a plan", Split, []string{planned}, false},
+		{"a part without files", Split, []string{`{"result":{"parts":[{"lines":5,"files":[]}]}}`}, false},
+		{"a file without a name", Split, []string{`{"result":{"parts":[{"lines":5,"files":["a",""]}]}}`}, false},
+		{"fewer lines than none", Split, []string{`{"result":{"parts":[{"lines":-5,"files":["a"]}]}}`}, false},
+		{"part", Review, []string{planned, message, review}, true}, {"part without a plan", Review, []string{message, review}, false},
+		{"part with a guide", Review, []string{planned, strings.Replace(message, `"ask"`, `"guide":true,"ask"`, 1), review}, false},
+		{"part that is skipped", Review, []string{planned, `{"result":{"skip":"x"}}`}, false},
+		{"combine", Combine, []string{planned, review}, true}, {"combine asks the model", Combine, []string{planned, message, review}, false},
+	} {
+		step = one.step
+		result, err, _ := play(t, &host{}, one.lines...)
+		if (err == nil) != one.good || err != nil && !errors.Is(err, ErrBroken) || (result != nil) != one.good {
+			t.Errorf("%s: %+v %v", one.name, result, err)
+		}
+		if one.name == "split" && (len(result.Parts) != 1 || result.Parts[0].Lines != 5 || len(result.LeftOut) != 1) {
+			t.Errorf("%+v", result)
+		}
+	}
+}

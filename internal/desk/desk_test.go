@@ -36,6 +36,10 @@ func (w *world) Repositories(context.Context) ([]platform.Installed, error) {
 
 func (w *world) NewestCommit(context.Context, string, string) (string, error) { return "base", nil }
 
+func (w *world) DefaultCommit(context.Context, string) (string, error) { return "newest", w.problem }
+
+func (w *world) Number(context.Context, string) (int64, error) { return w.pull.RepositoryNumber, nil }
+
 func (w *world) Pull(context.Context, string, int) (platform.Pull, error) { return w.pull, w.problem }
 
 func begin(t *testing.T) *world {

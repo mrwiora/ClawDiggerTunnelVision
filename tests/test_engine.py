@@ -115,7 +115,7 @@ def _connect() -> Iterator[tuple[Any, Any, Any]]:
 
 def job(base: str, head: str, settings: ReviewSettings | None = None, **more: Any) -> dict[str, Any]:
     return {"base": base, "head": head, "since": "", "settings": json.loads(json.dumps(asdict(settings or ReviewSettings(clean_code=False)))),
-            "earlier": [], "unread": [], "look_again": True, "description": "D", "marker": "m" * 16, "guide": "", "only_guide": False, "cache_hour": False} | more
+            "earlier": [], "unread": [], "look_again": True, "description": "D", "marker": "m" * 16, "guide": "", "only_guide": False, "cache_hour": False, "whole": ""} | more
 
 
 def test_review_through_the_connection(repo: Path) -> None:  # noqa: F811
@@ -257,3 +257,35 @@ def test_only_a_guide(repo: Path) -> None:  # noqa: F811
     done = world.run(job(shown.base, shown.head, guide=HAIKU, only_guide=True), pack(repo, shown.base, shown.head))["result"]
     assert list(done) == ["guide"] and done["guide"]["summary"] == "It adds."
     assert [one["ask"] for one in world.asked] == ["message"]
+
+
+def test_steps_of_a_whole_repository(repo: Path) -> None:  # noqa: F811
+    """@relation(REV-052, REV-120, scope=function)"""
+    settings = ReviewSettings(clean_code=False)
+    (repo / b"\xff.py".decode("utf-8", "surrogateescape")).write_text("x = 1\n")
+    head = commit(repo, {"b.py": "a = 1\n" * 1990, "c.py": "import os\n" * 20, "x.lock": "1\n", "old.svg": "<svg/>\n",
+                         "large.txt": "x" * 500_000 + "\n"})
+    data = pack(repo, head)
+    world = Coordinator([])
+    split = world.run(job("", head, settings, whole="split"), data)["result"]
+    assert world.asked == [] and split["left_out"] == ["large.txt"]
+    files = [name for part in split["parts"] for name in part["files"]]
+    assert "\\xff.py" in files and "b.py" in files and not {"x.lock", "old.svg", "large.txt"} & set(files)
+    assert len(split["parts"]) == 2 and sum(part["lines"] for part in split["parts"]) > 2000
+
+    results = []
+    for part, answers in zip(split["parts"], ([said({**NONE, "findings": [finding(path="b.py")]}), said(NONE), said({**NONE, "decisions": [decision(1, "keep")]})],
+                                              [said(NONE), said(NONE)]), strict=True):
+        world = Coordinator(list(answers))
+        done = world.run(job("", head, settings, whole="part", files=part["files"]), data)["result"]
+        assert done["lines"] == part["lines"] and [one["ask"] for one in world.asked].count("plan") == 1
+        assert done["review"]["base"] == "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+        results.append(done["review"])
+
+    world = Coordinator([])
+    about = {"parts": {"done": 2, "total": 3}, "left_out": ["large.txt"], "ended": "stopped"}
+    whole = world.run(job("", head, settings, whole="combine", done=results, about=about), data)["result"]
+    assert (whole["findings"], whole["lines"]) == (1, sum(part["lines"] for part in split["parts"]))
+    assert {name: whole["review"][name] for name in about} == about
+    assert whole["review"]["usage"]["calls"] == 5 and all(one["ask"] != "message" for one in world.asked)
+    assert "SnapshotError" in world.run(job("", head, settings, whole="part", files=["gone.py"]), data)["failed"]

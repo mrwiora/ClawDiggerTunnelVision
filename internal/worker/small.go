@@ -2,8 +2,6 @@ package worker
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -21,7 +19,7 @@ import (
 // Parts of a job whose answers are kept apart from those of the review.
 const (
 	forGuide = 1
-	forTexts = 2
+	forTexts = 2 // those of the parts of a whole repository come after them
 )
 
 // guideTime is the longest that a guide takes, and then somebody else can have the order.
@@ -145,10 +143,6 @@ func (r *review) guideAlone(ctx context.Context, base string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	marker := make([]byte, 8) // a new one, so the answer is a new one, too
-	if _, err := rand.Read(marker); err != nil {
-		return "", err
-	}
 	pack, size, err := repository.Pack(ctx, base, job.Head, "")
 	if err != nil {
 		return "", err
@@ -158,8 +152,9 @@ func (r *review) guideAlone(ctx context.Context, base string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("the sandbox for reviews does not answer: %w", err)
 	}
+	// With a new marker, the answer is a new one, too.
 	result, err := engine.Run(ctx, connection, engine.Job{Base: base, Head: job.Head, Settings: settings, Earlier: json.RawMessage("[]"), Unread: []string{},
-		Description: job.Title + "\n\n" + job.Body, Marker: hex.EncodeToString(marker), Guide: w.Settings.GuideModel, OnlyGuide: true, Pack: size}, pack, engine.Policy{}, r)
+		Description: job.Title + "\n\n" + job.Body, Marker: newMarker(), Guide: w.Settings.GuideModel, OnlyGuide: true, Pack: size}, pack, engine.Policy{}, r)
 	if err != nil || string(result.Guide) == "null" {
 		return "", err
 	}

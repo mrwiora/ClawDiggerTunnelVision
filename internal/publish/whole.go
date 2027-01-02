@@ -1,11 +1,16 @@
 package publish
 
 import (
+	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"net/http"
 	"regexp"
 	"slices"
 	"strings"
 
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/github"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/texts"
 )
 
@@ -188,4 +193,77 @@ func byLevel(findings []Finding) (defects, remarks []Finding) {
 func placed(found Finding, head, repository string, t texts.Texts) string {
 	return fmt.Sprintf("[%s, %s](%s/blob/%s/%s#L%d)\n\n%s\n", asCode(found.Path), t.Say("line {}", found.Line), repository, head, escape(found.Path), found.Line,
 		folded(found, t, ""))
+}
+
+// spot tells whether a finding stands in an earlier draft already.
+type spot struct {
+	path  string
+	line  int
+	title string
+}
+
+// writeWhole writes the issue, and before that the draft with the confidential findings. A review that goes on with an earlier
+// one writes the same issue again. People may have changed the draft of the earlier one, so what is new gets a draft of its
+// own.
+//
+// @relation(REV-053, REV-103, REV-121, scope=function)
+func (w *writing) writeWhole(ctx context.Context) error {
+	results, err := w.Store.WholeResults(ctx, w.post.Job)
+	if err != nil {
+		return err
+	}
+	if len(results) == 0 {
+		return errors.New("nothing is known of the parts of the repository")
+	}
+	known, drafts, issue := map[spot]bool{}, []string{}, 0
+	last := results[len(results)-1]
+	for _, one := range results {
+		if one.Issue != 0 {
+			issue = one.Issue
+		}
+		if one.Job == last.Job || one.Advisory == "" {
+			continue
+		}
+		drafts = append(drafts, one.Advisory)
+		var earlier Review
+		if err := json.Unmarshal(one.Data, &earlier); err != nil {
+			return fmt.Errorf("an earlier review is not readable: %w", err)
+		}
+		for _, found := range earlier.Findings {
+			if found.Confidential() {
+				known[spot{found.Path, found.Line, found.Title}] = true
+			}
+		}
+	}
+	title, repository := wholeTitle(&w.review, w.t), w.Settings.URL+"/"+w.post.Repository
+	secret := w.review
+	secret.Findings = slices.DeleteFunc(slices.Clone(secret.Findings), func(one Finding) bool {
+		return !one.Confidential() || known[spot{one.Path, one.Line, one.Title}]
+	})
+	refused := ""
+	if last.Advisory == "" && len(secret.Findings) > 0 {
+		mark := wholeMark(last.Mark)
+		text, severity := wholeAdvisory(&secret, mark, repository, w.t)
+		last.Advisory, err = w.Platform.WriteAdvisory(ctx, w.post.Repository, title, text, mark, severity)
+		if status := github.StatusOf(err); status >= 400 && status < 500 && status != http.StatusTooManyRequests {
+			refused, last.Advisory = err.Error(), ""
+			w.log.Warn("confidential findings only stand on the web page", "error", err)
+		} else if err != nil {
+			return err
+		}
+		if err := w.Store.KeepAdvisory(ctx, last.Job, last.Advisory, refused); err != nil {
+			return err
+		}
+	}
+	if last.Advisory != "" {
+		drafts = append(drafts, last.Advisory)
+	}
+	if refused != "" { // only the web page has all of them
+		drafts = nil
+	}
+	mark := wholeMark(results[0].Mark)
+	if issue, err = w.Platform.WriteIssue(ctx, w.post.Repository, title, wholeIssue(&w.review, mark, drafts, repository, w.t), mark, issue); err != nil {
+		return err
+	}
+	return w.Store.KeepIssue(ctx, last.Job, issue)
 }

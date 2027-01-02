@@ -318,9 +318,9 @@ func left(ctx context.Context, db querier, budget Budget, now time.Time, besides
 	if err != nil {
 		return 0, err
 	}
-	var reserved Money
-	err = db.QueryRowContext(ctx, "SELECT COALESCE(SUM("+restOfJob+"), 0) FROM jobs WHERE payer = ? AND id <> ? AND state IN ('waiting', 'running')",
-		budget.Payer, besides).Scan(&reserved)
+	var reserved Money // also for the parts of whole repositories that have not begun
+	err = db.QueryRowContext(ctx, "SELECT COALESCE(SUM("+restOfJob+" + (SELECT COALESCE(SUM(parts.estimate), 0) FROM parts WHERE job = jobs.id AND parts.state = 'open')), 0) "+
+		"FROM jobs WHERE payer = ? AND id <> ? AND state IN ('waiting', 'running')", budget.Payer, besides).Scan(&reserved)
 	return budget.Amount - state[len(state)-1].Used - reserved, err
 }
 

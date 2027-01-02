@@ -58,7 +58,9 @@ type Payer struct {
 	Batch  bool // half the price, and an unknown delay
 	Hurry  bool // takes back what lies in a batch
 	Now    func() time.Time
-	step   int
+	// Price of all answers so far as if there were no batches, also of those that were kept from before.
+	Price money.Money
+	step  int
 }
 
 // kept is a question with its answer, or with the batch that will have it.
@@ -66,6 +68,27 @@ type kept struct {
 	Question string  `json:"question"`
 	Batch    string  `json:"batch,omitempty"`
 	Answer   *Answer `json:"answer,omitempty"`
+	Price    int64   `json:"price,omitempty"` // in millionths of a dollar, as if there were no batches
+}
+
+// Waits is a Pause if the next answer is still to come in a batch. So nobody starts the engine for nothing.
+func (p *Payer) Waits(ctx context.Context) error {
+	data, err := p.Store.LastAnswer(ctx, p.Lease.Job, p.Part)
+	if errors.Is(err, store.ErrUnknown) || p.Hurry {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	var last kept
+	if err := json.Unmarshal(data, &last); err != nil || last.Batch == "" || last.Answer != nil {
+		return err
+	}
+	if ended, err := p.Claude.Ended(ctx, last.Batch); isGone(err) || err == nil && ended {
+		return nil
+	} else if err != nil {
+		return p.unreachable(ctx, err)
+	}
+	return p.waiting()
 }
 
 // Message gives the answer to the next request of the engine.
@@ -87,6 +110,7 @@ func (p *Payer) Message(ctx context.Context, request *Request) (*Answer, error) 
 		known = kept{}
 	}
 	if known.Answer != nil {
+		p.Price += money.Money(known.Price)
 		return known.Answer, nil
 	}
 	if known.Batch != "" {
@@ -130,8 +154,13 @@ func (p *Payer) paid(ctx context.Context, at store.Place, question, batch string
 	if err != nil {
 		return nil, err
 	}
+	price, err := model.Cost(p.Model, message.Usage, false)
+	if err != nil {
+		return nil, err
+	}
+	p.Price += price
 	answer := &Answer{Message: message.Data, Batched: batch != ""}
-	data, err := json.Marshal(kept{Question: question, Answer: answer})
+	data, err := json.Marshal(kept{Question: question, Answer: answer, Price: int64(price)})
 	if err != nil {
 		return nil, err
 	}
@@ -213,11 +242,7 @@ func (p *Payer) fetch(ctx context.Context, at store.Place, known kept) (*Answer,
 		result, err = claude.Result{Failed: "it no longer exists"}, nil
 	}
 	if err != nil {
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-		// Also after an error that stays, such as a wrong key: the batch is there, and will cost something.
-		return nil, &Pause{Until: p.Now().Add(apiPause), Reason: err.Error(), API: true}
+		return nil, p.unreachable(ctx, err)
 	}
 	if result.Message != nil {
 		return p.paid(ctx, at, known.Question, known.Batch, result.Message)
@@ -230,6 +255,14 @@ func (p *Payer) fetch(ctx context.Context, at store.Place, known kept) (*Answer,
 		return nil, Refused("the batch failed: " + result.Failed)
 	}
 	return nil, nil //nolint:nilnil // described above
+}
+
+// unreachable is a pause also after an error that stays, such as a wrong key: the batch is there, and will cost something.
+func (p *Payer) unreachable(ctx context.Context, err error) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	return &Pause{Until: p.Now().Add(apiPause), Reason: err.Error(), API: true}
 }
 
 func isGone(err error) bool {

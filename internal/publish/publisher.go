@@ -42,6 +42,8 @@ type Platform interface {
 	RewriteReview(ctx context.Context, name string, number int, review int64, text string) error
 	WriteFileRemark(ctx context.Context, name string, number int, commit string, remark platform.Remark) error
 	WriteReview(ctx context.Context, name string, number int, commit, text string, remarks []platform.Remark) error
+	WriteIssue(ctx context.Context, name, title, text, mark string, number int) (int, error)
+	WriteAdvisory(ctx context.Context, name, title, text, mark, severity string) (string, error)
 	ShowCheck(ctx context.Context, name, head string, job, run int64, address string, check platform.Check) (int64, error)
 }
 
@@ -115,9 +117,6 @@ type writing struct {
 // write a review. After an interruption, what already stands in the pull request is not written again.
 func (p *Publisher) write(ctx context.Context, post *store.Post) (*store.Posted, error) {
 	w := &writing{Publisher: p, post: post, log: slog.With("job", post.Job, "repository", post.Repository, "number", post.Number)}
-	if post.Number == 0 {
-		return nil, errors.New("results of whole repositories are not possible yet")
-	}
 	if err := errors.Join(json.Unmarshal(post.Data, &w.review), json.Unmarshal(post.Settings, &w.settings)); err != nil {
 		return nil, fmt.Errorf("the review is not readable: %w", err)
 	}
@@ -127,6 +126,14 @@ func (p *Publisher) write(ctx context.Context, post *store.Post) (*store.Posted,
 	}
 	if number != post.Platform { // the findings must not reach somebody who has taken over the name
 		return nil, errors.New("the platform has another repository under this name")
+	}
+	translated, err := w.Store.Texts(ctx, w.settings.Language)
+	if err != nil {
+		return nil, err
+	}
+	w.t = texts.New(w.settings.Language, translated)
+	if post.Number == 0 {
+		return &store.Posted{State: "done"}, w.writeWhole(ctx)
 	}
 	if err := w.prepare(ctx); err != nil {
 		return nil, err
@@ -180,12 +187,7 @@ func (w *writing) address() string {
 
 func (w *writing) reviewMark() string { return fmt.Sprintf("%s%d -->", reviewMark, w.post.Job) }
 
-func (w *writing) prepare(ctx context.Context) error {
-	translated, err := w.Store.Texts(ctx, w.settings.Language)
-	if err != nil {
-		return err
-	}
-	w.t = texts.New(w.settings.Language, translated)
+func (w *writing) prepare(ctx context.Context) (err error) {
 	if w.own, err = w.Platform.OwnName(ctx); err != nil {
 		return err
 	}

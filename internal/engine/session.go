@@ -17,6 +17,7 @@ const (
 	maxRequests = 400      // to the model
 	maxLines    = 5000
 	guideEffort = "medium"
+	maxParts    = 10_000
 )
 
 // Job for the engine. The pack with the commits follows it.
@@ -34,6 +35,27 @@ type Job struct {
 	OnlyGuide   bool            `json:"only_guide"`
 	CacheHour   bool            `json:"cache_hour"`
 	Pack        int64           `json:"pack"`
+	// Only for whole repositories, which have no base.
+	Whole Step              `json:"whole"`
+	Files []string          `json:"files,omitempty"` // of the part
+	Done  []json.RawMessage `json:"done,omitempty"`  // results of the parts to combine
+	About any               `json:"about,omitempty"` // goes into the combined result
+}
+
+// Step in the review of a whole repository.
+type Step string
+
+// The steps. Only Review asks the model.
+const (
+	Split   Step = "split" // into parts
+	Review  Step = "part"
+	Combine Step = "combine" // the results of the parts
+)
+
+// Part of a whole repository.
+type Part struct {
+	Lines int      `json:"lines"`
+	Files []string `json:"files"`
 }
 
 // Plan is what the engine wants to look at.
@@ -62,6 +84,9 @@ type Result struct {
 	Lines    int             `json:"lines"`
 	Findings int             `json:"findings"`
 	Guide    json.RawMessage `json:"guide"` // null: the model gave no answer, missing: it was not asked
+	// Only of Split.
+	Parts   []Part   `json:"parts"`
+	LeftOut []string `json:"left_out"` // files that are too large
 }
 
 // Answer of the model.
@@ -125,7 +150,7 @@ func Run(ctx context.Context, connection net.Conn, job Job, pack io.Reader, poli
 		return nil, err
 	}
 	result, err := (&session{connection: connection, lines: bufio.NewReaderSize(connection, 64<<10), policy: policy, host: host,
-		guide: Policy{Model: job.Guide, Effort: guideEffort, Small: true}, onlyGuide: job.OnlyGuide}).
+		guide: Policy{Model: job.Guide, Effort: guideEffort, Small: true}, onlyGuide: job.OnlyGuide, whole: job.Whole}).
 		run(ctx, append(first, '\n'), io.LimitReader(pack, job.Pack))
 	if ctx.Err() != nil {
 		return nil, ctx.Err() // the reason why the connection has ended
@@ -140,6 +165,7 @@ type session struct {
 	host       Host
 	guide      Policy
 	onlyGuide  bool // there is no review, so no plan either
+	whole      Step
 	planned    bool
 	requests   int
 }
@@ -188,6 +214,15 @@ func (s *session) end(last *line) (*Result, error) {
 		}
 		return &Result{Guide: last.Result.Guide}, nil
 	}
+	if s.whole == Split {
+		if !areParts(last.Result.Parts) {
+			return nil, fmt.Errorf("%w: unreadable parts", ErrBroken)
+		}
+		return &Result{Parts: last.Result.Parts, LeftOut: last.Result.LeftOut}, nil
+	}
+	if s.whole != "" && (last.Result.Skip != "" || last.Result.Guide != nil) {
+		return nil, fmt.Errorf("%w: a part is never skipped", ErrBroken)
+	}
 	if last.Result.Guide != nil && !isGuide(last.Result.Guide) {
 		return nil, fmt.Errorf("%w: an unreadable guide", ErrBroken)
 	}
@@ -228,6 +263,9 @@ func (s *session) answer(ctx context.Context, asked *line) error {
 }
 
 func (s *session) find(ctx context.Context, asked *line) (any, error) {
+	if s.whole == Split || s.whole != "" && asked.Ask == "message" && (s.whole == Combine || asked.Guide) {
+		return nil, fmt.Errorf("%w: this step does not need that", ErrBroken)
+	}
 	// The limits are checked with the plan, so nothing that costs money may come before it.
 	if s.onlyGuide && !(asked.Ask == "message" && asked.Guide) || !s.onlyGuide && s.planned == (asked.Ask == "plan") {
 		return nil, fmt.Errorf("%w: messages in the wrong order", ErrBroken)
@@ -266,6 +304,13 @@ func (s *session) find(ctx context.Context, asked *line) (any, error) {
 		return s.host.List(ctx, asked.Name)
 	}
 	return nil, fmt.Errorf("%w: an unknown question", ErrBroken)
+}
+
+// areParts says whether these can be reviewed one by one. There can be none.
+func areParts(parts []Part) bool {
+	return len(parts) <= maxParts && !slices.ContainsFunc(parts, func(one Part) bool {
+		return one.Lines < 0 || len(one.Files) == 0 || slices.Contains(one.Files, "")
+	})
 }
 
 // isGuide reads what the publisher will read. null is one, too: the model gave no answer.

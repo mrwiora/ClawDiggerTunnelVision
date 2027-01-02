@@ -11,6 +11,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -28,6 +29,8 @@ import (
 // Platform is what the desk needs of one.
 type Platform interface {
 	order.Platform
+	DefaultCommit(ctx context.Context, name string) (string, error)
+	Number(ctx context.Context, name string) (int64, error)
 	Pull(ctx context.Context, name string, number int) (platform.Pull, error)
 }
 
@@ -69,15 +72,25 @@ const (
 	search     = "search"
 	review     = "review"
 	start      = "start"
+	// Only for whole repositories.
+	estimate = "estimate"
+	goOn     = "continue"
+	stop     = "stop"
 )
 
 // Order for a repository, or for a job with "start".
 type Order struct {
 	Name       string `json:"name"`
 	Repository string `json:"repository,omitempty"`
-	Number     int64  `json:"number,omitempty"` // of a pull request, or of the job for "start"
+	Number     int64  `json:"number,omitempty"` // of a pull request, or of the job for "start" and "stop"
 	Deep       bool   `json:"deep,omitempty"`
 	Quiet      bool   `json:"quiet,omitempty"` // activate without writing into pull requests
+	// Only to start the review of a whole repository. Times are in seconds since 1970, 0: at once, or whenever it is ready.
+	Batch      bool        `json:"batch,omitempty"`
+	StartAt    int64       `json:"start_at,omitempty"`
+	FinishBy   int64       `json:"finish_by,omitempty"`
+	MaxDollars json.Number `json:"max_dollars,omitempty"`
+	AtOnce     bool        `json:"at_once,omitempty"` // stop without finishing what has begun
 }
 
 // These cost money, or let automatic reviews begin that do. A token needs a budget for them.
@@ -108,18 +121,22 @@ func (d *Desk) carryOut(ctx context.Context, from customer, what Order) (answer 
 		return "", 0, Refusal("This costs money, or lets reviews begin that do, and this access token has no budget. Its owner can give it one on the web page.")
 	}
 	var waiting store.Order
+	var whole store.Offered
 	var about store.Known
 	switch what.Name {
 	case search:
 		return "The list of repositories is up to date.", 0, d.Search(ctx)
-	case start:
-		if waiting, err = d.store.Startable(ctx, what.Number); errors.Is(err, store.ErrUnknown) {
+	case start, stop:
+		if whole, err = d.store.WholeJob(ctx, what.Number); errors.Is(err, store.ErrUnknown) && what.Name == start {
+			waiting, err = d.store.Startable(ctx, what.Number)
+		}
+		if errors.Is(err, store.ErrUnknown) {
 			return "", 0, missing // the same as for one that a token must not see
 		} else if err != nil {
 			return "", 0, err
 		}
-		about, err = d.byID(ctx, waiting.Repository)
-	case pause, resume, activate, deactivate, review:
+		about, err = d.byID(ctx, max(whole.Repository, waiting.Repository))
+	case pause, resume, activate, deactivate, review, estimate, goOn:
 		about, err = d.store.Known(ctx, d.settings.URL, what.Repository)
 	default:
 		return "", 0, Refusal("This order is not known.")
@@ -146,7 +163,16 @@ func (d *Desk) carryOut(ctx context.Context, from customer, what Order) (answer 
 		return "The repository is paused.", 0, d.store.Pause(ctx, about.ID, d.now())
 	case resume:
 		return "The repository is not paused.", 0, d.store.EndPause(ctx, about.ID)
+	case stop:
+		return d.stopWhole(ctx, what)
+	case estimate:
+		return d.estimateWhole(ctx, about, what.Deep)
+	case goOn:
+		return d.continueWhole(ctx, about)
 	case start:
+		if whole.Repository != 0 {
+			return d.startWhole(ctx, from, about, whole, what)
+		}
 		return d.review(ctx, from, about, waiting.Number, waiting.Deep, waiting.Head)
 	}
 	if what.Number <= 0 || what.Number > maxNumber {

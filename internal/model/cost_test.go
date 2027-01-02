@@ -44,6 +44,7 @@ func TestEstimateAsInPython(t *testing.T) {
 		Lines   int
 		Earlier [][2]float64
 		Dollars float64
+		Part    float64
 	}
 	if err := json.Unmarshal(data, &cases); err != nil || len(cases) < 20 {
 		t.Fatal(err, len(cases))
@@ -57,10 +58,17 @@ func TestEstimateAsInPython(t *testing.T) {
 		if more := float64(got) - one.Dollars*1e6; err != nil || more < -1 || more > 2 {
 			t.Errorf("%+v: %d, %v", one, got, err)
 		}
+		got, err = EstimatePart(one.Model, one.Lines, earlier)
+		if more := float64(got) - one.Part*1e6; err != nil || more < -1 || more > 2 {
+			t.Errorf("%+v as a part: %d, %v", one, got, err)
+		}
 	}
 	for _, name := range []string{"claude-next-9", Small[0]} {
 		if _, err := Estimate(name, 1, nil); err == nil {
 			t.Error("an estimate for", name)
+		}
+		if _, err := EstimatePart(name, 1, nil); err == nil {
+			t.Error("an estimate for a part with", name)
 		}
 	}
 }

@@ -26,7 +26,7 @@ from typing import IO, Any
 
 from anthropic.types import Message
 
-from clawdigger import analysers, checkers, guide, output, vulnerabilities
+from clawdigger import analysers, checkers, guide, output, vulnerabilities, whole
 from clawdigger.analysers import OutputError
 from clawdigger.lists import ListError
 from clawdigger.provider import (
@@ -202,11 +202,46 @@ def describe(channel: Channel, snapshot: Snapshot, settings: ReviewSettings, job
         return None
 
 
+def whole_repository(channel: Channel, folder: Path, settings: ReviewSettings, job: Mapping[str, Any]) -> dict[str, Any]:
+    """One step in the review of a whole repository: ``split`` it into parts, review the files of one ``part``, or
+    ``combine`` the results of all parts, without the model.
+
+    @relation(REV-052, REV-120, scope=function)
+    """
+    shown = whole.snapshot(folder, job["head"], settings)
+    if job["whole"] == "split":
+        parts, left_out = whole.split(shown, settings)
+        return {"parts": [{"lines": part.lines, "files": [_shown(path) for path in part.files]} for part in parts],
+                "left_out": [_shown(path) for path in left_out]}
+    combines = job["whole"] == "combine"
+    agreed = channel.ask("plan", unread=[], same=False, free=combines, skip="", lines=0)
+    texts = Texts(settings.language, agreed["texts"])
+    if combines:
+        lists = vulnerabilities.Vulnerabilities(AskedLists(channel), _check_through(channel))  # type: ignore[arg-type]
+        result = whole.combine(job["done"], shown, settings, texts, lists)
+        return _kept(result) | {"review": output.data(result) | job["about"]}
+    wanted = set(job["files"])
+    files = [path for path in shown.tree if _shown(path) in wanted]
+    if not files:  # without any, a snapshot has all
+        raise SnapshotError("the part has no files")
+    return _kept(review(
+        whole.snapshot(folder, job["head"], settings, files), AskingProvider(channel, settings.model, settings.effort, job["cache_hour"]),
+        "", settings, lambda chosen: analysers.run(chosen, check=_check_through(channel), packs=settings.rules), job["marker"],
+        texts=texts, on_progress=_progress_to(channel)))
+
+
+def _kept(result: Review) -> dict[str, Any]:
+    return {"review": output.data(result), "text": output.markdown(result), "lines": result.reviewed_lines,
+            "findings": len(result.findings)}
+
+
 def work(channel: Channel, folder: Path) -> dict[str, Any]:
     """Gives what the coordinator keeps: the review with its guide, or why there is none. With ``only_guide``, just that."""
     job = channel.job()
     _unpack(channel, job["pack"], folder)
     settings = stored_settings(job["settings"])
+    if job["whole"]:
+        return whole_repository(channel, folder, settings, job)
     if job["only_guide"]:
         return {"guide": describe(channel, Snapshot.open(folder, job["base"], job["head"], settings.ignore), settings, job)}
     snapshot = Snapshot.open(folder, job["base"], job["head"], settings.ignore, job["since"])
@@ -227,8 +262,7 @@ def work(channel: Channel, folder: Path) -> dict[str, Any]:
         return {"skip": skip}
     # Without the model, the description of an earlier review still fits the code.
     described = {"guide": describe(channel, replace(snapshot, since=""), settings, job)} if job["guide"] and result.usage.calls else {}
-    return {"review": output.data(result), "text": output.markdown(result), "lines": result.reviewed_lines,
-            "findings": len(result.findings)} | described
+    return _kept(result) | described
 
 
 def _progress_to(channel: Channel) -> Callable[[Progress], None]:

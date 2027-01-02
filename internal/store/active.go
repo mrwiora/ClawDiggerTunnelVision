@@ -3,11 +3,13 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
 	"time"
 
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/config"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/platform"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/repository"
 )
@@ -110,16 +112,18 @@ func (s *Store) Activate(ctx context.Context, id int64, choice string) error {
 // Inactive is the reason of jobs that end because somebody has deactivated their repository.
 const Inactive = "the repository is not active any more"
 
-// Deactivate a repository. What has begun is finished, and what only waits ends.
+// Deactivate a repository. What has begun is finished, and what only waits ends. Of a whole repository, no other part begins.
 func (s *Store) Deactivate(ctx context.Context, id int64, now time.Time) error {
 	return s.write(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		result, err := tx.ExecContext(ctx, "UPDATE repositories SET ended = ? WHERE id = ? AND choice <> '' AND ended = 0", millis(now), id)
 		if err := changed(result, err, ErrUnknown); err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, "UPDATE jobs SET state = 'skipped', reason = ?, estimate = 0 WHERE repository = ? AND state = 'waiting' AND NOT "+begun,
-			Inactive, id)
-		return err
+		if _, err = tx.ExecContext(ctx, "UPDATE jobs SET state = 'skipped', reason = ?, estimate = 0 WHERE repository = ? AND (state = 'offered' OR state = 'waiting' AND NOT "+
+			underWay+")", Inactive, id); err != nil {
+			return err
+		}
+		return leaveOpen(ctx, tx, "repository = ? AND state IN ('waiting', 'running')", id, Inactive)
 	})
 }
 
@@ -142,7 +146,7 @@ func (s *Store) change(ctx context.Context, id int64, change string, values ...a
 // IsBusy says whether something of a repository has begun and is not finished: a review, a batch whose cost is not known, or
 // a result that waits to be written.
 func (s *Store) IsBusy(ctx context.Context, id int64) (busy bool, err error) {
-	err = s.db.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM jobs WHERE repository = ?1 AND (state = 'running' OR state = 'waiting' AND "+begun+
+	err = s.db.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM jobs WHERE repository = ?1 AND (state = 'running' OR state = 'waiting' AND "+underWay+
 		" OR EXISTS (SELECT 1 FROM batches WHERE job = jobs.id) OR EXISTS (SELECT 1 FROM posts WHERE job = jobs.id AND state = 'waiting')))", id).Scan(&busy)
 	return busy, err
 }
@@ -178,4 +182,40 @@ func (s *Store) WasBlocked(ctx context.Context, name string, number int64) (bloc
 	err = s.db.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM blocked WHERE name = ?1 AND number = ?2) OR "+
 		"EXISTS (SELECT 1 FROM accounts WHERE name = ?1 AND number = ?2)", name, number).Scan(&blocked)
 	return blocked, err
+}
+
+// Setup is what is known of the settings file of a repository. Without Exists and Pull, a person has to create it.
+//
+// @relation(REV-087, scope=function)
+type Setup struct {
+	Exists    bool             `json:"exists"`
+	File      string           `json:"file"`      // which one counts
+	Overruled string           `json:"overruled"` // a second one, which has no effect
+	Unknown   []config.Unknown `json:"unknown"`   // entries that are left out
+	Pull      string           `json:"pull"`      // address of the pull request that adds it
+	Refused   string           `json:"refused"`   // why there is none
+	Removed   bool             `json:"removed"`   // there was a file, so its absence is a decision, and nothing is proposed
+}
+
+// Setup of a repository, or nil if nobody has looked yet.
+func (s *Store) Setup(ctx context.Context, id int64) (*Setup, error) {
+	var data string
+	err := s.db.QueryRowContext(ctx, "SELECT data FROM setups WHERE repository = ?", id).Scan(&data)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil //nolint:nilnil // described above
+	} else if err != nil {
+		return nil, err
+	}
+	found := &Setup{}
+	return found, json.Unmarshal([]byte(data), found)
+}
+
+// KeepSetup of a repository.
+func (s *Store) KeepSetup(ctx context.Context, id int64, setup Setup) error {
+	data, err := json.Marshal(setup)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.ExecContext(ctx, "INSERT INTO setups (repository, data) VALUES (?, ?) ON CONFLICT DO UPDATE SET data = excluded.data", id, string(data))
+	return err
 }

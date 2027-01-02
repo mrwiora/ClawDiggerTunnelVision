@@ -63,6 +63,7 @@ type Platform interface {
 	MarkSeen(ctx context.Context, name string, comment int64) error
 	Approvals(ctx context.Context, name string, number int) ([]platform.Approval, error)
 	Approve(ctx context.Context, name string, number int, commit, text string) error
+	ProposeFile(ctx context.Context, name, path, text, branch, title, body string) (string, error)
 	Dismiss(ctx context.Context, name string, number int, review int64, reason string) error
 }
 
@@ -80,6 +81,7 @@ type known struct {
 	read     time.Time      // from when on the settings are read again
 	look     time.Time      // not before, zero: at the next round
 	woken    time.Time      // the last webhook
+	setup    time.Time      // from when on the settings file is looked for again
 }
 
 // Intake works for one goroutine.
@@ -137,6 +139,12 @@ func (i *Intake) Poll(ctx context.Context) {
 		_, isPaused, err := i.repositories.PausedSince(ctx, name) // no webhook tells the end of a pause
 		if isPaused || err != nil || !i.now().Before(i.of(name).look) {
 			i.look(ctx, name, false)
+		}
+		if about := i.of(name); !i.now().Before(about.setup) {
+			about.setup = i.now().Add(setupAge)
+			if err := i.setUp(ctx, name); err != nil && ctx.Err() == nil {
+				slog.Warn("the settings file is not looked for", "repository", name, "error", err)
+			}
 		}
 	}
 }
