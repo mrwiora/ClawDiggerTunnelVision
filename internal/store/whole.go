@@ -185,7 +185,7 @@ func (s *Store) StartWhole(ctx context.Context, job int64, how Start, inBatch fu
 			}
 			needed += one.Estimate
 		}
-		if how.Budget == nil {
+		if how.Budget == nil || needed == 0 { // only putting the finished parts together is free
 			return nil
 		}
 		if has, err := left(ctx, tx, *how.Budget, now, job); err != nil {
