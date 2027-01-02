@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from test_publish import GUIDE, Board, found
 from test_review import change, commit, finding, git, repo  # noqa: F401 (repo is a fixture)
-from test_service import NONE, World, key  # noqa: F401 (key is a fixture)
+from test_service import NONE, World
 from test_settings import SMALL
 
 from clawdigger.review import own_rules

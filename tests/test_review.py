@@ -507,7 +507,10 @@ def test_provider_runs_tools_and_counts_every_call() -> None:
 def test_the_provider_asks_before_every_request() -> None:
     """@relation(REV-076, scope=function)"""
 
-    def stop() -> None:
+    asked: list[float] = []
+
+    def stop(dollars: float) -> None:
+        asked.append(dollars)
         raise InterruptedError
 
     client = FakeClient(message("end_turn", TEXT))
@@ -515,7 +518,9 @@ def test_the_provider_asks_before_every_request() -> None:
     provider.before_request = stop
     with pytest.raises(InterruptedError):
         provider.ask("s", "m", "t", [], {})
-    provider.before_request = lambda: None
+    # An answer of 32,000 tokens costs 0.32 $, and the short question next to nothing.
+    assert 0.32 < asked[0] < 0.33
+    provider.before_request = lambda _dollars: None
     assert provider.ask("s", "m", "t", [], {}).data == {"a": 1}
 
 

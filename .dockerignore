@@ -6,6 +6,10 @@
 !LICENSE
 !tools/package_version.py
 !clawdigger
+!go.mod
+!go.sum
+!cmd
+!internal
 !deploy/analysers
 !deploy/swagger-ui
 **/__pycache__

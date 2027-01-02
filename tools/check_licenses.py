@@ -2,7 +2,7 @@
 
 Usage: ``python tools/check_licenses.py``
 
-Looks at all Python packages that are installed next to this program.
+Looks at all Python packages that are installed next to this program, and at the Go modules in go.sum.
 
 Ends with exit code 1 if a license is missing, unknown or not allowed. To allow
 one, add it below and give the reason in the pull request.
@@ -17,6 +17,7 @@ import sys
 from collections.abc import Iterator
 from dataclasses import dataclass
 from importlib import metadata
+from pathlib import Path
 
 # Open source licenses without conditions for the code of ClawDiggerTunnelVision itself, by
 # their SPDX identifiers.
@@ -216,7 +217,21 @@ def python() -> Iterator[Component]:
             yield Component(name, distribution.version, license, name not in shipped)
 
 
-SOURCES = {"python": python}
+#: Go modules name no license, so every one is checked by hand.
+GO = {
+    "go.yaml.in/yaml/v3": "MIT AND Apache-2.0",
+}
+GO_SUM = Path(__file__).resolve().parent.parent / "go.sum"
+
+
+def go(path: Path = GO_SUM) -> Iterator[Component]:
+    for line in path.read_text(encoding="utf-8").splitlines():
+        name, version, _hash = line.split()
+        version = version.removesuffix("/go.mod")
+        yield Component(name, version, GO.get(name))
+
+
+SOURCES = {"python": python, "go": go}
 
 
 def main(names: list[str]) -> int:

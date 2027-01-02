@@ -37,6 +37,7 @@ from clawdigger import (
 )
 from clawdigger.access import Token, Tokens, is_valid, spent_this_month
 from clawdigger.actions import Action, Actions
+from clawdigger.broker import Broker
 from clawdigger.control import PUBLISH, QUIET, Control, Found, Repositories, Setup
 from clawdigger.lists import Lists
 from clawdigger.platform import (
@@ -176,10 +177,21 @@ class ComparisonError(Exception):
 class NotReviewed(Exception):  # no error, but the reason why there is no review
     """The pull request gets no review. ``state`` is the state of the job."""
 
-    def __init__(self, state: str, reason: str, over_limit: bool = False) -> None:
+    def __init__(self, state: str, reason: str, over_limit: bool = False, hard: bool = False) -> None:
         super().__init__(reason)
         self.state = state
         self.over_limit = over_limit
+        self.hard = hard  # the command for more than the limits does not help
+
+
+class LimitReached(ProviderError):
+    """A hard limit has no room for the next request, which costs at most ``dollars``."""
+
+    def __init__(self, decision: limits.Decision, dollars: float) -> None:
+        super().__init__(decision.reason, Usage())
+        self.ready_at = decision.ready_at  # None: there is never enough room
+        self.dollars = dollars
+        self.lost = 0.0  # what the answer that was interrupted has cost so far
 
 
 class Aborted(Exception):  # no error, a person wants it
@@ -227,16 +239,21 @@ class KeepingProvider:
         self._step += 1
         if kept := self._store.answer(self._job, self._step, self._part):
             return kept
-        answer = self._inner.ask(system, material, task, tools, schema)
+        before = self._store.cost(self._job)
+        try:
+            answer = self._inner.ask(system, material, task, tools, schema)
+        except LimitReached as error:
+            if not isinstance(self._inner, BatchProvider):  # which keeps the conversation after every turn
+                error.lost = self._store.cost(self._job) - before
+            raise
         self._store.keep_answer(self._job, self._step, answer, self._part)
         return answer
 
 
-def new_provider(key: str | None) -> NewProvider:
+def new_provider(broker: Broker) -> NewProvider:
     def create(model: str, effort: str, on_usage: Callable[[Usage], None],
                conversation: KeptConversation | None = None, hurry: bool = False) -> Provider:
-        import anthropic
-        client = anthropic.Anthropic(api_key=key, max_retries=5)
+        client = broker.claude()
         if conversation:
             return BatchProvider(model, effort, conversation, hurry, client=client, on_usage=on_usage)
         return AnthropicProvider(model, effort, client=client, on_usage=on_usage)
@@ -659,8 +676,7 @@ class Service:
         texts = Texts(language, self._store.texts(language))
         if job and texts.missing:
             model = self._settings.guide_model
-            provider = self._provider(model, "medium",
-                                      lambda usage: self._store.spend(job, model, usage, self._clock()))
+            provider = self._small_provider(job, model)
             try:
                 self._store.keep_texts(language, translate(provider, language, texts.missing))
             except ProviderError as error:
@@ -721,7 +737,7 @@ class Service:
                 assert job is not None
                 return t("The review of commit {} is ordered (job {}).", job.head[:12], job.id), True
             if command.name == "help":
-                return _help(t, slug), True
+                return _help(t, slug, bool(self._settings.limits.hard)), True
             last = self._store.last_review(repository, comment.number)
             if last is None:
                 return t("There is no review yet. Start one with `{}`.", f"@{slug} review"), False
@@ -753,10 +769,11 @@ class Service:
                 count += 1
         return t("Closed conversations: {}.", count)
 
-    def _tell(self, job: Job, text: str, *values: object, force: bool = False) -> None:
+    def _tell(self, job: Job, text: str, *values: object, force: bool = False, hard: bool = False) -> None:
         """Writes into the pull request why there is no review, or not yet.
 
-        ``force`` is for limits. The review of the next push meets the same limit, which is not told again.
+        ``force`` is for limits, ``hard`` for those that no command exceeds. The review of the next push meets the same
+        limit, which is not told again.
         Who asks for a review always gets the answer.
 
         @relation(REV-051, scope=function)
@@ -769,7 +786,7 @@ class Service:
                 return
         t = self._texts(self._language(job.repository))
         answer = t(text, *values)
-        if force:
+        if force and not hard:
             slug = self._platform.own_name().removesuffix("[bot]")
             answer += f" {t('`{}` starts it all the same.', f'@{slug} {commands.Command('review', job.deep, True)}')}"
         self._store.add_note(job.repository, job.number, answer, self._clock())
@@ -1098,7 +1115,8 @@ class Service:
         if not begun:
             self._check_budget(job, dollars)
         spent = [*self._store.spent(), (now, self._store.reserved())]
-        decision = limits.decide(limits.windows(self._settings.limits, spent, now), dollars, begun)
+        # What has begun only meets hard limits, and those before every request.
+        decision = limits.decide(limits.windows(self._settings.limits, spent, now), 0.0 if begun else dollars, begun)
         if not decision.start:
             if decision.ready_at is None:
                 raise NotReviewed("refused", decision.reason)
@@ -1215,6 +1233,11 @@ class Service:
                             texts=self._texts(settings.language, job))
         except (BatchWaiting, Aborted):
             self._store.postpone(job, self._clock(), "", 0)
+            return
+        except LimitReached as error:  # holds for all parts
+            if error.ready_at is None:
+                self._store.stop_parts(job, self._clock(), str(error), failed=number)
+            self._store.postpone(job, error.ready_at or self._clock(), str(error), 0)
             return
         except Exception as error:  # noqa: BLE001 - logged there, and the other parts must go on
             self._later_part(job, name, part, error)
@@ -1427,14 +1450,45 @@ class Service:
             if str(decision) == PAUSED:
                 self._tell_pause(job.id)
             elif job.requested or decision.state == "refused":
-                self._tell(job, "No review: {}.", publish.safe(str(decision)), force=decision.over_limit)
+                self._tell(job, "No review: {}.", publish.safe(str(decision)), force=decision.over_limit, hard=decision.hard)
         except BatchWaiting:
             self._store.postpone(job, self._clock() + BATCH_POLL, "waits for the Batch API")
+        except LimitReached as error:
+            log.info("%s: stops, %s", name, error)
+            self._pause_at_limit(job, error)
         except Exception as error:  # the queue must go on, whatever one job does
             known = isinstance(error, (ComparisonError, PlatformError, mirror.MirrorError, ProviderError, SnapshotError))
             log.error("%s: %s", name, error if known else repr(error), exc_info=not known)
             self._later(job, f"{type(error).__name__}: {error}")
         return True
+
+    def _pause_at_limit(self, job: Job, error: LimitReached) -> None:
+        """Goes on with the answers so far once the limit has room again.
+
+        An answer that was interrupted begins anew. If it alone needs more than a whole limit, that would never end.
+
+        @relation(REV-902, scope=function)
+        """
+        now = self._clock()
+        too_low = any(window.hard and error.lost + error.dollars > window.limit
+                      for window in limits.windows(self._settings.limits, [], now))
+        if error.ready_at is None or too_low:
+            reason = f"{error}, and even a whole one is too low for this review"
+            if not job.number:
+                self._end_whole(job, "refused", reason)
+                return
+            self._store.finish(job, "refused", reason)
+            self._tell(job, "No review: {}.", reason, force=True, hard=True)
+            return
+        if job.number:
+            self._tell_wait(job, error.ready_at, str(error), hard=True)
+        self._store.postpone(job, error.ready_at, LIMIT + str(error) if job.number else str(error))
+
+    def _tell_wait(self, job: Job, ready_at: float, reason: str, hard: bool) -> None:
+        """Only for a long wait, and not again while it already waits for a limit."""
+        if not job.reason.startswith(LIMIT) and ready_at - self._clock() > LONG_WAIT:
+            self._tell(job, "The review waits about {} h: {}.", math.ceil((ready_at - self._clock()) / 3600), reason,
+                       force=True, hard=hard)
 
     # Writing to GitHub ----------------------------------------------------
 
@@ -1629,8 +1683,7 @@ class Service:
             self._store.keep_guide(job, found)
             return found
         model = self._settings.guide_model
-        provider = self._provider(model, "medium",
-                                  lambda usage: self._store.spend(job, model, usage, self._clock()))
+        provider = self._small_provider(job, model)
         try:
             change = readable(snapshot, settings)
             found = guide.ask(provider, change, f"{job.title}\n\n{job.description}", settings.language, secrets.token_hex(8))
@@ -1663,15 +1716,31 @@ class Service:
         def on_usage(usage: Usage) -> None:
             self._store.spend(job, model, usage, self._clock())
 
-        def check() -> None:
-            if not self._store.parts(job)["open"]:
+        def check(dollars: float) -> None:
+            if can_abort and not self._store.parts(job)["open"]:
                 raise Aborted
+            self._check_hard_limits(job, dollars)
 
         kept = () if job.batch_since is None else (KeptConversation(self._store, job, part), hurry)
         provider = self._provider(model, effort, on_usage, *kept)
-        if can_abort:
-            provider.before_request = check
+        provider.before_request = check
         return provider
+
+    def _small_provider(self, job: Job, model: str) -> Provider:
+        """For the guide and for translations. Without them, the review is still complete."""
+        provider = self._provider(model, "medium", lambda usage: self._store.spend(job, model, usage, self._clock()))
+        provider.before_request = lambda dollars: self._check_hard_limits(job, dollars)
+        return provider
+
+    def _check_hard_limits(self, job: Job, dollars: float) -> None:
+        """@relation(REV-902, scope=function)"""
+        if not self._settings.limits.hard or not dollars:
+            return
+        now = self._clock()
+        others = self._store.reserved() - self._store.reserved(job.id)  # batches that were handed in are paid anyway
+        decision = limits.next_request(limits.windows(self._settings.limits, [*self._store.spent(), (now, others)], now), dollars)
+        if not decision.start:
+            raise LimitReached(decision, dollars)
 
     def _later(self, job: Job, reason: str) -> None:
         if job.attempts >= len(RETRIES) and not job.number:
@@ -1750,17 +1819,17 @@ class Service:
                 raise
         now = self._clock()
         spent = self._store.spent()
-        decision = limits.decide(limits.windows(self._settings.limits, spent, now), dollars, job.force or begun)
-        if decision.start and not (job.force or begun) and (reserved := self._store.reserved()):
-            windows = limits.windows(self._settings.limits, [*spent, (now, reserved)], now)
-            if not limits.decide(windows, dollars).start:
-                decision = limits.Decision(False, now + RESERVED_POLL, "reviews in batches may need the rest of a limit")
+        beyond = job.force or begun  # only soft limits
+        needed = 0.0 if begun else dollars  # hard limits are checked before every request, too
+        decision = limits.decide(limits.windows(self._settings.limits, spent, now), needed, beyond)
+        if decision.start and not begun and (reserved := self._store.reserved()):
+            held = limits.decide(limits.windows(self._settings.limits, [*spent, (now, reserved)], now), needed, beyond)
+            if not held.start:
+                decision = limits.Decision(False, now + RESERVED_POLL, "reviews in batches may need the rest of a limit", held.hard)
         if not decision.start:
             if decision.ready_at is None:
-                raise NotReviewed("refused", decision.reason, over_limit=True)
-            if not job.reason and decision.ready_at - now > LONG_WAIT:
-                self._tell(job, "The review waits about {} h: {}.", math.ceil((decision.ready_at - now) / 3600),
-                           decision.reason, force=True)
+                raise NotReviewed("refused", decision.reason, over_limit=True, hard=decision.hard)
+            self._tell_wait(job, decision.ready_at, decision.reason, decision.hard)
             log.info("%s: waits, %s", name, decision.reason)
             self._store.postpone(job, decision.ready_at, LIMIT + decision.reason)
             return
@@ -1878,9 +1947,9 @@ def _answered(comments: Iterable[str], conversations: dict[int, Conversation]) -
     return bool(talks) and all(talk.closed or talk.answered for talk in talks)
 
 
-def _help(t: publish.Texts, slug: str) -> str:
+def _help(t: publish.Texts, slug: str, hard: bool) -> str:
     lines = [("review", "review what is new"), ("review deep", "the whole change again with the better model"),
-             ("review force", "also beyond the limits"), ("guide", "write the guide again"),
+             ("review force", "also beyond the soft limits" if hard else "also beyond the limits"), ("guide", "write the guide again"),
              ("resolve", "close all conversations of this bot")]
     return "\n".join([t("Commands, each at the beginning of a line:"), "",
                       *(f"- `@{slug} {command}`: {t(text)}" for command, text in lines)])

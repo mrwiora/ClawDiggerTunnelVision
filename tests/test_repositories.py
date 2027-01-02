@@ -10,7 +10,8 @@ from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
-from test_service import NONE, World, key  # noqa: F401 (key is a fixture)
+from app_tokens import AppTokens
+from test_service import NONE, World
 from test_web import NEW_TAB, NOW, Site, site  # noqa: F401 (site is a fixture)
 
 from clawdigger import starter
@@ -379,15 +380,15 @@ class Api:
         return [call[:2] for call in self.calls if call[0] != "GET" and "access_tokens" not in call[1]]
 
 
-def propose(api: Api, private: str) -> str:
-    return GitHub("https://github.com", 7, private, api).propose_file(
+def propose(api: Api) -> str:
+    return GitHub("https://github.com", 7, AppTokens(api), api).propose_file(
         "c/d", REPO_FILE, "text", starter.BRANCH, "title", "body")
 
 
-def test_file_is_proposed(key: tuple[str, Any]) -> None:  # noqa: F811
+def test_file_is_proposed() -> None:
     """@relation(REV-087, scope=function)"""
     api = Api()
-    assert propose(api, key[0]) == PULL
+    assert propose(api) == PULL
     assert api.written() == [("POST", "/repos/c/d/git/refs"), ("PUT", f"/repos/c/d/contents/{REPO_FILE}"),
                              ("POST", "/repos/c/d/pulls")]
     file, pull = (call[2] for call in api.calls if call[0] == "PUT" or call[1].endswith("/pulls"))
@@ -395,38 +396,23 @@ def test_file_is_proposed(key: tuple[str, Any]) -> None:  # noqa: F811
     assert (pull["head"], pull["base"]) == ("clawdigger/settings", "dev")
 
 
-def test_proposal_goes_on_and_is_not_repeated(key: tuple[str, Any]) -> None:  # noqa: F811
+def test_proposal_goes_on_and_is_not_repeated() -> None:
     """@relation(REV-087, scope=function)"""
     api = Api()
     api.things["/repos/c/d/git/ref/heads/clawdigger/settings"] = {}
     api.things[f"/repos/c/d/contents/{REPO_FILE}?ref=clawdigger%2Fsettings"] = {}
-    propose(api, key[0])
+    propose(api)
     assert api.written() == [("POST", "/repos/c/d/pulls")]
     api = Api()
     api.things["/repos/c/d/pulls?head=c:clawdigger%2Fsettings&state=all"] = [{"html_url": "closed"}]
-    assert (propose(api, key[0]), api.written()) == ("closed", [])
+    assert (propose(api), api.written()) == ("closed", [])
 
 
-def test_missing_right_is_named(key: tuple[str, Any]) -> None:  # noqa: F811
+def test_missing_right_is_named() -> None:
     """@relation(REV-087, scope=function)"""
     with pytest.raises(PlatformError, match='"Contents" and "Pull requests: Read and write"') as error:
-        propose(Api(right=False), key[0])
+        propose(Api(right=False))
     assert error.value.status == 403
-
-
-def test_all_repositories_of_all_installations(key: tuple[str, Any]) -> None:  # noqa: F811
-    """@relation(REV-085, scope=function)"""
-    def page(names: list[str]) -> dict[str, Any]:
-        return {"repositories": [{"full_name": name, "default_branch": "main"} for name in names]}
-
-    api = Api()
-    many = [f"c/r{number}" for number in range(100)]
-    api.things |= {
-        "/app/installations?per_page=100&page=1": [{"id": 5}, {"id": 6, "suspended_at": "2026-01-01T00:00:00Z"}],
-        "/installation/repositories?per_page=100&page=1": page(many),
-        "/installation/repositories?per_page=100&page=2": page(["c/d", "c/<b>"])}
-    assert list(GitHub("https://github.com", 7, key[0], api).installed()) == [*many, "c/d"]
-    assert [call[2] for call in api.calls if call[0] == "POST"] == [{"permissions": {"metadata": "read"}}]
 
 
 # The web page ------------------------------------------------------------------

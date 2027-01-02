@@ -12,6 +12,7 @@ from urllib.error import HTTPError
 from urllib.request import OpenerDirector
 
 import pytest
+from app_tokens import AppTokens
 from test_publish import BOT, GUIDE, Board, found
 from test_review import decision, finding
 from test_service import NONE, World
@@ -379,8 +380,7 @@ def test_github_marks_comments_of_issues() -> None:
                     {"id": 2, "html_url": "https://github.com/a/b/issues/4#issuecomment-2"} | more]
         return {"id": 1, "token": "x", "expires_at": "2099-01-01T00:00:00Z"}
 
-    github = GitHub("https://github.com", 7, "", send)
-    github._proof = lambda: "proof"  # type: ignore[method-assign]
+    github = GitHub("https://github.com", 7, AppTokens(send), send)
     assert github.spoken("a/b", "2027-01-01T00:00:00Z") == [
         Spoken(1, "x", "b", 3, 5, "c", "u"), Spoken(2, "x", "b", 0, 5, "c", "u")]
 

@@ -12,9 +12,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from app_tokens import AppTokens
 from test_checks import Checks
 from test_commands import COMMENT, Talk
-from test_publish import GUIDE, key  # noqa: F401
+from test_publish import GUIDE
 from test_review import FakeProvider, commit, decision, finding
 from test_service import NONE, World
 
@@ -158,7 +159,7 @@ def test_unreadable_file_keeps_the_language(world: World, monkeypatch: pytest.Mo
     ({"type": "file", "content": base64.b64encode(b"language: German\n").decode()}, "language: German\n"),
     ({"type": "symlink"}, None), ([], None), (PlatformError("Not Found", 404), None),
 ])
-def test_file_of_a_repository(key: str, answer: Any, expected: str | None) -> None:  # noqa: F811
+def test_file_of_a_repository(answer: Any, expected: str | None) -> None:
     def server(_method: str, address: str, _headers: Any, _body: Any) -> Any:
         if "/contents/" not in address:
             return {"id": 5, "token": "x", "expires_at": "2099-01-01T00:00:00Z"}
@@ -167,4 +168,4 @@ def test_file_of_a_repository(key: str, answer: Any, expected: str | None) -> No
             raise answer
         return answer
 
-    assert GitHub("https://github.com", 7, key, server).file("a/b", ".clawdigger.yml") == expected
+    assert GitHub("https://github.com", 7, AppTokens(server), server).file("a/b", ".clawdigger.yml") == expected

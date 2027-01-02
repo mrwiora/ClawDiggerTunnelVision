@@ -1,6 +1,6 @@
 # Sources
 
-The rules are written in our own words. The sources support the rules; no text was copied from them. All pages were opened on 2026-12-29, some of them as stored copies up to eleven weeks older, others as the source file of the page in the official repository. GH-RATE, GIT-CONFIG, CWE-179, CWE-436, CWE-807 and GH-RUNNERS followed on 2026-12-30. "Licence" describes the source, not these rules. "Cited only" marks sources whose terms do not allow free reuse.
+The rules are written in our own words. The sources support the rules; no text was copied from them. All pages were opened on 2026-12-29, some of them as stored copies up to eleven weeks older, others as the source file of the page in the official repository. GH-RATE, GIT-CONFIG, CWE-179, CWE-436, CWE-807 and GH-RUNNERS followed on 2026-12-30, GO-BUFIO, GO-FMT, GO-HTTP, GO-IO, GO-JSON, GO-MEM and LINUX-CLOSE on 2027-01-01. "Licence" describes the source, not these rules. "Cited only" marks sources whose terms do not allow free reuse.
 
 CVSS is owned by FIRST and used by permission; only the level names are used here, no scores.
 
@@ -67,8 +67,14 @@ All sources that only `packs` uses were opened on 2026-12-30, those of `requirem
 | GHDL-IEEE | GHDL: IEEE library pitfalls | GHDL project | https://raw.githubusercontent.com/ghdl/ghdl/master/doc/using/InvokingGHDL.rst | GPL-2.0 or later (project licence, file not opened) | packs/vhdl.md |
 | GHSL-PWN | Keeping your GitHub Actions and workflows secure: Preventing pwn requests | GitHub Security Lab | https://securitylab.github.com/resources/github-actions-preventing-pwn-requests/ | No licence stated; copyright of the publisher | search.md |
 | GIT-CONFIG | Git documentation: configuration of colours | Git project | https://raw.githubusercontent.com/git/git/master/Documentation/config/color.adoc | GPL-2.0 (project licence, file not opened) | search.md |
+| GO-BUFIO | Package bufio: documentation of Writer | Go project | https://raw.githubusercontent.com/golang/go/master/src/bufio/bufio.go | BSD-3-Clause | search.md |
 | GO-ERR | Working with Errors in Go 1.13 | Go project | https://raw.githubusercontent.com/golang/website/master/_content/blog/go1.13-errors.md | BSD-3-Clause | search.md |
 | GO-FAQ | Go: Frequently Asked Questions | Go project | https://raw.githubusercontent.com/golang/website/master/_content/doc/faq.md | BSD-3-Clause | search.md, verify.md |
+| GO-FMT | Package fmt: documentation | Go project | https://raw.githubusercontent.com/golang/go/master/src/fmt/doc.go | BSD-3-Clause | search.md |
+| GO-HTTP | Package net/http: documentation of Error and Server.Serve | Go project | https://raw.githubusercontent.com/golang/go/master/src/net/http/server.go | BSD-3-Clause | search.md |
+| GO-IO | Package io: documentation of Reader and Writer | Go project | https://raw.githubusercontent.com/golang/go/master/src/io/io.go | BSD-3-Clause | search.md |
+| GO-JSON | Package encoding/json: documentation of Unmarshal | Go project | https://raw.githubusercontent.com/golang/go/master/src/encoding/json/decode.go | BSD-3-Clause | search.md |
+| GO-MEM | The Go Memory Model | Go project | https://raw.githubusercontent.com/golang/go/master/doc/go_mem.html | BSD-3-Clause | search.md |
 | GO-PIPE | Go Concurrency Patterns: Pipelines and cancellation | Go project | https://raw.githubusercontent.com/golang/website/master/_content/blog/pipelines.md | BSD-3-Clause | search.md |
 | GO-SPEC | The Go Programming Language Specification | Go project | https://raw.githubusercontent.com/golang/go/master/doc/go_spec.html | BSD-3-Clause | search.md |
 | GOOG-COMMENT | How to write code review comments | Google Engineering Practices | https://raw.githubusercontent.com/google/eng-practices/master/review/reviewer/comments.md | CC BY 3.0 | severity.md |
@@ -86,6 +92,7 @@ All sources that only `packs` uses were opened on 2026-12-30, those of `requirem
 | KICAD-PCB | KiCad 7.0: PCB Editor (first part read) | KiCad | https://docs.kicad.org/7.0/en/pcbnew/pcbnew.html | GPL-3.0 or later, or CC BY 3.0 or later | packs/kicad.md |
 | KICAD-SCH | KiCad 6.0: Schematic Editor (first part read); attributes of symbols from the manual of 9.0 | KiCad | https://docs.kicad.org/6.0/en/eeschema/eeschema.html and https://docs.kicad.org/9.0/en/eeschema/eeschema.pdf | GPL-3.0 or later, or CC BY 3.0 or later | packs/kicad.md |
 | LINUX-CAN | SocketCAN | Linux kernel documentation | https://raw.githubusercontent.com/torvalds/linux/master/Documentation/networking/can.rst | GPL-2.0 (project licence, file not opened) | packs/automotive.md |
+| LINUX-CLOSE | close(2) | Linux man-pages project | https://raw.githubusercontent.com/mkerrisk/man-pages/master/man2/close.2 | Licence of its own, which allows copies and changed versions under the same terms | search.md |
 | LINUX-DMA | Dynamic DMA mapping Guide | Linux kernel documentation | https://raw.githubusercontent.com/torvalds/linux/master/Documentation/core-api/dma-api-howto.rst | GPL-2.0 (project licence, file not opened) | packs/embedded.md |
 | LINUX-ISOTP | ISO 15765-2 (ISO-TP) | Linux kernel documentation | https://raw.githubusercontent.com/torvalds/linux/master/Documentation/networking/iso15765-2.rst | GPL-2.0 (project licence, file not opened) | packs/automotive.md |
 | LINUX-VOL | Why the "volatile" type class should not be used | Linux kernel documentation | https://raw.githubusercontent.com/torvalds/linux/master/Documentation/process/volatile-considered-harmful.rst | GPL-2.0 (project licence, file not opened) | search.md |

@@ -116,7 +116,7 @@ address `github.com/apps/NAME`: the service only reacts to that. The repository 
 repository:
 
 ```sh
-docker compose logs webhook    # owner/name: named by a webhook
+docker compose logs webhook    # msg="named by a webhook" repository=owner/name
 ```
 
 Finally, restart the computer with ClawDigger once and check that

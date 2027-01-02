@@ -109,8 +109,8 @@ Der Verbrauch auf der Webseite, mit Beispieldaten:
   Sicherheitslücken nur in einen privaten Entwurf.
 - **Webseite für dein Netz:** Reviews, Warteschlange, Limits und Verbrauch, auch die Kosten
   je Repository. Dort aktivierst du die Repositories, in denen die GitHub App installiert ist, und kannst sie pausieren. Sie zeigt auch, ob es ein Update gibt. Die Seite ist
-  [als Vorgabe aus](docs/installation_de.md#webseite), auf Wunsch
-  mit Anmeldung über GitHub oder mit Passwort.
+  [als Vorgabe aus](docs/installation_de.md#webseite), und braucht dann
+  eine Anmeldung über GitHub oder mit Passwort.
 - **[API und MCP-Server](docs/installation_de.md#api-und-mcp-server):** Programme und Sprachmodelle wie
   Claude lesen in deinem Netz Reviews, Befunde und Verbrauch und fordern Reviews in einem festen Budget an, jeweils mit eigenem Token. In der Vorgabe aus.
 - **Sicher bei fremdem Code:** Code aus Pull Requests wird nie ausgeführt, und
@@ -159,7 +159,7 @@ opengrep und gitleaks sind geplant, die übrigen angebunden.
 | HTML samt Skripten und Styles, CSS | biome |
 | JSON, YAML, XML | nur Syntax, mit den Parsern von Python |
 | Rust | ast-grep mit [eigenen Regeln](clawdigger/rust.yml), opengrep |
-| Go | opengrep |
+| Go | ast-grep mit [eigenen Regeln](clawdigger/go.yml), opengrep |
 | C, C++ | cppcheck, opengrep |
 | VHDL | nur Syntax, mit GHDL, wenn die Regeln `vhdl` eingeschaltet sind |
 | Shell | shellcheck |
@@ -169,7 +169,8 @@ opengrep und gitleaks sind geplant, die übrigen angebunden.
 | Geheimnisse in allen Dateien | gitleaks |
 
 Sie lesen den Code nur. Werkzeuge, die Code aus dem Repository ausführen, etwa
-clippy oder ESLint mit Plugins, startet der Dienst nicht. Formatierung und Stil
+clippy oder ESLint mit Plugins, startet der Dienst nicht, auch nicht go vet,
+staticcheck und gosec. Formatierung und Stil
 bleiben bei pre-commit und CI. Einen Syntaxfehler meldet er nur, wenn die Datei vor
 der Änderung lesbar war, und nie bei einer Vorlage.
 
@@ -202,6 +203,7 @@ clawdigger dry-run --language German --repo ../projekt --base "$(git -C ../proje
 
 | Pfad | Inhalt |
 | --- | --- |
+| [`cmd`](cmd), [`internal`](internal) | Die Programme in Go: `clawdigger-broker` hat die Schlüssel, `clawdigger-webhook` empfängt Webhooks. Weitere Teile des Dienstes folgen |
 | [`clawdigger`](clawdigger) | Der Dienst in Python. Er schreibt nur in die Repositories, die du nennst |
 | [`deploy`](deploy) | Docker-Compose-Datei, Beispiel der Einstellungen, Liste der Prüfer im Image |
 | [`docs`](docs) | [Installationsanleitung](docs/installation_de.md), [Clean-Code-Prinzipien](docs/clean-code_de.md), [Datenbank](docs/database_de.md) und Logo |
@@ -248,8 +250,8 @@ veröffentlicht GitHub Pages neu:
   Die Notizen bestehen aus dem Abschnitt "Summary" jedes enthaltenen Pull Requests.
 - **Signatur:** `ClawDiggerTunnelVision-v<version>.intoto.jsonl` weist nach, aus welchem
   Commit und welchem Workflow die Dateien stammen. Auch das Image hat einen solchen Nachweis.
-- **Container-Image:** `ghcr.io/the78mole/clawdiggertunnelvision` für amd64 und
-  arm64, mit den Tags `<version>` und `latest`.
+- **Container-Images:** `ghcr.io/the78mole/clawdiggertunnelvision`, und dasselbe mit `-broker` und `-webhook`,
+  für amd64 und arm64, mit den Tags `<version>` und `latest`.
 - **GitHub Pages:** die [Übersichtsseite](https://the78mole.github.io/ClawDiggerTunnelVision/)
   mit Anforderungen, Testbericht und Coverage.
 

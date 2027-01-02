@@ -59,6 +59,14 @@ ruff check .
 pytest
 ```
 
+Für die Programme in [`cmd`](cmd) und [`internal`](internal) brauchst du die Go-Version aus `go.mod`. Nimm
+möglichst die Standardbibliothek: Jedes weitere Modul braucht einen guten Grund und einen Eintrag in
+`tools/check_licenses.py`.
+
+```sh
+gofmt -l cmd internal && go vet ./cmd/... ./internal/... && go test -race ./cmd/... ./internal/...
+```
+
 Für die Arbeit an den Anforderungen:
 
 ```sh

@@ -48,7 +48,7 @@ class Site:
         self.control.mkdir()
         self.store = Store(self.path)
         settings = installation("github: {app_id: 1, private_key_file: /k}\nrepositories: [a/b]\n"
-                                f"data: {folder}\ncontrol: {folder / 'control'}\nweb: {{names: [digger.lan]}}\n")
+                                f"data: {folder}\ncontrol: {folder / 'control'}\nweb: {{names: [digger.lan], open_to_everyone: true}}\n")
         self.server = Running(web_site.app(settings, lambda: NOW, newest=newest))
 
     def close(self) -> None:

@@ -6,7 +6,7 @@ All times are seconds since 1970 (UTC).
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from statistics import median
 
@@ -34,6 +34,7 @@ class Window:
     limit: float
     used: float
     resets_at: float | None  # None: nothing was spent, the window has not begun
+    hard: bool = False  # nothing may exceed it, not even a command or a review that has begun
 
     @property
     def left(self) -> float:
@@ -47,6 +48,7 @@ class Decision:
     start: bool
     ready_at: float | None = None
     reason: str = ""
+    hard: bool = False  # no command helps
 
 
 def _rolling(name: str, limit: float, length: float, spent: Iterable[tuple[float, float]], now: float) -> Window:
@@ -84,26 +86,44 @@ def windows(limits: Limits, spent: Sequence[tuple[float, float]], now: float) ->
     @relation(REV-013, scope=function)
     """
     return [
-        _rolling("5 hours", limits.five_hours, FIVE_HOURS, spent, now),
-        _rolling("week", limits.week, WEEK, spent, now),
-        _month(limits, spent, now),
+        replace(window, hard=name in limits.hard) for name, window in (
+            ("five_hours", _rolling("5 hours", limits.five_hours, FIVE_HOURS, spent, now)),
+            ("week", _rolling("week", limits.week, WEEK, spent, now)),
+            ("month", _month(limits, spent, now)))
     ]
 
 
+def _that_hold(state: Iterable[Window], force: bool) -> list[Window]:
+    """``force`` only helps against soft limits. @relation(REV-027, REV-902, scope=function)"""
+    return [window for window in state if window.hard or not force]
+
+
 def decide(state: Sequence[Window], estimate: float, force: bool = False) -> Decision:
-    """@relation(REV-013, REV-026, REV-027, scope=function)"""
-    if force:
-        return Decision(True)
+    """@relation(REV-013, REV-026, scope=function)"""
+    state = _that_hold(state, force)
     for window in state:
         if estimate > window.limit:
             return Decision(False, None, f"the estimate of {estimate:.2f} $ is above the whole limit "
-                                         f"of {window.limit:.2f} $ ({window.name})")
+                                         f"of {window.limit:.2f} $ ({window.name})", window.hard)
     full = [window for window in state if estimate > window.left]
     if not full:
         return Decision(True)
     last = max(full, key=lambda window: window.resets_at or 0.0)
     return Decision(False, last.resets_at, f"{last.left:.2f} $ are left ({last.name}), "
-                                           f"the estimate is {estimate:.2f} $")
+                                           f"the estimate is {estimate:.2f} $", any(window.hard for window in full))
+
+
+def next_request(state: Sequence[Window], dollars: float) -> Decision:
+    """Whether a hard limit has room for one more request to the model, which costs at most about ``dollars``.
+
+    @relation(REV-902, scope=function)
+    """
+    full = [window for window in state if window.hard and dollars > window.left]
+    if not full:
+        return Decision(True)
+    last = max(full, key=lambda window: window.resets_at or 0.0)
+    ready_at = None if any(dollars > window.limit for window in full) else last.resets_at
+    return Decision(False, ready_at, f"the hard limit of {last.limit:.2f} $ ({last.name}) has no room for another request", True)
 
 
 def _formula(model: str, lines: int) -> float:

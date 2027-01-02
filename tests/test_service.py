@@ -6,6 +6,7 @@ import json
 import os
 import sqlite3
 import subprocess
+import sys
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -17,11 +18,10 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
-import jwt
 import pytest
 from anthropic.types import Message
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import rsa
+from app_tokens import AppTokens
+from checkers_server import serve_checkers
 from test_review import FakeProvider, commit, decision, finding, git
 
 from clawdigger import analysers, checkers, cli, limits, mirror, site
@@ -149,10 +149,10 @@ class World:
             return BatchProvider(model, "medium", conversation, hurry, client=self.batches, on_usage=on_usage)
 
         class Provider(FakeProvider):
-            before_request = staticmethod(lambda: None)
+            before_request = staticmethod(lambda _dollars: None)
 
             def ask(self, *args: Any) -> Answer:
-                self.before_request()
+                self.before_request(0.2)
                 answer = world.answers.pop(0)
                 on_usage(Usage(input=100_000, calls=1))
                 if isinstance(answer, BaseException):
@@ -807,14 +807,6 @@ def test_review_in_a_batch_survives_the_new_tables(tmp_path: Path) -> None:
 # GitHub App ------------------------------------------------------------------
 
 
-@pytest.fixture(scope="module")
-def key() -> tuple[str, Any]:
-    private = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-    text = private.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.TraditionalOpenSSL,
-                                 serialization.NoEncryption()).decode()
-    return text, private.public_key()
-
-
 class FakeSend:
     def __init__(self, answers: dict[str, Any]) -> None:
         self.answers = {
@@ -831,30 +823,27 @@ class FakeSend:
         return answer
 
 
-def test_app_asks_for_reading_rights_only(key: tuple[str, Any]) -> None:
+def test_app_asks_for_reading_rights_only() -> None:
     """@relation(REV-019, scope=function)"""
     send = FakeSend({"/repos/a/b/pulls/1": {"number": 1, "state": "open", "title": "T", "user": None,
                                            "head": {"sha": "1"}, "base": {"sha": "2", "ref": "main"}}})
-    github = GitHub("https://github.com", 7, key[0], send)
+    github = GitHub("https://github.com", 7, AppTokens(send), send)
     assert github.pull("a/b", 1).author_id == 0
     assert github.pull("a/b", 1).conflict is None
-    assert [call[0] for call in send.calls] == ["GET", "POST", "GET", "GET"]
-    proof = send.calls[0][2]["Authorization"].removeprefix("Bearer ")
-    assert jwt.decode(proof, key[1], ["RS256"])["iss"] == "7"
-    assert b'"repositories": ["b"]' in send.calls[1][3]
-    assert b"write" not in send.calls[1][3]
-    assert send.calls[2][2]["Authorization"] == "Bearer t"
+    assert [call[0] for call in send.calls] == ["POST", "GET"] * 2
+    assert b"write" not in (send.calls[0][3] or b"")
+    assert send.calls[1][2]["Authorization"] == "Bearer t"
 
 
 @pytest.mark.parametrize(("mergeable", "expected"), [(True, False), (False, True), (None, None)])
-def test_conflict_as_github_tells_it(key: tuple[str, Any], mergeable: bool | None, expected: bool | None) -> None:
+def test_conflict_as_github_tells_it(mergeable: bool | None, expected: bool | None) -> None:
     """@relation(REV-089, scope=function)"""
     send = FakeSend({"/repos/a/b/pulls/1": {"number": 1, "state": "open", "title": "T", "user": None, "mergeable": mergeable,
                                            "head": {"sha": "1"}, "base": {"sha": "2", "ref": "main"}}})
-    assert GitHub("https://github.com", 7, key[0], send).pull("a/b", 1).conflict is expected
+    assert GitHub("https://github.com", 7, AppTokens(send), send).pull("a/b", 1).conflict is expected
 
 
-def test_own_github_server(key: tuple[str, Any]) -> None:
+def test_own_github_server() -> None:
     """@relation(REV-035, scope=function)"""
     settings = installation(CONFIG.format(data="/d").replace("}\n", ", url: 'https://git.example.com'}\n"))
     calls = []
@@ -863,9 +852,9 @@ def test_own_github_server(key: tuple[str, Any]) -> None:
         calls.append(address)
         return {"id": 5, "token": "t", "expires_at": "2099-01-01T00:00:00Z"}
 
-    access = GitHub(settings.url, 7, key[0], send).access("a/b")
+    access = GitHub(settings.url, 7, AppTokens(send, settings.url), send).access("a/b")
     assert access == Access("https://git.example.com/a/b.git", "x-access-token", "t")
-    assert calls[0] == "https://git.example.com/api/v3/repos/a/b/installation"
+    assert calls == ["https://git.example.com/api/v3/app/installations/5/access_tokens"]
     assert installation(CONFIG.format(data="/d")).url == "https://github.com"
 
 
@@ -878,16 +867,10 @@ def test_own_github_server(key: tuple[str, Any]) -> None:
     ({"role_name": "admin", "permission": "admin", "user": {"id": 4}}, "outside"),
     (PlatformError("not found", 404), "outside"),
 ])
-def test_group_by_role(key: tuple[str, Any], answer: Any, group: str) -> None:
+def test_group_by_role(answer: Any, group: str) -> None:
     """@relation(REV-113, scope=function)"""
     send = FakeSend({"/repos/a/b/collaborators/x%5Bbot%5D/permission": answer})
-    assert GitHub("https://github.com", 7, key[0], send).group("a/b", "x[bot]", 3) == group
-
-
-def test_wrong_key_is_named() -> None:
-    """@relation(REV-019, scope=function)"""
-    with pytest.raises(PlatformError, match="private key"):
-        GitHub("https://github.com", 7, "nonsense", FakeSend({})).token("a/b")
+    assert GitHub("https://github.com", 7, AppTokens(send), send).group("a/b", "x[bot]", 3) == group
 
 
 def test_git_gets_no_keys_and_the_token_is_in_no_argument(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -915,14 +898,8 @@ def test_checkers_behind_a_socket(tmp_path: Path) -> None:
     path = Path(os.path.relpath(tmp_path / "s"))
     with pytest.raises(OutputError, match="does not answer"):
         checkers.remote(path)(analysers.ANALYSERS[0], {})
-    threading.Thread(target=checkers.serve, args=(path,), daemon=True).start()
-    for _ in range(100):
-        if path.exists():
-            break
-        time.sleep(0.02)
-    time.sleep(0.05)
+    serve_checkers(path)
     syntax = next(analyser for analyser in analysers.ANALYSERS if analyser.name == "syntax")
-    assert path.stat().st_mode & 0o777 == 0o660  # the service is another user in the same group
     check = checkers.remote(path)
     assert check(syntax, {"ü\udcff.json": b"{\n", "b.json": b"{}"}) == analysers.check_here(syntax, {"ü\udcff.json": b"{\n"})
     with pytest.raises(OutputError, match="unsafe path"):
@@ -937,6 +914,21 @@ def test_missing_analyser_behind_the_socket(monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.setattr(analysers, "check_here", missing)
     assert checkers._answer(b'{"number": 0, "files": {}}') == {"missing": True}
     assert "error" in checkers._answer(b"nonsense")
+
+
+def test_one_job_as_a_program() -> None:
+    """As clawdigger-sandbox starts it. @relation(REV-108, scope=function)"""
+    number = next(n for n, analyser in enumerate(analysers.ANALYSERS) if analyser.name == "syntax")
+    for request, expected in ((json.dumps({"number": number, "files": {"a.json": "ew=="}}), "rows"), ("nonsense", "error")):
+        out = subprocess.run([sys.executable, "-I", "-m", "clawdigger.checkers"], input=request, capture_output=True,
+                             text=True, check=True)
+        assert list(json.loads(out.stdout)) == [expected]
+
+
+def test_service_never_runs_the_analysers_itself(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    (tmp_path / "x.yml").write_text(CONFIG.format(data=tmp_path))
+    assert cli.main(["serve", "--config", str(tmp_path / "x.yml")]) == 2
+    assert "container of their own" in capsys.readouterr().err
 
 
 def test_database_of_another_version_is_refused(tmp_path: Path) -> None:

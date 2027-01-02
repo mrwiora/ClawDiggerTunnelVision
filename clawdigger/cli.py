@@ -20,14 +20,13 @@ from pathlib import Path
 
 from clawdigger import (
     analysers,
-    checkers,
     limits,
     output,
     service,
     web,
-    webhook,
 )
 from clawdigger.analysers import NotInstalledError, OutputError
+from clawdigger.broker import Broker
 from clawdigger.github import GitHub
 from clawdigger.lists import Lists
 from clawdigger.platform import Platform, PlatformError
@@ -53,7 +52,7 @@ log = logging.getLogger("clawdigger")
 CONFIG = Path(os.environ.get("CLAWDIGGER_CONFIG", "/etc/clawdigger/clawdigger.yml"))
 _SAMPLES = ("a.py", "a.sh", ".github/workflows/a.yml", "Dockerfile", "a.js", "a.c", "a.cpp", "a.html", "a.json",
             "a.zsh", "a.ino", "a.vhd", "a.rs",
-            "Cargo.lock")
+            "Cargo.lock", "a.go")
 _WORKFLOW = b"on: push\njobs: {a: {runs-on: ubuntu-latest, steps: [{run: echo}]}}\n"
 
 
@@ -98,15 +97,11 @@ def _add_service_commands(commands: argparse._SubParsersAction) -> None:
     def add(name: str, run: Callable[[argparse.Namespace], int], text: str) -> argparse.ArgumentParser:
         command = commands.add_parser(name, help=text, description=text)
         command.set_defaults(run=run)
-        if run not in (_checkers, _analysers, _password):
+        if run not in (_analysers, _password):
             command.add_argument("--config", type=Path, default=CONFIG, help=f"settings file (default: {CONFIG})")
         return command
 
     add("serve", _serve, "run the service: ask GitHub for pull requests and review them")
-    behind = add("checkers", _checkers, "run the static analysers for the service")
-    behind.add_argument("--socket", type=Path, required=True, help="Unix socket to listen on")
-    behind.add_argument("--lists", type=Path, default=analysers.LISTS,
-                        help="folder with the lists that they compare with (default: %(default)s)")
     add("analysers", _analysers, "test every static analyser of this computer")
     add("password", _password, "ask for a password and print the hash for web.sign_in.password in the settings")
     page = add("web", _web, "show reviews, queue, repositories and consumption on a web page")
@@ -115,11 +110,6 @@ def _add_service_commands(commands: argparse._SubParsersAction) -> None:
     programs = add("api", _api, "answer programs (REST) and language models (MCP) that have an access token")
     programs.add_argument("--address", default="127.0.0.1", help="IP address to listen on (default: %(default)s)")
     programs.add_argument("--port", type=int, default=8082, help="port to listen on (default: %(default)s)")
-    receiver = add("webhook", _webhook, "receive webhooks of GitHub and tell the service where to look")
-    receiver.add_argument("--address", default="127.0.0.1", help="IP address to listen on (default: %(default)s)")
-    receiver.add_argument("--port", type=int, default=webhook.PORT, help="port to listen on (default: %(default)s)")
-    receiver.add_argument("--secret-file", type=Path, default=Path("/run/secrets/webhook-secret"),
-                          help="file with the secret of the webhook (default: %(default)s)")
     add("status", _status, "show limits and the last jobs").add_argument(
         "--healthy", action="store_true", help="only tell by the exit code whether the service is alive")
     add("show", _show, "show the review of a job").add_argument("job", type=int)
@@ -149,23 +139,19 @@ def _store(settings: Settings) -> Store:
 
 
 def _platform(settings: Settings) -> Platform:
-    return GitHub(settings.url, settings.app_id, settings.private_key_file.read_text(encoding="utf-8"))
+    return GitHub(settings.url, settings.app_id, Broker(settings.broker))
 
 
 def _serve(args: argparse.Namespace) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", stream=sys.stdout)
     settings = _settings(args)
-    if settings.model_key_file:
-        key = settings.model_key_file.read_text(encoding="utf-8").strip()
-    else:
-        key = os.environ.pop("ANTHROPIC_API_KEY", "")
-    if not key:
-        raise SettingsError("no API key: set anthropic.api_key_file or ANTHROPIC_API_KEY")
+    if settings.checkers is None:  # otherwise they would read files of strangers next to the data of the service
+        raise SettingsError("checkers is missing: the analysers only run in a container of their own, see clawdigger.example.yml")
     settings.data.mkdir(parents=True, exist_ok=True)
     stop = threading.Event()
     for name in (signal.SIGTERM, signal.SIGINT):
         signal.signal(name, lambda *_: stop.set())
-    service.serve(settings, _platform(settings), service.new_provider(key), stop)
+    service.serve(settings, _platform(settings), service.new_provider(Broker(settings.broker)), stop)
     return 0
 
 
@@ -198,21 +184,6 @@ def _api(args: argparse.Namespace) -> int:
     return 0
 
 
-def _webhook(args: argparse.Namespace) -> int:
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", stream=sys.stdout)
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
-    secret = args.secret_file.read_text(encoding="utf-8").strip()
-    webhook.server(_settings(args), secret, (args.address, args.port)).serve_forever()
-    return 0
-
-
-def _checkers(args: argparse.Namespace) -> int:
-    # The first process of a container ignores signals that it does not handle.
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
-    checkers.serve(args.socket, args.lists)
-    return 0
-
-
 def _analysers(_args: argparse.Namespace) -> int:
     """Starts each analyser once, because a program in its place says little."""
     failed = 0
@@ -238,7 +209,7 @@ def _status(args: argparse.Namespace) -> int:
         return 0 if store.is_alive(now, settings.poll_seconds) else 1
     for window in limits.windows(settings.limits, store.spent(), now):
         until = f", resets {_time(window.resets_at)}" if window.resets_at else ""
-        print(f"{window.name}: {window.used:.2f} of {window.limit:.2f} ${until}")
+        print(f"{window.name}: {window.used:.2f} of {window.limit:.2f} ${', hard' if window.hard else ''}{until}")
     print()
     for job in store.jobs():
         found = store.review(job.id)
@@ -268,7 +239,7 @@ def _request(args: argparse.Namespace) -> int:
         raise ValueError("give the pull request as owner/name#number")
     settings = _settings(args)
     store = _store(settings)
-    asker = service.Service(settings, _platform(settings), store, service.new_provider(None))
+    asker = service.Service(settings, _platform(settings), store, service.new_provider(Broker(settings.broker)))
     print(f"job {asker.request(match[1], int(match[2]), args.force, args.deep)}")
     return 0
 
@@ -276,7 +247,7 @@ def _request(args: argparse.Namespace) -> int:
 def _publish(args: argparse.Namespace) -> int:
     settings = _settings(args)
     store = _store(settings)
-    service.Service(settings, _platform(settings), store, service.new_provider(None)).publish(args.job)
+    service.Service(settings, _platform(settings), store, service.new_provider(Broker(settings.broker))).publish(args.job)
     print(f"job {args.job} is written next, see the log of the service")
     return 0
 

@@ -11,6 +11,24 @@ offener Port ist nicht nötig: Der Dienst fragt GitHub einmal pro Minute. Mit
 > Requests schreibt er, sobald du die Repositories nennst, siehe
 > [In Pull Requests schreiben](#in-pull-requests-schreiben).
 
+## Aus dem Quelltext
+
+Für einen Branch ohne veröffentlichte Images, etwa zum Ausprobieren: Das baut die Images, legt die GitHub App
+mit den richtigen Rechten an, fragt nach dem API-Schlüssel und startet alles. Du brauchst nur Docker mit
+Compose und einen Browser auf demselben Rechner. [So funktioniert es](how-it-works_de.md) erklärt die Schritte
+und warum ClawDigger welches Recht braucht.
+
+```sh
+git clone --branch BRANCH https://github.com/OWNER/ClawDiggerTunnelVision && cd ClawDiggerTunnelVision
+deploy/install.sh          # nach einer Änderung noch einmal, baut und startet neu
+deploy/install.sh keys     # einen anderen API-Schlüssel für Claude eingeben
+deploy/install.sh app      # die GitHub App neu anlegen oder eine andere nehmen
+deploy/install.sh limits   # die Limits für die Kosten ändern
+deploy/install.sh check    # Schlüssel und Repositories prüfen, kostet nichts
+```
+
+Der Rest dieser Anleitung gilt für die veröffentlichten Images.
+
 ## 1. GitHub App anlegen
 
 Wer ClawDigger betreibt, legt eine eigene App an. Sie braucht keinen Server und keine
@@ -54,11 +72,15 @@ die Datei `secrets/anthropic-api-key`. Lege in der
 [Claude Console](https://platform.claude.com/) am besten einen eigenen Schlüssel mit
 Ausgabenlimit an, dann gibt es eine zweite Grenze.
 
-Der Dienst läuft als Benutzer 10001. Nur dieser soll die Schlüssel lesen können:
+Die Container laufen als Benutzer 10001. Nur dieser soll die Schlüssel lesen können:
 
 ```sh
 sudo chown -R 10001 secrets && sudo chmod 500 secrets && sudo chmod 400 secrets/*
 ```
+
+Nur der Container `broker` bekommt diese beiden Schlüssel. Er liest nie Inhalte von Fremden. Der Dienst,
+der das tut, fragt ihn nach Token, die eine Stunde, für ein aktives Repository und für einen Zweck gelten,
+und schickt seine Anfragen an Claude durch ihn.
 
 In `clawdigger.yml` trägst du App-ID und Repositorys ein. Alles andere hat Vorgaben,
 die in der Datei erklärt sind. Reviews sind auf Englisch, solange ein Repository in
@@ -85,7 +107,7 @@ docker compose exec service clawdigger status                  # Limits und Auft
 docker compose exec service clawdigger show 12                 # Review zu Auftrag 12
 docker compose exec service clawdigger review owner/name#34    # von Hand hinzufügen
 docker compose exec service clawdigger review owner/name#34 --force
-docker compose exec checkers clawdigger analysers              # laufen alle Prüfer?
+docker compose run --rm --no-deps --entrypoint clawdigger checkers analysers              # laufen alle Prüfer?
 ```
 
 `--force` startet auch, wenn ein Limit erreicht ist.
@@ -368,7 +390,37 @@ den Anfang einer Zeile in die Unterhaltung des Pull Requests:
   die erst später in einen Kommentar geschrieben wurden.
 
 Passt ein Review nicht in die Limits oder muss es darauf warten, sagt der Dienst das im Pull
-Request und nennt den Befehl, der es trotzdem startet.
+Request. Ist es ein weiches Limit, nennt er auch den Befehl, der es trotzdem startet.
+
+### Limits
+
+`limits` in der `clawdigger.yml` enthält die Dollar für 5 Stunden, eine Woche und einen Monat, und welche davon hart sind:
+
+```yaml
+limits:
+  five_hours: 6
+  week: 23
+  month: 100
+  hard: [month]    # [] ist die Vorgabe: alle sind weich
+```
+
+| | Weiches Limit | Hartes Limit |
+| --- | --- | --- |
+| Neues Review | wartet, bis seine Schätzung passt | genauso |
+| Laufendes Review | wird fertig und kann das Limit überschreiten | hält vor der Anfrage an, die es überschreiten könnte, und macht später mit den bisherigen Antworten weiter |
+| `@clawdigger review force` | startet es trotzdem | hilft nicht |
+
+- **Vor jeder Anfrage** vergleicht der Dienst ein hartes Limit mit dem, was sie höchstens kosten kann. Er hält darum etwas
+  zu früh an, bis etwa einen halben Dollar. Unter 2 Dollar ist ein hartes Limit deshalb nicht sinnvoll.
+- **Was verloren geht:** Eine unterbrochene Suche beginnt von vorn und wird noch einmal bezahlt. Ist selbst ein ganzes Limit
+  für eine einzige zu niedrig, gibt der Dienst auf und sagt das.
+- **Batches**, die Claude schon hat, werden auf jeden Fall bezahlt. Sie können ein hartes Limit etwas überschreiten.
+- **Tippfehler** sind hier Fehler, und der Dienst startet nicht. Sonst könnte ein Limit weich sein, ohne dass du es
+  merkst. An anderen Stellen werden unbekannte Einträge nur ausgelassen und gemeldet.
+- **Andere Programme** mit demselben Schlüssel zählen hier nicht. Setze darum auch in der Claude Console ein Limit für ihn.
+
+Starte den Dienst nach einer Änderung neu: `docker compose restart service web`. Bei einer Installation aus dem Quelltext
+fragt `deploy/install.sh limits` alles ab und startet ihn neu.
 
 ### Webhooks
 
@@ -379,8 +431,8 @@ weiterhin `quiet_minutes` nach dem letzten Push, oder kürzer, sobald
 
 Du brauchst einen Namen im Internet und einen Reverse Proxy mit HTTPS. Ein eigener Container
 empfängt die Webhooks. Er prüft die Signatur von GitHub und sagt dem Dienst nur, in welchem
-Repository er nachsehen soll. Er hat keine Datenbank, keinen API-Schlüssel und keinen Schlüssel
-der App.
+Repository er nachsehen soll. Er hat keine Datenbank, keinen API-Schlüssel, keinen Schlüssel
+der App und nicht einmal deine Einstellungen.
 
 Für den Nginx Proxy Manager gibt es auch eine Anleitung mit einer Prüfung nach jedem Schritt:
 [Webhooks hinter dem Nginx Proxy Manager](webhooks-nginx-proxy-manager_de.md).
@@ -399,9 +451,7 @@ CLAWDIGGER_WEBHOOK_ADDRESS=192.168.1.20    # ohne diese Zeile nur auf dem Rechne
 CLAWDIGGER_WEBHOOK_PORT=8081
 ```
 
-Hast du ClawDigger installiert, bevor es Webhooks gab, übernimm `compose.yml` noch einmal:
-Empfänger und Dienst schreiben beide in das Volume `wake`. Danach
-`docker compose pull && docker compose up -d`.
+Danach `docker compose up -d`.
 
 **2. Reverse Proxy.** Er soll nur `POST /webhook` an diesen Port durchlassen. **Gib nie den Port
 der Webseite nach außen frei.** Für Nginx Proxy Manager:
@@ -459,11 +509,12 @@ CLAWDIGGER_WEB_PORT=8080
 
 Nach `docker compose up -d` steht die Seite unter `http://192.168.1.20:8080`.
 
-**Als Vorgabe gibt es keine Anmeldung:** Wer diese Adresse erreicht, liest die Befunde, auch
+**Die Seite braucht eine Anmeldung:** Ohne die [Anmeldung](#anmeldung-auf-der-webseite) startet sie
+nicht, und `docker compose logs web` nennt den Grund. Willst du keine, schreibe `open_to_everyone: true`
+unter `web` in die `clawdigger.yml`. Dann gilt: Wer diese Adresse erreicht, liest die Befunde, auch
 die aus privaten Repositories, kann Repositories aktivieren und pausieren, wartende
 Reviews sofort starten und [Reviews ganzer Repositorys](#review-eines-ganzen-repositorys) starten, die bis zu deinen
-Limits Geld kosten. Schalte die [Anmeldung](#anmeldung-auf-der-webseite) ein, und trage trotzdem
-nie eine Adresse ein, die im Internet offen ist. Die Seite läuft in einem eigenen Container ohne
+Limits Geld kosten. Trage in beiden Fällen nie eine Adresse ein, die im Internet offen ist. Die Seite läuft in einem eigenen Container ohne
 die Schlüssel des Dienstes, der die Datenbank nur lesen kann.
 
 Die Links oben rechts führen zum Repository von ClawDigger selbst. Für die Zahl der Sterne fragt

@@ -108,7 +108,7 @@ The consumption on the web page, with sample data:
 - **Web page for your network:** reviews, queue, limits and consumption, also the cost of
   every repository. There you activate the repositories in which the GitHub App is installed, and can pause them. It also shows whether an update is available. The page is
   [off by default](docs/installation.md#web-page), with an
-  optional sign-in through GitHub or with a password.
+  sign-in through GitHub or with a password.
 - **[API and MCP server](docs/installation.md#api-and-mcp-server):** programs and language models such as
   Claude read reviews, findings and consumption in your network, and order reviews within a budget, each with an access token of its own. Off by default.
 - **Safe with code from strangers:** code from pull requests is never
@@ -157,7 +157,7 @@ opengrep and gitleaks are planned, the others are connected.
 | HTML with its scripts and styles, CSS | biome |
 | JSON, YAML, XML | syntax only, with the parsers of Python |
 | Rust | ast-grep with [rules of our own](clawdigger/rust.yml), opengrep |
-| Go | opengrep |
+| Go | ast-grep with [rules of our own](clawdigger/go.yml), opengrep |
 | C, C++ | cppcheck, opengrep |
 | VHDL | syntax only, with GHDL, if the rules `vhdl` are switched on |
 | Shell | shellcheck |
@@ -167,7 +167,8 @@ opengrep and gitleaks are planned, the others are connected.
 | Secrets in all files | gitleaks |
 
 They only read the code. Tools that execute code from the repository, such as
-clippy or ESLint with its plugins, are not started. Formatting and style are left
+clippy or ESLint with its plugins, are not started, and neither are go vet,
+staticcheck and gosec. Formatting and style are left
 to pre-commit and CI. A syntax error is reported only if the file was readable
 before the change, and never for a template.
 
@@ -199,6 +200,7 @@ clawdigger dry-run --repo ../project --base "$(git -C ../project merge-base main
 
 | Path | Content |
 | --- | --- |
+| [`cmd`](cmd), [`internal`](internal) | The programs in Go: `clawdigger-broker` has the keys, `clawdigger-webhook` receives webhooks. More parts of the service will follow |
 | [`clawdigger`](clawdigger) | The service in Python. It writes only into the repositories that you name |
 | [`deploy`](deploy) | Docker Compose file, example of the settings, list of the analysers in the image |
 | [`docs`](docs) | [Installation guide](docs/installation.md), [clean code principles](docs/clean-code.md), [database](docs/database.md) and logo |
@@ -245,8 +247,8 @@ GitHub Pages:
   The notes consist of the section "Summary" of every pull request in it.
 - **Signature:** `ClawDiggerTunnelVision-v<version>.intoto.jsonl` proves which commit and
   which workflow the files come from. The image has such a proof, too.
-- **Container image:** `ghcr.io/the78mole/clawdiggertunnelvision` for amd64 and
-  arm64, with the tags `<version>` and `latest`.
+- **Container images:** `ghcr.io/the78mole/clawdiggertunnelvision`, and the same with `-broker` and `-webhook`,
+  for amd64 and arm64, with the tags `<version>` and `latest`.
 - **GitHub Pages:** the [overview page](https://the78mole.github.io/ClawDiggerTunnelVision/)
   with requirements, test report and coverage.
 

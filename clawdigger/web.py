@@ -84,6 +84,7 @@ _GERMAN = {
     "Overview": "Übersicht", "Consumption": "Verbrauch", "Limits": "Limits", "Queue": "Warteschlange",
     "Reviews": "Reviews", "Nothing is waiting.": "Nichts wartet.", "No reviews yet.": "Noch keine Reviews.",
     "5 hours": "5 Stunden", "week": "Woche", "month": "Monat", "{} of {}": "{} von {}", "resets {}": "neu ab {}",
+    "hard limit": "hartes Limit",
     "(in {})": "(in {})", "{} day": "{} Tag", "{} days": "{} Tagen",
     "not begun": "noch nicht begonnen", "Pull request": "Pull Request", "State": "Zustand", "Result": "Ergebnis",
     "Lines": "Zeilen", "Cost": "Kosten", "Date": "Datum", "Next step": "Nächster Schritt", "from {}": "ab {}",
@@ -417,10 +418,11 @@ class Page(Frame):
             until = self._t("not begun")
             if window.resets_at:
                 until = f'{self._t("resets {}", self._time(window.resets_at))} <span class="line">{self._left(window)}</span>'
+            name = self._t(window.name) + (f" · {self._t('hard limit')}" if window.hard else "")
             share = 100 * min(1.0, window.used / window.limit)
             of = self._t("{} of {}", self._dollars(window.used), self._dollars(window.limit))
             cards.append(
-                f'<div class="card"><div class="quiet">{self._t(window.name)}</div><div class="number">{of}</div>'
+                f'<div class="card"><div class="quiet">{name}</div><div class="number">{of}</div>'
                 '<svg class="meter" viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true">'
                 f'<rect class="track" width="100" height="8"/><rect class="used" width="{share:.1f}" height="8"/></svg>'
                 f'<div class="quiet">{until}</div></div>')

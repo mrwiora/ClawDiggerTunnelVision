@@ -15,7 +15,7 @@ services:
   service:
     <<: *common
     command: serve
-    depends_on: [checkers]
+    depends_on: [broker, checkers]
     environment:
       TZ: ${TZ:-Europe/Berlin}
     volumes:
@@ -26,8 +26,8 @@ services:
       - actions:/actions  # takes away what programs ask for over the API
       - tokens:/tokens:ro  # checks the rights and the budget of access tokens
       - socket:/run/clawdigger
+      - broker:/run/broker:ro  # gets tokens for GitHub there and reaches Claude, has no key itself
       - ./clawdigger.yml:/etc/clawdigger/clawdigger.yml:ro
-      - ./secrets:/run/secrets:ro
     tmpfs: [/tmp]
     healthcheck:
       test: [CMD, clawdigger, status, --healthy]
@@ -35,10 +35,36 @@ services:
       timeout: 30s
       start_period: 2m
 
-  # Reads the files of strangers. Therefore it has no network, no keys and no data.
+  # Has the key of the GitHub App and the key for Claude, and never sees content of strangers as anything but data.
+  # The service asks it for tokens that fit to one repository and one purpose, and sends its requests to
+  # Claude through it. It has no port, only a socket in the volume broker.
+  broker:
+    <<: *common
+    image: ghcr.io/the78mole/clawdiggertunnelvision-broker:${CLAWDIGGER_VERSION:-latest}
+    networks: [broker]
+    volumes:
+      - broker:/run/broker
+      - control:/control:ro  # which repositories are activated on the web page
+      - ./clawdigger.yml:/etc/clawdigger/clawdigger.yml:ro
+      - type: bind
+        source: ./secrets/github-app.pem
+        target: /run/secrets/github-app.pem
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ./secrets/anthropic-api-key
+        target: /run/secrets/anthropic-api-key
+        read_only: true
+        bind: {create_host_path: false}
+    mem_limit: 512m
+    pids_limit: 64
+
+  # Reads the files of strangers. Therefore it has no network, no keys and no data. Its first process starts one
+  # analyser after the other, and after each one it ends all other processes and empties all folders.
   checkers:
     <<: *common
-    command: checkers --socket /run/clawdigger/checkers.sock
+    init: false  # clawdigger-sandbox has to be the first process itself
+    entrypoint: [clawdigger-sandbox, python, -I, -m, clawdigger.checkers]
     network_mode: none
     volumes:
       - socket:/run/clawdigger
@@ -47,8 +73,8 @@ services:
     mem_limit: 2g
     pids_limit: 256
 
-  # Web page. Without web.sign_in in clawdigger.yml, whoever reaches the address sees the
-  # reviews and can pause repositories. web-secrets is only for the client secret of the
+  # Web page. It only starts with web.sign_in in clawdigger.yml, or if web.open_to_everyone there
+  # allows everybody who reaches the address to use it. web-secrets is only for the client secret of the
   # sign-in with GitHub, the keys of the service do not belong there.
   # It starts only with COMPOSE_PROFILES=web in the file .env.
   web:
@@ -92,23 +118,24 @@ services:
   # the webhook. It starts only with "webhook" in COMPOSE_PROFILES in the file .env.
   webhook:
     <<: *common
+    image: ghcr.io/the78mole/clawdiggertunnelvision-webhook:${CLAWDIGGER_VERSION:-latest}
     profiles: [webhook]
-    command: webhook --address 0.0.0.0
+    command: [-address, "0.0.0.0:8081"]
     ports: ["${CLAWDIGGER_WEBHOOK_ADDRESS:-127.0.0.1}:${CLAWDIGGER_WEBHOOK_PORT:-8081}:8081"]
     networks: [webhook]
     volumes:
       - wake:/wake
-      - ./clawdigger.yml:/etc/clawdigger/clawdigger.yml:ro
       - type: bind
         source: ./secrets/webhook-secret
         target: /run/secrets/webhook-secret
         read_only: true
         bind: {create_host_path: false}
-    mem_limit: 256m
+    mem_limit: 128m
     pids_limit: 64
 
 networks:
   api:
+  broker:
   webhook:
 
 volumes:
@@ -118,4 +145,5 @@ volumes:
   wake:
   actions:
   tokens:
+  broker:
   socket:

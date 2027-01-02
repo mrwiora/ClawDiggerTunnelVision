@@ -7,7 +7,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from test_publish import GUIDE, Board, Server, found, key, later  # noqa: F401
+from app_tokens import AppTokens
+from test_publish import GUIDE, Board, Server, found, later
 from test_review import decision, finding
 from test_service import NONE, World
 
@@ -329,10 +330,10 @@ def test_start_from_the_web_page_is_shown_at_once(
     assert world.store.is_done(-3)
 
 
-def test_github(key: str) -> None:  # noqa: F811
+def test_github() -> None:
     """@relation(REV-019, REV-044, scope=function)"""
     server = Server()
-    github = GitHub("https://github.com", 7, key, server)
+    github = GitHub("https://github.com", 7, AppTokens(server), server)
     assert github.show_check("a/b", "abc", 3, None, "https://x", Check("queued", "", "T", "S")) == 5
     assert github.show_check("a/b", "abc", 3, 5, "https://x", Check("completed", "success", "T", "S")) == 5
     common = {"name": "ClawDigger", "external_id": "3", "details_url": "https://x",
@@ -341,7 +342,7 @@ def test_github(key: str) -> None:  # noqa: F811
         ("POST", "/repos/a/b/check-runs", "Bearer checks", common | {"status": "queued", "head_sha": "abc"}),
         ("PATCH", "/repos/a/b/check-runs/5", "Bearer checks", common | {"conclusion": "success"})]
     with pytest.raises(PlatformError, match="Checks: Read and write") as error:
-        GitHub("https://github.com", 7, key, Server(may_check=False)).show_check(
+        GitHub("https://github.com", 7, AppTokens(Server(may_check=False)), Server(may_check=False)).show_check(
             "a/b", "abc", 3, None, "https://x", Check("queued", "", "T", "S"))
     assert error.value.status == 403
 

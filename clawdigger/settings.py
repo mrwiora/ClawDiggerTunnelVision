@@ -41,7 +41,7 @@ _MAX_UNKNOWN = 50
 _DOCS = "https://github.com/the78mole/ClawDiggerTunnelVision/blob/main/docs"
 #: Also bots such as "renovate[bot]", and names that a company manages, which contain "_".
 _LOGIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,99}(\[bot\])?")
-#: With the longest names, because the receiver of the webhooks also checks text of strangers with it.
+#: With the longest names. The programs in Go have a pattern of their own, see internal/repository.
 REPOSITORY = re.compile(r"[A-Za-z0-9-]{1,100}/[A-Za-z0-9._-]{1,100}")
 
 #: Clean code principles by their usual abbreviation, with the rule in clean-code.md. docs/clean-code.md explains them.
@@ -216,6 +216,7 @@ class Limits:
     week: float = 23.0
     month: float = 100.0
     month_starts_on: int = 1
+    hard: tuple[str, ...] = ()  # names of the windows above that nothing may exceed
 
 
 @dataclass(frozen=True)
@@ -240,19 +241,18 @@ class Settings:
     """What only the installation decides."""
 
     app_id: int
-    private_key_file: Path
     repositories: tuple[str, ...]
     publish: tuple[str, ...] = ()  # repositories in which the service writes comments
     guide_model: str = "claude-haiku-5-5"
     deep_model: str = "claude-opus-5-6"
     url: str = GITHUB
-    model_key_file: Path | None = None
     data: Path = Path("/data")
     control: Path = Path("/control")  # what a person has set on the web page
     lists: Path = LISTS  # what analysers compare with, a folder for every tool
     wake: Path = Path("/wake")  # which repositories a webhook has named
     actions: Path = Path("/actions")  # what programs ask for over the API
     tokens: Path = Path("/tokens")  # access tokens for the API, which people create on the web page
+    broker: Path = Path("/run/broker/broker.sock")  # socket of the program that has the keys
     checkers: Path | None = None
     poll_seconds: int = 60
     quiet_minutes: int = 5
@@ -269,6 +269,7 @@ class Settings:
     web_address: str = ""  # address in the browser, GitHub sends people back to it
     github_sign_in: GitHubSignIn | None = None
     password: PasswordSignIn | None = None
+    open_to_everyone: bool = False  # the web page works without a sign-in, only if somebody has decided so
     limits: Limits = field(default_factory=Limits)
     review: ReviewSettings = field(default_factory=ReviewSettings)
     unknown: tuple[Unknown, ...] = ()  # entries of the file that were left out
@@ -441,7 +442,7 @@ def _rules(node: yaml.Node) -> tuple[str | OwnRules, ...]:
 
 _INSTALLATION = _mapping({
     "github": _mapping({
-        "app_id": _integer(1, 10**12), "private_key_file": _text,
+        "app_id": _integer(1, 10**12), "private_key_file": _text,  # only the broker reads the keys
         "url": _pattern(re.compile(r"https://[A-Za-z0-9.-]+(:\d+)?"),
                         "an address such as https://github.example.com, without a path"),
     }, required=("app_id", "private_key_file")),
@@ -456,6 +457,7 @@ _INSTALLATION = _mapping({
     "wake": _text,
     "tokens": _text,
     "actions": _text,
+    "broker": _text,
     "checkers": _text,
     "poll_seconds": _integer(20, 3600),
     "quiet_minutes": _integer(0, 1440),
@@ -465,13 +467,14 @@ _INSTALLATION = _mapping({
                         "commands": _list(_choice(*GROUPS)), "deep": _list(_choice(*GROUPS))}),
     "models": _list(_choice(*PRICES), minimum=1),
     "limits": _mapping({"five_hours": _dollars, "week": _dollars, "month": _dollars,
-                        "month_starts_on": _integer(1, 28)}),
+                        "month_starts_on": _integer(1, 28), "hard": _list(_choice("five_hours", "week", "month"))}),
     "review": _mapping({**_REVIEW, "model": _choice(*PRICES)}),
     "api": _mapping({"names": _list(_pattern(re.compile(r"[a-z0-9.-]+"), "a name such as clawdigger-api.lan"))}),
     "web": _mapping({
         "names": _list(_pattern(re.compile(r"[a-z0-9.-]+"), "a name such as clawdigger.lan")),
         "address": _pattern(re.compile(r"https?://[a-z0-9.-]+(:\d+)?"),
                             "an address such as https://clawdigger.example.com, without a path"),
+        "open_to_everyone": _bool,
         "sign_in": _mapping({
             "github": _mapping({
                 "client_id": _pattern(re.compile(r"[A-Za-z0-9._-]+"), "the client ID of the GitHub App"),
@@ -586,8 +589,11 @@ def _web(found: dict[str, Any]) -> dict[str, Any]:
     if address:
         names = (*names, urlsplit(address).hostname)
     values: dict[str, Any] = {"web_names": names, "web_address": address}
+    values["open_to_everyone"] = found.get("open_to_everyone", False)
     if "sign_in" not in found:
         return values
+    if values["open_to_everyone"]:  # nobody can say which of the two was meant
+        raise SettingsError("web.open_to_everyone and web.sign_in exclude each other")
     github, password = (found["sign_in"].get(key) for key in ("github", "password"))
     if not github and not password:  # An empty block must not leave the page open.
         raise SettingsError("web.sign_in needs github, password or both")
@@ -609,6 +615,9 @@ def installation(text: str) -> Settings:
     if node is None:
         raise SettingsError("line 1: the file is empty")
     found, left_out = _known(node, _INSTALLATION)
+    for entry in left_out:  # nobody should find out from the bill that one of them had no effect
+        if re.match(r"limits\b", entry.name):
+            raise SettingsError(f"line {entry.line}: unknown entry for the limits: {entry.name}")
     github, people = found["github"], found.get("people", {})
     if found.get("review", {}).pop("language", None):  # older versions had it
         log.warning("review.language has no effect any more: set the language in %s of a repository", REPO_FILE)
@@ -623,12 +632,10 @@ def installation(text: str) -> Settings:
         raise SettingsError(f"publish: {unknown[0]} is missing in the list of repositories")
     values: dict[str, Any] = {
         "publish": publish,
-        "app_id": github["app_id"], "private_key_file": Path(github["private_key_file"]),
+        "app_id": github["app_id"],
         "repositories": found["repositories"], "models": models, "review": review,
         "limits": Limits(**found.get("limits", {})), "unknown": left_out, **people,
     }
-    if "anthropic" in found:
-        values["model_key_file"] = Path(found["anthropic"]["api_key_file"])
     if "model" in found.get("guide", {}):
         values["guide_model"] = found["guide"]["model"]
     if "model" in found.get("deep", {}):
@@ -639,7 +646,7 @@ def installation(text: str) -> Settings:
         values["url"] = github["url"]
     if "start_at" in found.get("whole_repository", {}):
         values["whole_start"] = found["whole_repository"]["start_at"]
-    values |= {key: Path(found[key]) for key in ("data", "control", "lists", "wake", "tokens", "actions", "checkers") if key in found}
+    values |= {key: Path(found[key]) for key in ("data", "control", "lists", "wake", "tokens", "actions", "broker", "checkers") if key in found}
     values |= {key: found[key] for key in ("poll_seconds", "quiet_minutes", "quiet_minutes_answered") if key in found}
     return Settings(**values)
 

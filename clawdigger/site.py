@@ -46,7 +46,7 @@ from clawdigger.control import PUBLISH, QUIET, Control, Repositories
 from clawdigger.github import Send as Ask
 from clawdigger.github import send
 from clawdigger.logs import in_one_line
-from clawdigger.settings import Settings
+from clawdigger.settings import Settings, SettingsError
 from clawdigger.signin import SignIn, SignInError
 from clawdigger.store import UNUSABLE, Store, StoreError
 from clawdigger.web import TOKENS, Frame, Page, known_host
@@ -131,11 +131,17 @@ def app(settings: Settings, clock: Callable[[], float] = time.time, ask: Ask = s
         stars: Callable[[], int | None] = lambda: None, newest: Callable[[], str | None] = lambda: None) -> ASGIApp:
     """The web page. ``ask`` sends the questions to GitHub when somebody signs in.
 
+    Without a sign-in it only works if the settings say so explicitly.
+
     @relation(REV-040, REV-050, scope=function)
     """
     ways = SignIn(settings, clock, ask)
     if not ways.needed:
-        log.warning("the web page has no sign-in: everybody who reaches it can use it, see web.sign_in")
+        if not settings.open_to_everyone:
+            raise SettingsError("the web page needs a sign-in, see web.sign_in in docs/installation.md. Only with "
+                                "web.open_to_everyone: true does it work without one")
+        log.warning("the web page has no sign-in: everybody who reaches it can read all findings, change what is reviewed "
+                    "and spend money, see web.open_to_everyone")
     found = FastAPI(title="ClawDigger", openapi_url=None, docs_url=None, redoc_url=None, redirect_slashes=False)
 
     @found.exception_handler(_SignInNeededError)
