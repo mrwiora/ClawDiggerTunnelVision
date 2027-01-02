@@ -1,9 +1,8 @@
 package intake
 
-// The Python tests of the same behaviour are test_service.py, test_approval.py, test_commands.py and test_webhook.py.
-
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -51,6 +50,7 @@ type world struct {
 	done    []string         // what was written
 	looks   int
 	offered []string // settings files
+	onSeen  func()
 }
 
 func (w *world) ProposeFile(_ context.Context, name, path, text, branch, _, _ string) (string, error) {
@@ -325,6 +325,9 @@ func (w *world) RewriteReview(_ context.Context, _ string, _ int, review int64, 
 
 func (w *world) MarkSeen(_ context.Context, _ string, comment int64) error {
 	w.done = append(w.done, fmt.Sprint("seen ", comment))
+	if w.onSeen != nil {
+		w.onSeen()
+	}
 	return w.fail["MarkSeen"]
 }
 
@@ -402,6 +405,7 @@ func TestOnlyWhatIsNewIsReviewed(t *testing.T) {
 	w.expect(2, "during the review", "waiting", "")
 }
 
+// @relation(REV-045, scope=function)
 func TestClosedAndOpenedAgain(t *testing.T) {
 	w := started(t, "")
 	w.push(1, "x")
@@ -417,6 +421,81 @@ func TestClosedAndOpenedAgain(t *testing.T) {
 	w.push(1, "x") // the push is taken back
 	w.poll()
 	w.expect(1, "x", "waiting", "")
+}
+
+// What a person has asked for, and what has begun and only waits for its next attempt, is also finished after the merge.
+//
+// @relation(REV-045, scope=function)
+func TestClosedPullRequestKeepsSomeReviews(t *testing.T) {
+	w := started(t, "")
+	for number := range 3 {
+		w.push(number+1, "x")
+	}
+	w.poll()
+	w.say("@digger review", "mole")
+	w.spoken[0].Number = 2
+	w.now = w.now.Add(time.Hour)
+	job, err := w.store.Claim(ctx, w.now, time.Hour)
+	if err != nil || job == nil || job.Number != 1 {
+		t.Fatal(job, err)
+	}
+	if err := errors.Join(w.store.Paid(ctx, job.Lease, "", store.Used{Model: "m"}, store.Dollar, store.Place{}, []byte("x"), w.now), w.store.Retry(ctx, job.Lease, w.now.Add(time.Hour), "busy")); err != nil {
+		t.Fatal(err)
+	}
+	w.poll()
+	for i := range w.pulls {
+		w.pulls[i].Open = false
+	}
+	w.poll()
+	w.expect(1, "x", "waiting", "busy")
+	w.expect(2, "x", "waiting", "")
+	w.expect(3, "x", "skipped", closed)
+}
+
+// @relation(REV-054, scope=function)
+func TestListFollowsTheConversations(t *testing.T) {
+	w := started(t, "")
+	w.push(1, "x")
+	w.poll()
+	w.now = w.now.Add(time.Hour)
+	w.review(2)
+	again := func() *store.Post {
+		t.Helper()
+		post, err := w.store.NextPost(ctx, config.GitHub, w.now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return post
+	}
+	w.poll()
+	if again() != nil {
+		t.Error("the list is written again for nothing")
+	}
+	first := w.remarks[0].ID
+	for _, isClosed := range []bool{true, false} {
+		w.talks[first] = platform.Conversation{ID: w.talks[first].ID, Closed: isClosed}
+		w.poll()
+		if post := again(); post == nil || post.Job != w.latestReview() {
+			t.Fatalf("closed: %v, but the list stays as it is: %+v", isClosed, post)
+		}
+		if order, err := w.store.ClaimGuide(ctx, w.now, time.Hour); order != nil || err != nil {
+			t.Error("a model is asked for it", order, err)
+		}
+		w.written(w.latestReview(), 2)
+		w.poll()
+		if again() != nil {
+			t.Error("again and again")
+		}
+	}
+	if job, err := w.store.Claim(ctx, w.now.Add(time.Hour), time.Hour); job != nil || err != nil {
+		t.Error("another review", job, err)
+	}
+	w.pulls[0].Open = false
+	w.talks[first] = platform.Conversation{ID: w.talks[first].ID, Closed: true}
+	w.poll()
+	if again() != nil {
+		t.Error("also for a closed pull request")
+	}
 }
 
 // @relation(REV-020, REV-031, scope=function)
@@ -710,7 +789,7 @@ func TestNoteThatStaysDoesNotStartLooks(t *testing.T) {
 
 // Commands ------------------------------------------------------------------
 
-// @relation(REV-009, scope=function)
+// @relation(REV-009, REV-027, scope=function)
 func TestReviewOnCommand(t *testing.T) {
 	w := started(t, "")
 	w.push(1, "1234567890abcdef")
@@ -803,6 +882,22 @@ func TestCommandIsRepeatedAfterAFailure(t *testing.T) {
 		w.poll()
 		w.wrote("seen 1000", "is ordered")
 	}
+}
+
+// @relation(REV-043, scope=function)
+func TestCommandIsMarkedBeforeItIsCarriedOut(t *testing.T) {
+	w := started(t, "")
+	w.push(1, "x", func(p *platform.Pull) { p.Draft = true })
+	w.say("Is this right?", "mole")
+	w.say("@digger review", "mole")
+	w.onSeen = func() {
+		if w.latest(1) != nil {
+			t.Error("the review is ordered already")
+		}
+	}
+	w.poll()
+	w.expect(1, "x", "waiting", "")
+	w.wrote("seen 1001", "is ordered")
 }
 
 // @relation(REV-022, scope=function)

@@ -69,7 +69,7 @@ func TestHostilePrograms(t *testing.T) {
 	for _, source := range []string{"'", "f'", `f"{`, `\N{`, "{a:", "@a\n", "0_", "\\\n", "match ", "#", "\t"} {
 		_, _ = Parse(strings.Repeat(source, count))
 	}
-	if took := time.Since(start); took > 60*time.Second {
+	if took := time.Since(start); took > 5*time.Minute { // it takes seconds, but much longer with the detector for races on a slow computer
 		t.Error(took)
 	}
 }

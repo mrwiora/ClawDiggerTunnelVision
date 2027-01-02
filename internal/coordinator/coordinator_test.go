@@ -4,12 +4,14 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/config"
@@ -226,4 +228,50 @@ func TestChecksEndInAQuietRepository(t *testing.T) {
 			}
 		})
 	}
+}
+
+// growing is a keyring that has one more repository at every look.
+type growing struct{ looks atomic.Int64 }
+
+func (g *growing) Repositories(context.Context) ([]platform.Installed, error) {
+	found := []platform.Installed{}
+	for number := range g.looks.Add(1) {
+		found = append(found, platform.Installed{Number: number + 1, Name: fmt.Sprintf("a/r%d", number+1)})
+	}
+	return found, nil
+}
+
+// The list is asked for at the start and then again and again, without anybody who looks at the web page.
+//
+// @relation(REV-085, scope=function)
+func TestNewRepositoriesAreFound(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "x.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer s.Close()
+		keys := &growing{}
+		settings := config.Settings{URL: "https://github.com", Limits: config.Limits{MonthStartsOn: 1}}
+		c := New(settings, s, Outside{Platform: &hub{}, Keys: keys, Now: time.Now})
+		ctx, stop := context.WithCancel(t.Context())
+		ended := make(chan struct{})
+		go func() { c.search(ctx); close(ended) }()
+		for look := 1; look <= 3; look++ {
+			time.Sleep(time.Second)
+			synctest.Wait()
+			all, err := s.AllKnown(t.Context(), settings.URL)
+			if err != nil || len(all) != look || keys.looks.Load() != int64(look) {
+				t.Error(look, keys.looks.Load(), all, err)
+			}
+			for _, one := range all {
+				if one.IsActive() {
+					t.Error("something happens in", one.Name)
+				}
+			}
+			time.Sleep(searchPoll - time.Second)
+		}
+		stop()
+		<-ended
+	})
 }

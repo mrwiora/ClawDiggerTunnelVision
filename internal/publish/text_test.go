@@ -7,18 +7,20 @@ import (
 	"fmt"
 	"os"
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
 	"unicode/utf8"
 
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/config"
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/openssf"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/platform"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/store"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/texts"
 )
 
-// The cases are from tests/test_go_publish.py.
+// cases were written by the last version in Python. They are fixed examples now and must not change.
 func cases[T any](t *testing.T, name string, least int) (found []T) {
 	t.Helper()
 	data, err := os.ReadFile("testdata/" + name + ".json")
@@ -40,7 +42,7 @@ func kept(text string) string {
 	return text
 }
 
-func TestSafeAsInPython(t *testing.T) {
+func TestSafeAsRecorded(t *testing.T) {
 	for i, one := range cases[struct {
 		Times                              int
 		Text, Safe, Line, Cell, Code, HTML string
@@ -82,7 +84,7 @@ type recorded struct {
 	Confidence []bool `json:"confidential"`
 }
 
-func TestReviewsAsInPython(t *testing.T) {
+func TestReviewsAsRecorded(t *testing.T) {
 	const pull, repository = "https://github.com/a/b/pull/5", "https://github.com/a/b"
 	for i, one := range cases[recorded](t, "reviews", 30) {
 		say, review := texts.New(one.Language, one.Known), one.Review
@@ -160,7 +162,7 @@ func TestReviewsAsInPython(t *testing.T) {
 	}
 }
 
-func TestChecksAsInPython(t *testing.T) {
+func TestChecksAsRecorded(t *testing.T) {
 	now := time.Unix(1_000_000, 0)
 	for i, one := range cases[struct {
 		Language string
@@ -182,4 +184,92 @@ func TestChecksAsInPython(t *testing.T) {
 			t.Errorf("%d %+v:\n got %+v\nwant %+v", i, one.Row, got, one.Check)
 		}
 	}
+}
+
+// @relation(REV-055, REV-089, scope=function)
+func TestWaitingReviewSaysHowLong(t *testing.T) {
+	now := time.Unix(1_000_000, 0)
+	const start = "`@digger review`"
+	for _, one := range []struct {
+		ready       time.Duration
+		reason      string
+		attempts    int
+		title, text string
+	}{
+		{5 * time.Minute, "", 0, "The review starts in about 5 min", "It starts by itself."}, {time.Second, "", 0, "The review starts in about 1 min", "It starts by itself."},
+		{11 * time.Minute, "", 0, "The review starts in about 15 min", "It starts by itself."}, {5 * time.Hour, store.LimitMark + "0.10 $ are left", 0, "Next attempt in about 5 h", "0.10 $ are left"},
+		{2 * time.Minute, "secret", 1, "Next attempt in about 2 min", "An attempt failed. The next one starts by itself."},
+		{0, "", 0, "The review has been waiting for 1 min", "It starts by itself."}, {-7 * time.Minute, "", 0, "The review has been waiting for 7 min", "It starts by itself."},
+		{-26 * time.Hour, "", 0, "The review has been waiting for 26 h", "It starts by itself."},
+		{5 * time.Minute, store.Conflict, 0, "The review waits until the merge conflict is resolved", "Then it starts by itself."},
+		{-time.Minute, store.Conflict, 1, "The review waits until the merge conflict is resolved", "Then it starts by itself."},
+	} {
+		got := check(store.Shown{State: "waiting", Ready: now.Add(one.ready), Reason: one.reason, Attempts: one.attempts}, texts.New("English", nil), now, "@digger review")
+		if want := (platform.Check{Status: "queued", Title: one.title, Summary: one.text + " " + start + " starts it at once."}); *got != want {
+			t.Errorf("%+v instead of %+v", *got, want)
+		}
+	}
+}
+
+// @relation(REV-056, scope=function)
+func TestProgressOfARunningReview(t *testing.T) {
+	const steps = `"steps":["Static analysers","Counter-check","Write the guide and the result"]`
+	show := func(state, progress string) *platform.Check {
+		return check(store.Shown{State: state, Post: map[string]string{"done": "waiting"}[state], Progress: "{" + steps + "," + progress + "}"}, texts.New("English", nil), time.Now(), "")
+	}
+	const end = "The result comes into the pull request."
+	for _, one := range []struct{ state, progress, title, summary string }{
+		{"running", `"done":0,"found":[],"dropped":[],"decided":false`, "Step 1 of 3: Static analysers", "- ▶️ **Static analysers**\n- ▫️ Counter-check\n- ▫️ Write the guide and the result\n\n"},
+		{"running", `"done":1,"found":["Real @all","Wrong"],"dropped":[],"decided":false`, "Step 2 of 3: Counter-check",
+			"- ✅ Static analysers\n- ▶️ **Counter-check**\n- ▫️ Write the guide and the result\n\n**Candidates so far, before the counter-check: 2**\n\n- Real @\u200ball\n- Wrong\n\n"},
+		{"done", `"done":2,"found":["Real"],"dropped":["Wrong"],"decided":true`, "Step 3 of 3: Write the guide and the result",
+			"- ✅ Static analysers\n- ✅ Counter-check\n- ▶️ **Write the guide and the result**\n\n**Candidates: 2, dropped: 1**\n\n- Real\n- ~~Wrong~~ · dropped\n\n"},
+	} {
+		if got, want := show(one.state, one.progress), (platform.Check{Status: "in_progress", Title: one.title, Summary: one.summary + end}); *got != want {
+			t.Errorf("%+v\ninstead of\n%+v", *got, want)
+		}
+	}
+}
+
+// @relation(REV-112, scope=function)
+func TestCheckNamesTheFaultyLine(t *testing.T) {
+	got := check(store.Shown{State: "refused", Reason: ".clawdigger.yml, line 2: expected true or false"}, texts.New("English", nil), time.Now(), "")
+	if want := (platform.Check{Status: "completed", Conclusion: "neutral", Title: "No review", Summary: ".clawdigger.yml, line 2: expected true or false"}); *got != want {
+		t.Errorf("%+v", *got)
+	}
+}
+
+// @relation(REV-135, scope=function)
+func TestCriteriaStandInTheIssue(t *testing.T) {
+	review := &Review{Criteria: []Criterion{{Name: "license", State: "met", Files: []string{"LICENSE"}}, {Name: "fuzzing", State: "missing", Note: "fuzzing"}, {Name: "branches", State: "unknown", Note: "branches"}}}
+	text := wholeIssue(review, "M", nil, "https://github.com/a/b", texts.New("English", nil))
+	for name, sign := range map[string]string{"license": "✅ " + openssf.States["met"] + " | `LICENSE` |", "fuzzing": "❌ " + openssf.States["missing"] + " | " + openssf.Notes["fuzzing"],
+		"branches": "❔ " + openssf.States["unknown"] + " | " + openssf.Notes["branches"]} {
+		if row := "| " + openssf.Names[name] + " | " + sign; !strings.Contains(text, row) {
+			t.Errorf("no %q in %s", row, text)
+		}
+	}
+	if _, pending := result(entries(review, 1, nil, nil, nil, nil)); pending != 0 || !strings.Contains(text, "Findings: 0. Clean code remarks: 0.") {
+		t.Error("a criterion counts as a finding", text)
+	}
+}
+
+// effects are signs with an effect on GitHub: HTML, links, mentions and references.
+var effects = regexp.MustCompile(`[<>\[\]\\]|@\w|(?:^|[^&])#\w`)
+
+// @relation(DEL-007, scope=function)
+func FuzzSafe(f *testing.F) {
+	for _, text := range []string{"@mole fixes #12 <img src=x onerror=y> [a](http://b) ![c](d)", "a ``` b\n``` <b>", "`@a` @b\r\n\\# x", "\u200b@\u200bx &#64;y"} {
+		f.Add(text)
+	}
+	f.Fuzz(func(t *testing.T, text string) {
+		found := safe(text)
+		// Code keeps its signs, so this only holds without it. "&#91;" is a sign without an effect.
+		if !strings.Contains(text, "`") && effects.MatchString(found) {
+			t.Errorf("%q has an effect in %q", effects.FindString(found), found)
+		}
+		if !utf8.ValidString(found) {
+			t.Error("no text")
+		}
+	})
 }

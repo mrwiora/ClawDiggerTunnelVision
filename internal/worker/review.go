@@ -176,7 +176,7 @@ func (r *review) ask(ctx context.Context) error {
 
 // read gets the settings and rules from the target branch, so that a change cannot decide about its own review.
 //
-// @relation(REV-018, REV-105, scope=function)
+// @relation(REV-018, REV-105, REV-112, scope=function)
 func (r *review) read(ctx context.Context, repository *mirror.Repository) error {
 	file, text, found, overruled := config.Files[0], "", false, ""
 	for _, path := range config.Files {
@@ -217,6 +217,8 @@ func (r *review) read(ctx context.Context, repository *mirror.Repository) error 
 }
 
 // decide what stays the same until the end of the review.
+//
+// @relation(REV-037, REV-038, REV-115, scope=function)
 func (r *review) decide() error {
 	w, job := r.worker, r.job
 	if r.begun {

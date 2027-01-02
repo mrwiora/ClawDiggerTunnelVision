@@ -28,6 +28,7 @@ func archive(t *testing.T, names ...string) []byte {
 	return out.Bytes()
 }
 
+// @relation(REV-079, scope=function)
 func TestRefresh(t *testing.T) {
 	status, body, marks := 200, archive(t, "db/crates/a/RUSTSEC-1.md"), []string{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

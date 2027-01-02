@@ -8,6 +8,7 @@ import (
 
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/config"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/platform"
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/report"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/texts"
 )
 
@@ -167,6 +168,7 @@ func guideBlocks(review *Review, described *Described, t texts.Texts) (blocks []
 	return blocks
 }
 
+// @relation(REV-114, scope=function)
 func reports(review *Review, t texts.Texts) string {
 	head := make([]string, 0, 5)
 	for _, name := range []string{"Analyser", "Files", "State", "Messages", "Confirmed"} {
@@ -180,11 +182,14 @@ func reports(review *Review, t texts.Texts) string {
 				confirmed++
 			}
 		}
-		state := one.State
-		if state == "ran" || state == "not installed" {
+		tool, state := one.Tool, one.State
+		if state == "ran" || state == "not installed" || state == report.LeftOut {
 			state = t.Say(state)
 		}
-		rows = append(rows, fmt.Sprintf("| %s | %d | %s | %d | %d |", cell(one.Tool), one.Files, cell(state), len(one.Messages), confirmed))
+		if tool == report.Deleted {
+			tool = t.Say(tool)
+		}
+		rows = append(rows, fmt.Sprintf("| %s | %d | %s | %d | %d |", cell(tool), one.Files, cell(state), len(one.Messages), confirmed))
 	}
 	return strings.Join(rows, "\n")
 }

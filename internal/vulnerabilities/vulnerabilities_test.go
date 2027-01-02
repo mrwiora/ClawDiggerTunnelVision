@@ -31,8 +31,10 @@ type call struct {
 	Error  string
 }
 
-// The cases are from tests/test_go_analysers.py.
-func TestAsInPython(t *testing.T) {
+// The last version in Python wrote down the cases in testdata. They are fixed examples now and must not change.
+//
+// @relation(REV-078, REV-079, scope=function)
+func TestAsRecorded(t *testing.T) {
 	cases := recipe.Cases[[]struct {
 		Recipe []struct {
 			Files []struct {
@@ -66,7 +68,7 @@ func TestAsInPython(t *testing.T) {
 	}
 	folder, names := recipe.Build(t, commits)
 	if !slices.Equal(names, cases[0].Names) {
-		t.Fatal("other commits than in Python")
+		t.Fatal("other commits than in the cases")
 	}
 	if all := []string{Known, Unsound, Fixed, NotFixed, OnlyOn, OtherNames}; !slices.Equal(all, cases[0].Texts) {
 		t.Error(all)
@@ -111,12 +113,12 @@ func refresh(day string) func(context.Context, string) (string, error) {
 	}
 }
 
-// answers as in Python, if the questions are the same.
+// answers of the case, if the questions are the same.
 func answers(t *testing.T, calls *[]call) analysers.CheckFunc {
 	t.Helper()
 	return func(_ context.Context, number int, files map[string][]byte) ([]analysers.Row, error) {
 		if len(*calls) == 0 {
-			t.Fatal("one call more than in Python")
+			t.Fatal("one call more than in the cases")
 		}
 		next := (*calls)[0]
 		*calls = (*calls)[1:]

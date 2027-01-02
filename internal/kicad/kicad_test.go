@@ -18,7 +18,8 @@ import (
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/snapshot"
 )
 
-// kept is the form in which tests/test_go_kicad.py writes down long texts.
+// kept is the form in which the cases in testdata have long texts. The last version in Python wrote them down. They are fixed examples
+// now and must not change.
 func kept(text string) string {
 	if count := utf8.RuneCountInString(text); count > 250 {
 		return fmt.Sprintf("%d %x", count, sha256.Sum256([]byte(text)))
@@ -46,7 +47,7 @@ func same(t *testing.T, number int, got, want string) {
 	}
 }
 
-func TestRandomFilesAsInPython(t *testing.T) {
+func TestRandomFilesAsRecorded(t *testing.T) {
 	cases := recipe.Cases[[]struct {
 		Letters         string
 		Words           []string
@@ -91,7 +92,7 @@ func (p pieces) text() string {
 	return out.String()
 }
 
-func TestFilesAsInPython(t *testing.T) {
+func TestFilesAsRecorded(t *testing.T) {
 	for i, one := range recipe.Cases[[]struct {
 		Path, Said string
 		Old, New   pieces
@@ -113,7 +114,7 @@ func shown(paths []string) []string {
 	return found
 }
 
-func TestChangesAsInPython(t *testing.T) {
+func TestChangesAsRecorded(t *testing.T) {
 	cases := recipe.Cases[struct {
 		Recipe  []recipe.Commit
 		Names   []string
@@ -132,7 +133,7 @@ func TestChangesAsInPython(t *testing.T) {
 	}](t, "testdata/changes.json")
 	folder, names := recipe.Build(t, cases.Recipe)
 	if !reflect.DeepEqual(names, cases.Names) {
-		t.Fatal("other commits than in Python")
+		t.Fatal("other commits than in the cases")
 	}
 	must := func(err error) {
 		t.Helper()
@@ -182,7 +183,7 @@ func TestChangesAsInPython(t *testing.T) {
 	}
 }
 
-func TestNumbersAndTextsAsInPython(t *testing.T) {
+func TestNumbersAndTextsAsRecorded(t *testing.T) {
 	cases := recipe.Cases[struct {
 		Numbers   [][2]any
 		Distances string

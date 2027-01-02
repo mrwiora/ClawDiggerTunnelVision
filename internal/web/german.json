@@ -320,5 +320,7 @@
  "hard limit": "hartes Limit",
  "At a hard limit, a review that has begun waits as well.": "Bei einem harten Limit wartet auch ein begonnenes Review.",
  "access token": "Token",
- "The coordinator of the service does not answer. See the log.": "Der Koordinator des Dienstes antwortet nicht. Siehe Log."
+ "The coordinator of the service does not answer. See the log.": "Der Koordinator des Dienstes antwortet nicht. Siehe Log.",
+ "deleted files": "gelöschte Dateien",
+ "content not read, because the change is very large": "Inhalt nicht gelesen, weil die Änderung sehr groß ist"
 }

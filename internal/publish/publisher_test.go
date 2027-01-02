@@ -17,6 +17,7 @@ import (
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/platform"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/rights"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/store"
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/texts"
 )
 
 const (
@@ -220,6 +221,7 @@ func from(found Finding, job int64, number int) Finding {
 	return found
 }
 
+// @relation(REV-005, REV-007, REV-041, scope=function)
 func TestWritesAndFollowsPushes(t *testing.T) {
 	b := begin(t)
 	one, two, far := bug("one", "b.py", 1), bug("two", "b.py", 2), bug("far", "b.py", 900)
@@ -264,6 +266,7 @@ func TestWritesAndFollowsPushes(t *testing.T) {
 	}
 }
 
+// @relation(REV-007, REV-046, scope=function)
 func TestAfterAnInterruptionNothingStandsTwice(t *testing.T) {
 	b := begin(t)
 	first := b.reviewed("aaa", []Finding{bug("one", "b.py", 1), bug("far", "b.py", 900)})
@@ -317,6 +320,7 @@ func TestWhatThePlatformRefusesGoesIntoTheText(t *testing.T) {
 	}
 }
 
+// @relation(REV-118, scope=function)
 func TestWithoutTheRightToClose(t *testing.T) {
 	b := begin(t)
 	one := bug("one", "b.py", 1)
@@ -367,7 +371,7 @@ func TestForeignTextIsNoneOfOurs(t *testing.T) {
 	}
 }
 
-// @relation(REV-044, scope=function)
+// @relation(REV-044, REV-072, scope=function)
 func TestChecks(t *testing.T) {
 	b := begin(t)
 	ctx := t.Context()
@@ -569,4 +573,121 @@ func TestGuideOfAReviewWithoutTheModel(t *testing.T) {
 	b.calls, b.guide = 0, ""
 	b.reviewed("ddd", nil)
 	has("Only generated files or data are new.")
+}
+
+// @relation(REV-042, REV-046, scope=function)
+func TestListOfFindings(t *testing.T) {
+	b := begin(t)
+	first := b.reviewed("aaa", []Finding{bug("shown", "b.py", 1), bug("hidden", "b.py", 900), bug("elsewhere", "c.py", 7)})
+	b.write()
+	// Every finding in a changed file has a conversation, and the one on a line that the platform does not show says where it is.
+	if len(b.placed) != 2 || b.placed[0].Line+b.placed[1].Line != 1 {
+		t.Fatalf("%+v", b.placed)
+	}
+	far := b.placed[slices.IndexFunc(b.placed, func(one platform.Placed) bool { return one.Line == 0 })]
+	if far.Path != "b.py" || !strings.Contains(far.Text, "[line 900]("+url+"/a/b/blob/aaa/b.py#L900)") || !strings.Contains(far.Text, "Text of hidden") {
+		t.Errorf("%+v", far)
+	}
+	open, folded := "<details open><summary>", "<details><summary>"
+	list := b.reviews[0].Text
+	before, alone, _ := strings.Cut(list, "#### Without a comment of its own")
+	if !strings.Contains(alone, "`c.py`, line 7") || !strings.Contains(alone, "Text of elsewhere") || strings.Contains(alone, "Text of hidden") || strings.Contains(alone, "Text of shown") {
+		t.Error("another finding stands only in the text", alone)
+	}
+	for title, id := range map[string]int64{"shown": b.placed[0].ID + b.placed[1].ID - far.ID, "hidden": far.ID} {
+		if line := fmt.Sprintf(`alt="high" height="20" align="top"> [%s](%s/a/b/pull/5#discussion_r%d) · new`, title, url, id); !strings.Contains(before, line) {
+			t.Errorf("no %q in %s", line, before)
+		}
+	}
+	if !strings.Contains(before, "### "+resultSigns[Recommended]+" "+Recommended) || !strings.Contains(before, open+"<b>Open findings: 3</b>") || strings.Contains(before, folded) {
+		t.Error("the result or the open list is missing", before)
+	}
+	for _, one := range b.placed {
+		if !strings.Contains(one.Text, open) {
+			t.Error("an open finding is folded", one.Text)
+		}
+	}
+	b.reviewed("bbb", nil, Fixed{from(bug("shown", "b.py", 1), first, 0), "guarded"}, Fixed{from(bug("hidden", "b.py", 900), first, 1), ""}, Fixed{from(bug("elsewhere", "c.py", 7), first, 2), ""})
+	b.write()
+	if text := b.reviews[0].Text; !strings.Contains(text, NoneOpen) || !strings.Contains(text, folded+"<b>Done: 3</b>") || strings.Contains(text, open) {
+		t.Error(text)
+	}
+	for _, one := range b.placed {
+		if !strings.Contains(one.Text, folded) || strings.Contains(one.Text, open) {
+			t.Error("a fixed finding is unfolded", one.Text)
+		}
+	}
+}
+
+// @relation(REV-101, scope=function)
+func TestRemarkNamesItsPrinciple(t *testing.T) {
+	b := begin(t)
+	remark := func(title string, line int) Finding {
+		return Finding{Kind: "clean_code", Rule: "CC-RED-01", Severity: "none", Path: "b.py", Line: line, Title: title, Text: "x"}
+	}
+	b.reviewed("aaa", []Finding{remark("Twice", 1)})
+	b.write()
+	const page = home + "/blob/main/docs/clean-code.md#dry"
+	if text := b.placed[0].Text; !strings.Contains(text, `<b><a href="`+page+`">DRY</a>:</b> <b>Twice</b>`) {
+		t.Error(text)
+	}
+	if text := b.reviews[0].Text; !strings.Contains(text, "[DRY]("+page+"): [Twice](") {
+		t.Error(text)
+	}
+	issue := wholeIssue(&Review{Findings: []Finding{remark("Thrice", 2)}}, "M", nil, url+"/a/b", texts.New("German", nil))
+	if !strings.Contains(issue, `<b><a href="`+home+`/blob/main/docs/clean-code_de.md#dry">DRY</a>:</b> <b>Thrice</b>`) {
+		t.Error(issue)
+	}
+}
+
+// @relation(REV-014, scope=function)
+func TestCostStandsInTheComment(t *testing.T) {
+	b := begin(t)
+	if _, _, err := b.Store.Add(t.Context(), store.Order{Repository: b.repository(), Number: 5, Head: "aaa", Target: "base", Ready: b.now}, b.now); err != nil {
+		t.Fatal(err)
+	}
+	job, err := b.Store.Claim(t.Context(), b.now, time.Hour)
+	if err != nil || job == nil {
+		t.Fatal(job, err)
+	}
+	data, _ := json.Marshal(Review{Head: "aaa", Model: "claude-sonnet-5-6", Lines: 1234, Cost: 1.25, Usage: Usage{Input: 1000, CacheWrite: 200, CacheRead: 34_000, Output: 5678, Calls: 4}})
+	guide := `{"summary":"x","model":"claude-haiku-5-5","dollars":0.25,"usage":{"input":800,"output":22,"calls":1}}`
+	if err := b.Store.KeepReview(t.Context(), job.Lease, store.Review{Base: "base", Data: data, Settings: []byte("{}"), Guide: guide}, true, b.now); err != nil {
+		t.Fatal(err)
+	}
+	b.write()
+	if want := "Commit aaa, 1,234 reviewed lines, 1.50 $, 36,000 input tokens (34,000 from the cache), 5,700 output tokens, model `claude-sonnet-5-6`, `claude-haiku-5-5`."; !strings.Contains(b.comments[0].Text, want) {
+		t.Error(b.comments[0].Text)
+	}
+}
+
+// @relation(REV-054, scope=function)
+func TestListFollowsTheConversations(t *testing.T) {
+	b := begin(t)
+	if _, _, err := b.Store.Add(t.Context(), store.Order{Repository: b.repository(), Number: 5, Head: "aaa", Target: "base", Ready: b.now}, b.now); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.ShowChecks(t.Context(), "a/b", b.repository(), false); err != nil || len(b.checks) != 1 {
+		t.Fatal(b.checks, err)
+	}
+	job := b.reviewed("aaa", []Finding{bug("one", "b.py", 1)})
+	shown := func(state, list, conclusion, title string) {
+		t.Helper()
+		b.write()
+		if text := b.reviews[0].Text; len(b.reviews) != 1 || !strings.Contains(text, state) || !strings.Contains(text, list) {
+			t.Errorf("no %q and %q in %s", state, list, text)
+		}
+		b.checks = nil
+		if err := b.ShowChecks(t.Context(), "a/b", b.repository(), false); err != nil || len(b.checks) != 1 || b.checks[0].Conclusion != conclusion || b.checks[0].Title != title {
+			t.Errorf("%+v %v instead of %s, %s", b.checks, err, conclusion, title)
+		}
+		if err := b.Store.WriteAgain(t.Context(), job, 0, false, b.now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	shown(Recommended, "Open findings: 1", "neutral", Recommended)
+	b.closed[b.placed[0].ID] = "mole"
+	shown(NoneOpen, "closed by `mole`", "success", NoneOpen)
+	delete(b.closed, b.placed[0].ID)
+	shown(Recommended, "Open findings: 1", "neutral", Recommended)
 }

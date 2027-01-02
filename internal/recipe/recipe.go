@@ -1,5 +1,5 @@
-// Package recipe builds small git repositories for tests. Python builds the same ones from the same recipe, with the same
-// commits, see tests/recipe.py. Nothing but tests uses it.
+// Package recipe builds small git repositories for tests. The same recipe always gives the same commits. Nothing but
+// tests uses it.
 package recipe
 
 import (
@@ -89,7 +89,7 @@ func quoted(path []byte) string {
 	return out.String()
 }
 
-// Cases reads what Python has written down.
+// Cases reads fixed examples from testdata. The last version in Python has written most of them down, so nobody can write them anew.
 func Cases[T any](t testing.TB, file string) T {
 	t.Helper()
 	var found T

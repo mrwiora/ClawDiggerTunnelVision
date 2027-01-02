@@ -42,6 +42,15 @@ func planned(s *snapshot.Snapshot, settings *config.Review, earlier []review.Fin
 	if p.change, err = review.Readable(p.snapshot, settings); err != nil {
 		return nil, err
 	}
+	omitted, err := p.change.Snapshot.OmittedFiles(review.Context) // nobody may approve what the model has not seen
+	if err != nil {
+		return nil, err
+	}
+	for _, name := range shown(omitted) {
+		if !slices.Contains(p.Unread, name) {
+			p.Unread = append(p.Unread, name)
+		}
+	}
 	p.Lines, err = p.change.Size()
 	return p, err
 }

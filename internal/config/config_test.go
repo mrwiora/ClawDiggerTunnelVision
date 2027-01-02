@@ -9,8 +9,12 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/model"
 )
 
 const good = "github: {app_id: 7, private_key_file: /k}\nanthropic: {api_key_file: /m}\nrepositories: [a/b, c/D]\n"
@@ -21,7 +25,8 @@ type oneCase struct {
 	Settings any
 }
 
-// compare what Go has found with what the Python service says, see tests/test_go_settings.py.
+// compare what was found with a case. The cases in testdata were written by the last version in Python. They are fixed examples now and
+// must not change.
 func compare(t *testing.T, one oneCase, found any, err error) {
 	t.Helper()
 	switch {
@@ -52,7 +57,7 @@ func compare(t *testing.T, one oneCase, found any, err error) {
 			}
 			for name := range got.(map[string]any) {
 				if _, known := want.(map[string]any)[name]; !known {
-					t.Errorf("%s is unknown in Python", name)
+					t.Errorf("%s is not in the cases", name)
 				}
 			}
 		}
@@ -67,7 +72,7 @@ func clean(value any) any {
 	return value
 }
 
-func TestReadsLikeThePythonService(t *testing.T) {
+func TestReadsAsRecorded(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join("testdata", "cases.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -110,7 +115,7 @@ func TestOnlyForTheBroker(t *testing.T) {
 	}
 }
 
-func TestFilesThatPythonNeverSees(t *testing.T) {
+func TestFilesWithoutACase(t *testing.T) {
 	for name, text := range map[string]string{
 		"too long": good + strings.Repeat("#", maxFile), "no UTF-8": good + "# \xff", "deep": strings.Repeat("[", 20_000),
 		"alias as a repository": good + "x: &x [a/b]\npublish: *x\n",
@@ -186,6 +191,172 @@ func TestOwnRules(t *testing.T) {
 	down := errors.New("down")
 	if _, err := review.WithOwnRules(func(string) (string, bool, error) { return "", false, down }); !errors.Is(err, down) {
 		t.Error(err)
+	}
+}
+
+// @relation(REV-016, REV-109, scope=function)
+func TestChoiceOfModels(t *testing.T) {
+	found, err := Parse(good + "review: {model: claude-sonnet-5-5}\ndeep: {model: claude-opus-5-5}\nguide: {model: claude-sonnet-5-6}\n")
+	if err != nil || found.Review.Model != "claude-sonnet-5-5" || found.DeepModel != "claude-opus-5-5" || found.GuideModel != "claude-sonnet-5-6" {
+		t.Error(found.Review.Model, found.DeepModel, found.GuideModel, err)
+	}
+	defaults, _ := Parse(good)
+	for _, name := range slices.Concat(model.Names, model.Small, []string{"claude-next-9", "gpt"}) {
+		found, err := Parse(good + fmt.Sprintf("models: [%[1]s, %[2]s]\nreview: {model: %[1]s}\ndeep: {model: %[1]s}\nguide: {model: %[1]s}\n", name, defaults.Review.Model))
+		if err != nil {
+			t.Error(name, err)
+			continue
+		}
+		large, guide := slices.Contains(model.Names, name), slices.Contains(slices.Concat(model.Names, model.Small), name)
+		for _, one := range []struct {
+			what, got, otherwise string
+			possible             bool
+		}{{"review", found.Review.Model, defaults.Review.Model, large}, {"deep", found.DeepModel, defaults.DeepModel, large}, {"guide", found.GuideModel, defaults.GuideModel, guide}} {
+			if want := map[bool]string{true: name, false: one.otherwise}[one.possible]; one.got != want {
+				t.Errorf("%s: %s instead of %s", one.what, one.got, want)
+			}
+			if cost, err := model.Cost(one.got, model.Usage{Output: 1000}, false); cost <= 0 || err != nil {
+				t.Errorf("%s has no price, so it does not count for the limits: %v", one.got, err)
+			}
+		}
+		if slices.Contains(found.Models, name) != large || len(found.Unknown) == 0 != large {
+			t.Error(name, found.Models, found.Unknown)
+		}
+	}
+}
+
+// What only the installation decides stays as it is, whatever stands in the file of a repository.
+//
+// @relation(REV-111, scope=function)
+func TestRepositoryOnlyNarrows(t *testing.T) {
+	base, err := Parse(good + "models: [claude-sonnet-5-6, claude-opus-5-5]\nlimits: {week: 5, hard: [week]}\npeople: {allow: [7], block: [troll]}\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, _ := json.Marshal(base)
+	plain, _ := base.ForRepository(Files[0], "")
+	for _, entry := range []string{"limits: {week: 1000}", "limits: {hard: []}", "people: {allow: [1]}", "people: {commands: [outside]}", "people: {block: []}", "models: [claude-fable-5-2]", "deep: {model: claude-fable-5-2}",
+		"publish: [c/D]", "repositories: [x/y]", "web: {open_to_everyone: true}"} {
+		found, err := base.ForRepository(Files[0], entry)
+		if err != nil || len(found.Unknown) != 1 {
+			t.Errorf("%s: %v %v", entry, found.Unknown, err)
+			continue
+		}
+		if found.Unknown = plain.Unknown; !reflect.DeepEqual(found, plain) {
+			t.Errorf("%s has an effect: %+v", entry, found)
+		}
+	}
+	for name, allowed := range map[string]bool{"claude-sonnet-5-6": true, "claude-opus-5-5": true, "claude-opus-5-6": false, "claude-fable-5-2": false} {
+		if found, err := base.ForRepository(Files[0], "model: "+name); (err == nil) != allowed || allowed && found.Model != name {
+			t.Error(name, found.Model, err)
+		}
+	}
+	if found, err := base.ForRepository(Files[0], "enabled: false"); err != nil || found.Enabled {
+		t.Error("a repository cannot switch the reviews off", err)
+	}
+	if after, _ := json.Marshal(base); string(before) != string(after) {
+		t.Error("a repository has changed the settings of the installation")
+	}
+}
+
+// @relation(REV-112, scope=function)
+func TestErrorNamesTheFileAndTheLine(t *testing.T) {
+	base, _ := Parse(good)
+	for text, want := range map[string]string{"language: German\nenabled: 1\n": "line 2: expected true or false", "effort: high\n\nbatch: outside\n": "line 3: ", "ignore: [\n": "line ",
+		"clean_code:\n  principles: []\n": "line 2: "} {
+		for _, file := range Files {
+			if _, err := base.ForRepository(file, text); err == nil || !strings.HasPrefix(err.Error(), file+", "+want) {
+				t.Errorf("%q: %v", text, err)
+			}
+		}
+	}
+}
+
+// @relation(REV-035, scope=function)
+func TestGitHubServer(t *testing.T) {
+	for given, want := range map[string]string{"": "https://github.com", ", url: https://git.example.com": "https://git.example.com", ", url: 'https://git.example.com:8443'": "https://git.example.com:8443",
+		", url: http://git.example.com": "", ", url: https://git.example.com/x": "", ", url: https://u@git.example.com": ""} {
+		if found, err := Parse(strings.Replace(good, "/k}", "/k"+given+"}", 1)); found.URL != want || (err == nil) != (want != "") {
+			t.Errorf("%q: %q %v", given, found.URL, err)
+		}
+	}
+}
+
+// @relation(REV-060, REV-107, REV-134, scope=function)
+func TestAdditionalRules(t *testing.T) {
+	base, _ := Parse(good)
+	own, err := Parse(good + "review: {rules: [kicad]}\n")
+	if err != nil || !slices.Equal(own.Review.Rules, []string{"kicad"}) {
+		t.Error(own.Review.Rules, err)
+	}
+	all := strings.Join(Packs, ", ")
+	for file, want := range map[string][]string{"": {"openssf"}, "rules: []": {}, "rules: [" + all + "]": Packs, "rules: [vhdl, embedded]": {"vhdl", "embedded"}} {
+		if found, err := base.ForRepository(Files[0], file); err != nil || !slices.Equal(found.Rules, want) {
+			t.Errorf("%q: %v %v", file, found.Rules, err)
+		}
+	}
+	for _, name := range Packs {
+		if found, err := own.ForRepository(Files[0], "rules: ["+name+"]"); err != nil || !slices.Equal(found.Rules, []string{name}) {
+			t.Error(name, found.Rules, err)
+		}
+	}
+	if found, err := Parse(good + "review: {rules: []}\n"); err != nil || len(found.Review.Rules) != 0 {
+		t.Error("the installation cannot switch off what is on by default", found.Review.Rules, err)
+	}
+}
+
+// @relation(REV-133, REV-140, scope=function)
+func TestChecksOfRequirementsAreOff(t *testing.T) {
+	base, _ := Parse(good)
+	if base.Review.CheckStatus || base.Review.CheckScope {
+		t.Error("they are on without a setting")
+	}
+	found, err := base.ForRepository(Files[0], "requirements:\n  status: {enabled: true, agreed: [Ready]}\n  scope: {enabled: true, max_uids: 1, max_places: 2, long_function: 3, min_block: 4, min_share: 5}\n")
+	if err != nil || !found.CheckStatus || !slices.Equal(found.StatusNames.Agreed, []string{"Ready"}) || !slices.Equal(found.StatusNames.Verified, []string{"Verified"}) ||
+		!found.CheckScope || found.ScopeLimits != (ScopeLimits{1, 2, 3, 4, 5}) {
+		t.Errorf("%+v %v", found, err)
+	}
+}
+
+// @relation(REV-037, REV-113, scope=function)
+func TestGroupsByDefault(t *testing.T) {
+	base, _ := Parse(good)
+	maintainers := []string{"maintainers"}
+	if !slices.Equal(base.Authors, maintainers) || !slices.Equal(base.Commands, maintainers) || !slices.Equal(base.Deep, maintainers) || len(base.Allow) != 0 {
+		t.Error("more people are authorised than maintainers", base.Authors, base.Commands, base.Deep, base.Allow)
+	}
+	if !slices.Equal(base.Review.Batch, []string{"outside"}) {
+		t.Error("reviews for these people use the Batch API:", base.Review.Batch)
+	}
+	if found, err := base.ForRepository(Files[0], "batch: [maintainers, collaborators]"); err != nil || !slices.Equal(found.Batch, []string{"maintainers", "collaborators"}) {
+		t.Error(found.Batch, err)
+	}
+}
+
+// @relation(REV-101, scope=function)
+func TestEveryPrincipleIsExplained(t *testing.T) {
+	for _, file := range []string{"clean-code.md", "clean-code_de.md"} {
+		data, err := os.ReadFile(filepath.Join("..", "..", "docs", file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		text, explained := string(data), []string{}
+		for _, match := range regexp.MustCompile(`(?m)^## (.+)$`).FindAllStringSubmatch(text, -1) {
+			explained = append(explained, match[1])
+		}
+		if !slices.Equal(slices.Sorted(slices.Values(explained)), slices.Sorted(slices.Values(Principles))) {
+			t.Errorf("%s explains %v", file, explained)
+		}
+		for _, name := range Principles {
+			if !strings.Contains(text, "| ["+name+"](#"+strings.ToLower(name)+") |") || !strings.Contains(text, "| "+RuleOf(name)+" |") {
+				t.Errorf("%s: the table has no %s with its rule %s", file, name, RuleOf(name))
+			}
+		}
+	}
+	for _, one := range [][3]string{{"clean_code", "CC-RED-01", "DRY"}, {"clean_code", " CC-RED-01 Don't repeat yourself", "DRY"}, {"clean_code", "COR-01", ""}, {"clean_code", "", ""}, {"defect", "CC-RED-01", ""}} {
+		if got := PrincipleOf(one[0], one[1]); got != one[2] {
+			t.Errorf("%v: %q", one, got)
+		}
 	}
 }
 

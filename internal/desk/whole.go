@@ -148,6 +148,7 @@ func shown(dollars money.Money) money.Money {
 	return max(cent, (dollars+cent/2)/cent*cent)
 }
 
+// @relation(REV-076, scope=function)
 func (d *Desk) stopWhole(ctx context.Context, what Order) (string, int64, error) {
 	err := d.store.StopWhole(ctx, what.Number, what.AtOnce, d.now())
 	if errors.Is(err, store.ErrUnknown) {

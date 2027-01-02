@@ -17,8 +17,8 @@ import (
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/model"
 )
 
-// The cases are from tests/test_go_claude.py.
-func TestReadsStreamsAsPython(t *testing.T) {
+// The last version in Python wrote down the cases in testdata. They are fixed examples now and must not change.
+func TestReadsStreamsAsRecorded(t *testing.T) {
 	data, err := os.ReadFile("testdata/streams.json")
 	if err != nil {
 		t.Fatal(err)

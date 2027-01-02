@@ -174,6 +174,8 @@ wait_for_app() {  # only after the app was created here
 }
 
 start() {
+    # First the service, or it would lose its engines in the middle of a review.
+    docker compose stop service 2>/dev/null || true
     # Always new containers, because Compose does not notice other keys or settings. Reviews go on where they stopped.
     docker compose up --detach --remove-orphans --force-recreate
     # The broker only answers for repositories once the service has begun to work. An installation that is updated takes

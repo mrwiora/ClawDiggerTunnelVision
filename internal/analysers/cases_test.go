@@ -23,8 +23,8 @@ import (
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/snapshot"
 )
 
-// The cases of this file are from tests/test_go_analysers.py. Texts that can contain anything have one character for every
-// byte there, see recipe.
+// The last version in Python wrote down the cases in testdata. They are fixed examples now and must not change. Texts that
+// can contain anything have one character for every byte there, see recipe.
 
 func latin(text string) string {
 	var out strings.Builder
@@ -42,7 +42,7 @@ func latins(texts []string) []string {
 	return out
 }
 
-// kept is the form in which Python writes long texts.
+// kept is the form in which the cases have long texts.
 func kept(text string) string {
 	if size := utf8.RuneCountInString(text); size > 300 {
 		return fmt.Sprintf("%d %x", size, sha256.Sum256([]byte(text)))
@@ -64,7 +64,7 @@ func same(t *testing.T, name string, got any, want json.RawMessage) {
 	}
 }
 
-func TestOutputsAsInPython(t *testing.T) {
+func TestOutputsAsRecorded(t *testing.T) {
 	type output struct {
 		Number       int
 		Out, Problem string
@@ -113,7 +113,7 @@ func TestOutputsAsInPython(t *testing.T) {
 	}
 }
 
-func TestFilesAsInPython(t *testing.T) {
+func TestFilesAsRecorded(t *testing.T) {
 	cases := recipe.Cases[struct {
 		Applies, Analysers         [][]any
 		Commands                   [][]string
@@ -192,7 +192,7 @@ func TestFilesAsInPython(t *testing.T) {
 	}
 }
 
-func TestJobsAsInPython(t *testing.T) {
+func TestJobsAsRecorded(t *testing.T) {
 	cases := recipe.Cases[struct {
 		Job     string
 		Answers [][2]json.RawMessage
@@ -225,7 +225,7 @@ func TestJobsAsInPython(t *testing.T) {
 	}
 }
 
-func TestSyntaxAsInPython(t *testing.T) {
+func TestSyntaxAsRecorded(t *testing.T) {
 	for _, one := range recipe.Cases[[][4]any](t, "testdata/syntax.json") {
 		name, data := one[0].(string), []byte(recipe.Path(one[1].(string)))
 		var out strings.Builder
@@ -243,7 +243,8 @@ func TestSyntaxAsInPython(t *testing.T) {
 	}
 }
 
-func TestEmulationAsInPython(t *testing.T) {
+// @relation(REV-070, scope=function)
+func TestEmulationAsRecorded(t *testing.T) {
 	cases := recipe.Cases[[][2]any](t, "testdata/emulation.json")
 	sentence := cases[0][0].(string)
 	for _, one := range cases[1:] {
@@ -280,7 +281,8 @@ func archive(t *testing.T, entries ...string) []byte {
 	return out.Bytes()
 }
 
-func TestRustSecAsInPython(t *testing.T) {
+// @relation(REV-078, scope=function)
+func TestRustSecAsRecorded(t *testing.T) {
 	cases := recipe.Cases[struct {
 		List    []string
 		Entries json.RawMessage
@@ -373,7 +375,28 @@ func commits(t *testing.T, raw []struct {
 	return all
 }
 
-func TestReviewsAsInPython(t *testing.T) {
+// @relation(REV-060, REV-062, scope=function)
+func TestAnalysersOfAdditionalRulesHaveToBeSwitchedOn(t *testing.T) {
+	data := "x\n"
+	folder, names := recipe.Build(t, []recipe.Commit{{Files: []recipe.File{{Path: "a", Data: &data}}}, {Files: []recipe.File{{Path: "a.vhd", Data: &data}, {Path: "a.ino", Data: &data}}, Parents: []int{0}}})
+	s, err := snapshot.Open(t.Context(), folder, names[0], names[1], snapshot.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for packs, want := range map[string][]string{"": nil, "vhdl": {"ghdl a.vhd"}, "arduino embedded": {"cppcheck a.ino"}, "kicad": nil} {
+		var got []string
+		if _, err := Run(t.Context(), s, func(_ context.Context, number int, files map[string][]byte) ([]Row, error) {
+			for name := range files {
+				got = append(got, All[number].Name+" "+name)
+			}
+			return nil, nil
+		}, strings.Fields(packs)); err != nil || !slices.Equal(got, want) {
+			t.Errorf("%q: %v %v", packs, got, err)
+		}
+	}
+}
+
+func TestReviewsAsRecorded(t *testing.T) {
 	cases := recipe.Cases[[]struct {
 		Recipe []struct {
 			Files []struct {
@@ -399,7 +422,7 @@ func TestReviewsAsInPython(t *testing.T) {
 	}](t, "testdata/reviews.json")
 	folder, names := recipe.Build(t, commits(t, cases[0].Recipe))
 	if !slices.Equal(names, cases[0].Names) {
-		t.Fatal("other commits than in Python")
+		t.Fatal("other commits than in the cases")
 	}
 	for i, one := range cases[1:] {
 		options := snapshot.Options{Ignore: one.View.Ignore}
@@ -416,7 +439,7 @@ func TestReviewsAsInPython(t *testing.T) {
 		calls := one.Calls
 		made, err := Run(t.Context(), s, func(_ context.Context, number int, files map[string][]byte) ([]Row, error) {
 			if len(calls) == 0 {
-				t.Fatal("one call more than in Python")
+				t.Fatal("one call more than in the cases")
 			}
 			call := calls[0]
 			calls = calls[1:]

@@ -16,10 +16,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/config"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/platform"
 )
 
-// recorded is a call of the Python service with everything that it has asked GitHub, see tests/test_go_github.py.
+// recorded is a call with everything that it has to ask GitHub. The last version in Python wrote these down. They are fixed examples
+// now and must not change.
 type recorded struct {
 	Name      string
 	Arguments []json.RawMessage
@@ -188,16 +190,21 @@ func do(t *testing.T, c *Client, one recorded) (any, error) {
 	return nil, nil
 }
 
-func TestDoesTheSameAsThePythonService(t *testing.T) {
+func calls(t *testing.T) (found []recorded) {
+	t.Helper()
 	data, err := os.ReadFile("testdata/calls.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var calls []recorded
-	if err := json.Unmarshal(data, &calls); err != nil || len(calls) < 80 {
-		t.Fatal(len(calls), err)
+	if err := json.Unmarshal(data, &found); err != nil || len(found) < 80 {
+		t.Fatal(len(found), err)
 	}
-	for number, one := range calls {
+	return found
+}
+
+// @relation(REV-043, REV-113, REV-118, scope=function)
+func TestDoesWhatWasRecorded(t *testing.T) {
+	for number, one := range calls(t) {
 		t.Run(fmt.Sprintf("%d-%s", number, one.Name), func(t *testing.T) {
 			hub := &invented{t: t, one: one, answers: one.Answers}
 			c := NewClient("https://git.example.com", 42, hub)
@@ -237,6 +244,43 @@ func TestDoesTheSameAsThePythonService(t *testing.T) {
 				t.Errorf("%v\ninstead of\n%v", same, one.Result)
 			}
 		})
+	}
+}
+
+// @relation(REV-035, scope=function)
+func TestAddressesOfBothKindsOfServers(t *testing.T) {
+	for server, want := range map[string][2]string{config.GitHub: {"https://api.github.com/repos/Mole/dig.it", "https://api.github.com/graphql"},
+		"https://git.example.com:8443": {"https://git.example.com:8443/api/v3/repos/Mole/dig.it", "https://git.example.com:8443/api/graphql"}} {
+		hub := &invented{t: t, answers: []json.RawMessage{json.RawMessage(`{"id": 5, "full_name": "a/b"}`), json.RawMessage(`{"data": {}}`)}}
+		c := NewClient(server, 42, hub)
+		c.http.Transport = hub
+		_, err := c.Number(t.Context(), "Mole/dig.it")
+		if err = errors.Join(err, c.CloseConversation(t.Context(), "Mole/dig.it", "T1")); err != nil || len(hub.got) != 2 || hub.got[0].Address != want[0] || hub.got[1].Address != want[1] {
+			t.Errorf("%s: %v %v", server, hub.got, err)
+		}
+		if access, err := c.Access(t.Context(), "Mole/dig.it"); err != nil || access.Address != server+"/Mole/dig.it.git" {
+			t.Error(access.Address, err)
+		}
+	}
+}
+
+// The right to write code is only used for two things, whatever else was recorded.
+//
+// @relation(REV-041, scope=function)
+func TestOnlyTwoCallsWriteCode(t *testing.T) {
+	users := map[string]bool{}
+	for _, one := range calls(t) {
+		for _, sent := range one.Requests {
+			if sent.Token == "for-close" {
+				users[one.Name] = true
+			}
+		}
+		if slices.Contains(one.Denied, "close") {
+			users[one.Name] = true
+		}
+	}
+	if want := map[string]bool{"close_conversation": true, "propose_file": true}; !reflect.DeepEqual(users, want) {
+		t.Errorf("%v", users)
 	}
 }
 

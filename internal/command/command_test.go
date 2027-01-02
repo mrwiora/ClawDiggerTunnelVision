@@ -10,8 +10,8 @@ import (
 	"testing"
 )
 
-// The Python service has written these down, see tests/test_go_github.py.
-func TestReadsLikeThePythonService(t *testing.T) {
+// The last version in Python wrote down the cases in testdata. They are fixed examples now and must not change.
+func TestReadsAsRecorded(t *testing.T) {
 	data, err := os.ReadFile("testdata/cases.json")
 	if err != nil {
 		t.Fatal(err)

@@ -109,7 +109,7 @@ docker compose exec service /program status                    # Limits und Auft
 docker compose exec service /program show 12                   # Review zu Auftrag 12
 docker compose exec service /program review owner/name#34      # von Hand hinzufügen
 docker compose exec service /program review -force owner/name#34
-docker compose run --rm --no-deps --entrypoint clawdigger engine-1 analysers    # laufen alle Prüfer?
+docker compose run --rm --no-deps --entrypoint clawdigger-checkers checkers test    # laufen alle Prüfer?
 ```
 
 `-force` startet auch, wenn ein weiches [Limit](#limits) erreicht ist, und `-deep` liest die ganze Änderung mit dem
@@ -124,7 +124,7 @@ wird beides nur aus dem Ziel-Branch, nie aus dem Pull Request.
 Gibt es beide Dateien, zählt nur `.clawdigger.yml`, und aus der anderen wird nichts ergänzt. Der Guide im
 Pull Request und die Seite des Repositorys auf der Webseite weisen dann darauf hin.
 
-[`clawdigger_default.yml`](../clawdigger/clawdigger_default.yml) enthält alle Einstellungen mit ihren
+[`clawdigger_default.yml`](../internal/starter/clawdigger_default.yml) enthält alle Einstellungen mit ihren
 Vorgaben. Kopiere sie als `.clawdigger.yml` in dein Repository und ändere oder erweitere, was du
 brauchst. Was in der Datei steht, hat Vorrang vor `review` in `clawdigger.yml`. Lösche also Zeilen, über
 die die Installation entscheiden soll. Die Datei darf neuer sein als dein Dienst, siehe
@@ -188,7 +188,7 @@ rules:
 ```
 
 Eine Regel ist am besten eine Frage mit eigenem Kürzel. Befunde nennen dieses Kürzel. Nimm also eines,
-das die [Regeln von ClawDigger](../clawdigger/rules) nicht verwenden:
+das die [Regeln von ClawDigger](../internal/review/rules) nicht verwenden:
 
 ```markdown
 # Regeln für unsere API
@@ -589,7 +589,7 @@ kann sie nur pausieren. Die Auswahl steht in der Datenbank und bleibt bei einem 
 bekommt.
 
 Aktivierst du ein Repository ohne Einstellungsdatei, öffnet der Dienst **einen Pull Request**, der die
-Datei mit dem Inhalt von [`clawdigger_default.yml`](../clawdigger/clawdigger_default.yml) anlegt. Ihre
+Datei mit dem Inhalt von [`clawdigger_default.yml`](../internal/starter/clawdigger_default.yml) anlegt. Ihre
 Werte haben Vorrang vor `review` in `clawdigger.yml`. Schließt du ihn, öffnet der Dienst keinen
 weiteren. Dafür braucht die App *Contents* und *Pull requests: Read and write*. Ohne diese Rechte zeigt
 *Details* einen Link, um die Datei auf GitHub anzulegen, ebenso bei Repositories aus

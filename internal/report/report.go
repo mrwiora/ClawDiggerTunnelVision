@@ -6,6 +6,12 @@ import "strings"
 // Syntax is the name of the rule for an error that makes a whole file unreadable.
 const Syntax = "syntax"
 
+// Deleted is the name of a report about files whose content the model does not get, and LeftOut is its state.
+const (
+	Deleted = "deleted files"
+	LeftOut = "content not read, because the change is very large"
+)
+
 // Message of a tool about a line.
 type Message struct {
 	Tool string `json:"tool"`
