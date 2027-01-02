@@ -59,7 +59,7 @@ def installer(tmp_path: Path) -> Installer:
     return Installer(tmp_path)
 
 
-FIRST = ("a/b  a/c", "y", "5 20.5 80", "month", "short", "a long password 1", "sk-secret", "new", "n")
+FIRST = ("a/b  a/c", "y", "5 20.5 80", "month", "short", "a long password 1", "sk-secret", "", "new", "n")
 
 
 def test_first_installation(installer: Installer) -> None:
@@ -113,6 +113,35 @@ def test_limits_change_nothing_else(installer: Installer, amounts: str, hard: st
     after = yaml.safe_load(installer.text)
     assert {key: value for key, value in after.items() if key != "limits"} == {
         key: value for key, value in before.items() if key != "limits"}
-    installer.run("new", "y", command="app")
+    installer.run("", "new", "y", command="app")
     assert installer.settings()["github"]["url"] == "https://git.example.com"
-    assert "-close" in (installer.keys / "setup").read_text()
+    asked = (installer.keys / "setup").read_text()
+    assert "-close" in asked
+    assert "-public" not in asked
+
+
+def test_app_for_several_accounts(installer: Installer) -> None:
+    """@relation(REV-906, scope=function)"""
+    found = installer.run("a/b B-1/c", *FIRST[1:-3], "an.org", "Org-1  123", "new", "c", "b-1", "n")
+    assert found.returncode == 0, found.stderr
+    assert installer.settings()["github"] == {
+        "app_id": 4711, "private_key_file": "/run/secrets/github-app.pem", "accounts": ["Org-1", "123"]}
+    asked = (installer.keys / "setup").read_text()
+    assert "-owner b-1 -public" in asked
+    installer.run("new", "a", "n", command="app")  # the accounts stay
+    assert installer.settings()["github"]["accounts"] == ["Org-1", "123"]
+
+
+def test_accounts_change_nothing_else(installer: Installer) -> None:
+    """@relation(REV-906, scope=function)"""
+    installer.run(*FIRST)
+    path = installer.deploy / "clawdigger.yml"
+    path.write_text(installer.text.replace("github: {", "github: {url: 'https://git.example.com', "))
+    before = yaml.safe_load(installer.text)
+    for answer, accounts in (("x y-z", ["x", "y-z"]), ("null", ["null"]), ("", None)):
+        found = installer.run(answer, command="accounts")
+        assert found.returncode == 0, found.stderr
+        after = installer.settings()
+        assert after["github"].pop("accounts", None) == accounts
+        assert after == before
+    assert (installer.keys / "order").read_text().split()[-2:] == ["stop", "up"]

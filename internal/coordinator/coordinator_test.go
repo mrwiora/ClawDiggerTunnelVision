@@ -140,9 +140,14 @@ func TestChecksEndWithTheRepository(t *testing.T) {
 }
 
 // keyring knows the repositories of the GitHub App.
-type keyring struct{ found []platform.Installed }
+type keyring struct {
+	found          []platform.Installed
+	failed, others []string
+}
 
-func (k keyring) Repositories(context.Context) ([]platform.Installed, error) { return k.found, nil }
+func (k keyring) Repositories(context.Context) (platform.Listing, error) {
+	return platform.Listing{Found: k.found, Failed: k.failed, Others: k.others}, nil
+}
 
 // @relation(REV-903, scope=function)
 func TestEarlierVersionIsTakenOver(t *testing.T) {
@@ -164,7 +169,7 @@ func TestEarlierVersionIsTakenOver(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	c := New(settings, s, Outside{Platform: &hub{}, Keys: keyring{[]platform.Installed{{Number: 7, Name: "a/b"}}}, Now: time.Now})
+	c := New(settings, s, Outside{Platform: &hub{}, Keys: keyring{found: []platform.Installed{{Number: 7, Name: "a/b"}}}, Now: time.Now})
 	for range 2 { // the second time, nothing happens
 		if err := c.takeOver(ctx); err != nil {
 			t.Fatal(err)
@@ -233,12 +238,12 @@ func TestChecksEndInAQuietRepository(t *testing.T) {
 // growing is a keyring that has one more repository at every look.
 type growing struct{ looks atomic.Int64 }
 
-func (g *growing) Repositories(context.Context) ([]platform.Installed, error) {
+func (g *growing) Repositories(context.Context) (platform.Listing, error) {
 	found := []platform.Installed{}
 	for number := range g.looks.Add(1) {
 		found = append(found, platform.Installed{Number: number + 1, Name: fmt.Sprintf("a/r%d", number+1)})
 	}
-	return found, nil
+	return platform.Listing{Found: found}, nil
 }
 
 // The list is asked for at the start and then again and again, without anybody who looks at the web page.

@@ -28,6 +28,7 @@ deploy/install.sh
    - Should reviews be written into the pull requests, or only be shown on the web page?
    - Which password should the web page have? The user name is `admin`.
    - What is your API key for Claude? You do not see it while you type.
+   - Should it also work for other accounts, such as your organisations? If not, just press Enter.
    - Should it create the GitHub App now, or do you have one? For a new one: may ClawDigger also close its own
      conversations once a finding is fixed? If in doubt, say no.
 3. **It creates the GitHub App with you.** The next section shows the clicks.
@@ -49,8 +50,10 @@ into pull requests, the comment `@clawdigger review` starts one all the same. Wr
 
 The script waits about ten minutes for this step. If you need longer, run `deploy/install.sh check` afterwards.
 
-If you have an app already, enter its App ID and the path of its key file instead. You also need this if your repositories
-belong to several accounts, because the new app only works for one.
+If you have an app already, enter its App ID and the path of its key file instead.
+
+**Several accounts:** then the new app is public, because GitHub does not let other accounts install it otherwise. Install it
+in each of them. Strangers can install it, too, but ClawDigger [does nothing for them](installation.md#several-accounts).
 
 ## Why a GitHub App?
 
@@ -164,6 +167,7 @@ deploy/install.sh          # again after a change, builds and restarts
 deploy/install.sh check    # checks keys and permissions, costs nothing
 deploy/install.sh keys     # enter another API key for Claude
 deploy/install.sh limits   # change the limits for the cost
+deploy/install.sh accounts # let it work for other accounts, too, such as an organisation
 deploy/install.sh app      # create the GitHub App again, or use another one
 ```
 

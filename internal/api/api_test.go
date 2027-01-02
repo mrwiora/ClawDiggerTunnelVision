@@ -33,8 +33,8 @@ type world struct {
 	api    http.Handler
 }
 
-func (w *world) Repositories(context.Context) ([]platform.Installed, error) {
-	return []platform.Installed{{Number: 1, Name: "a/b"}, {Number: 2, Name: "a/Secret"}, {Number: 3, Name: "c/new"}}, nil
+func (w *world) Repositories(context.Context) (platform.Listing, error) {
+	return platform.Listing{Found: []platform.Installed{{Number: 1, Name: "a/b"}, {Number: 2, Name: "a/Secret"}, {Number: 3, Name: "c/new"}}}, nil
 }
 
 func (w *world) NewestCommit(context.Context, string, string) (string, error) { return "base", nil }

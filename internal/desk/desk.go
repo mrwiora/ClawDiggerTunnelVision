@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
@@ -38,7 +39,7 @@ type Platform interface {
 
 // Keys say in which repositories the GitHub App is installed.
 type Keys interface {
-	Repositories(ctx context.Context) ([]platform.Installed, error)
+	Repositories(ctx context.Context) (platform.Listing, error)
 }
 
 // Desk of the service.
@@ -60,6 +61,7 @@ type found struct {
 	mutex  sync.Mutex
 	at     time.Time // of the last one that worked
 	failed error
+	others []string // accounts that have installed the app, but are not in the settings
 }
 
 // Requests that each side can have at the same time. So a flood from one of them does not stop the other.
@@ -272,17 +274,21 @@ func (d *Desk) byID(ctx context.Context, id int64) (store.Known, error) {
 
 // Search for the repositories in which the GitHub App is installed.
 //
-// @relation(REV-085, scope=function)
+// @relation(REV-085, REV-906, scope=function)
 func (d *Desk) Search(ctx context.Context) error {
 	found, err := d.keys.Repositories(ctx)
 	if err == nil {
-		err = d.store.KeepInstalled(ctx, d.settings.URL, found, d.now())
+		err = d.store.KeepInstalled(ctx, d.settings.URL, found.Found, d.now(), found.Failed...)
 	}
 	d.found.mutex.Lock()
 	defer d.found.mutex.Unlock()
-	if d.found.failed = err; err == nil {
-		d.found.at = d.now()
+	if err == nil {
+		d.found.at, d.found.others = d.now(), found.Others
+		if len(found.Failed) > 0 {
+			err = fmt.Errorf("GitHub gave no complete answer about %s, see the log of the broker", strings.Join(found.Failed, ", "))
+		}
 	}
+	d.found.failed = err
 	return err
 }
 

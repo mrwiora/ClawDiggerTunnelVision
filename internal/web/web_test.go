@@ -34,6 +34,7 @@ type world struct {
 	page    http.Handler
 	cookie  string
 	problem error // of the search
+	others  []string
 	down    error // for everything else
 	hub     *httptest.Server
 	project *outside
@@ -41,8 +42,8 @@ type world struct {
 	asked   []string
 }
 
-func (w *world) Repositories(context.Context) ([]platform.Installed, error) {
-	return []platform.Installed{{Number: 1, Name: "a/b", Branch: "main"}, {Number: 2, Name: "c/d", Branch: "dev"}, {Number: 3, Name: "c/new", Branch: "main"}}, w.problem
+func (w *world) Repositories(context.Context) (platform.Listing, error) {
+	return platform.Listing{Found: []platform.Installed{{Number: 1, Name: "a/b", Branch: "main"}, {Number: 2, Name: "c/d", Branch: "dev"}, {Number: 3, Name: "c/new", Branch: "main"}}, Others: w.others}, w.problem
 }
 
 func (w *world) NewestCommit(context.Context, string, string) (string, error) { return "base", nil }
@@ -428,6 +429,9 @@ func TestOrders(t *testing.T) {
 	w.problem = errors.New("GitHub <b>sleeps")
 	post("/repositories", "action=search", 303)
 	w.has(w.get("/repositories"), "GitHub &lt;b&gt;sleeps")
+	w.problem, w.others = nil, []string{"org", "<b>x"}
+	post("/repositories", "action=search", 303)
+	w.has(w.get("/repositories"), "also installed by: org, &lt;b&gt;x. Their")
 
 	// A whole repository: the files are counted, and then somebody confirms the price.
 	post("/repositories/a/b", "action=deep", 303)

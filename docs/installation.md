@@ -22,6 +22,7 @@ deploy/install.sh          # again after a change, to build and restart
 deploy/install.sh keys     # enter another API key for Claude
 deploy/install.sh app      # create the GitHub App again, or use another one
 deploy/install.sh limits   # change the limits for the cost
+deploy/install.sh accounts # let it work for other accounts, too, such as an organisation
 deploy/install.sh check    # check keys and repositories, costs nothing
 ```
 
@@ -50,7 +51,7 @@ web address.
    | Repository security advisories | Read and write (optional, for possible security holes in a [whole repository](#review-of-a-whole-repository)) |
    | Metadata | Read-only (set by GitHub) |
 
-5. *Where can this GitHub App be installed?*: *Only on this account*.
+5. *Where can this GitHub App be installed?*: *Only on this account*, or *Any account* for [several accounts](#several-accounts).
 6. *Create GitHub App*. Note the *App ID* on the next page.
 7. *Credentials*, *Key pairs*, *New key*. The browser saves a `.pem` file. GitHub needs
    this key before the app can be installed.
@@ -570,6 +571,29 @@ open another one. For this, the app needs *Contents* and *Pull requests: Read an
 these rights, *Details* shows a link to create the file on GitHub, as for repositories
 from `clawdigger.yml` and those where nothing is written.
 
+### Several accounts
+
+One installation can work for several accounts, for example for you and your organisations. GitHub only lets an
+app that is **private** be installed by the account that owns it. So it takes three steps:
+
+1. Name the accounts, with `deploy/install.sh accounts` or in `clawdigger.yml`, and then restart `broker` and `service`:
+
+   ```yaml
+   github:
+     accounts: [my-organisation, another-one]
+   ```
+
+2. Make the app public: in its [settings](https://github.com/settings/apps), *Advanced*, *Make public*.
+3. Open `https://github.com/apps/NAME-OF-THE-APP/installations/new` and choose the organisation, then *Only select
+   repositories*. If you are not an owner of the organisation, GitHub asks one of them.
+
+After that, the repositories appear on the web page, where you [activate](#activate-repositories) them.
+
+**What does public mean?** Everybody on GitHub sees the name of the app and can install it. Your code, reviews and web
+page do not become public. ClawDigger only works for the accounts in the settings and for the owners of the repositories there. The
+container with the keys checks that, so for others it neither reads anything nor costs anything. The web page and
+`check` only name up to ten of them, in case you have forgotten an account.
+
 ### Sign-in on the web page
 
 People sign in with their GitHub account, with a name and a password, or either way. The password
@@ -1031,6 +1055,9 @@ database of its own, so it needs the new `compose.yml` once.
 **Before:** the web page shows the version that runs. It has to be 0.43.0 or newer. If it is older, first take
 [`compose.yml` of 0.47.2](https://github.com/the78mole/ClawDiggerTunnelVision/blob/v0.47.2/deploy/compose.yml), write
 `CLAWDIGGER_VERSION=0.47.2` into `.env` and start that version once.
+
+If the GitHub App is installed in several accounts, name them under [`github.accounts`](#several-accounts) first. Otherwise
+their repositories are left out.
 
 **Update:** if you have changed `compose.yml`, do the same in the new one. If `CLAWDIGGER_VERSION` stands in `.env`, delete
 the line or enter the new version.

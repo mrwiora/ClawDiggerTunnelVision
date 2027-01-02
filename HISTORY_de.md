@@ -17,12 +17,14 @@ braucht.
 | Anfragen an das Modell | Der Koordinator prüft und bezahlt jede Anfrage eines Reviews. Limits werden vor jeder Anfrage geprüft |
 | Entscheidungen | Nur der Koordinator hat die Datenbank und entscheidet über Rechte und Aufträge. Webseite, API und Broker fragen ihn, jeder über einen eigenen Socket |
 | Token für Programme | Sie gehören zur Nummer eines Repositorys und nicht zu seinem Namen, und enden, wenn sich ihr Ersteller nicht mehr anmelden darf |
+| GitHub App | Sie arbeitet nur für die Konten in den Einstellungen und die Besitzer der Repositorys dort, auch wenn sie öffentlich ist und andere sie installieren |
 | Webseite | Sie startet nur mit einer Anmeldung, oder wenn die Einstellungen sagen, dass sie für alle offen ist |
 | Grenzen | Die Prüfungen eines Reviews haben Grenzen für Zeit, Speicher und Ausgabe |
 
 **Update:** [Update von einer früheren Version](docs/installation_de.md#update-von-einer-früheren-version) sagt, was zu tun ist.
 
-- **Nötig:** die neue `compose.yml`, eine Anmeldung für die Webseite und neue Token für Programme.
+- **Nötig:** die neue `compose.yml`, eine Anmeldung für die Webseite und neue Token für Programme. Ist die App in mehreren Konten
+  installiert, auch [`github.accounts`](docs/installation_de.md#mehrere-konten).
 - **Übernommen werden** Reviews, Kosten, Limits und was du auf der Webseite gewählt hast. Nur ab Version 0.43.0.
 - **Der Weg zurück** ist jederzeit möglich, weil die frühere Datenbank nie geändert wird.
 

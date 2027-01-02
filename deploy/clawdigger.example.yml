@@ -7,6 +7,9 @@ github:
   private_key_file: /run/secrets/github-app.pem
   # Only for a self-hosted GitHub Enterprise Server. Without this line: github.com.
   # url: https://github.example.com
+  # Further accounts for which the service works, such as your organisations. The owners of the repositories below are always
+  # allowed. Whoever else installs the app is left out.
+  # accounts: [my-organisation]
 
 anthropic:
   api_key_file: /run/secrets/anthropic-api-key

@@ -69,6 +69,9 @@ func clean(value any) any {
 	if found, ok := value.(map[string]any); ok && found["checkers"] == nil && found["app_id"] != nil {
 		found["checkers"] = ""
 	}
+	if found, ok := value.(map[string]any); ok && found["app_id"] != nil {
+		delete(found, "accounts") // newer than the cases
+	}
 	return value
 }
 
@@ -89,6 +92,7 @@ func TestReadsAsRecorded(t *testing.T) {
 	}
 	for _, one := range cases.Installation {
 		found, err := Parse(one.Text)
+		one.Error = strings.Replace(one.Error, "private_key_file, url", "private_key_file, url, accounts", 1) // newer than the cases
 		compare(t, one, found, err)
 	}
 	base, err := Parse(cases.Base)
@@ -102,6 +106,21 @@ func TestReadsAsRecorded(t *testing.T) {
 	}
 	if after, _ := json.Marshal(base); string(before) != string(after) {
 		t.Error("a repository has changed the settings of the installation")
+	}
+}
+
+// @relation(REV-906, scope=function)
+func TestAccounts(t *testing.T) {
+	for named, want := range map[string][]string{"": {"a", "c"}, ", accounts: []": {"a", "c"}, ", accounts: [Org-1, A, org-1]": {"a", "c", "org-1"}} {
+		found, err := Parse(strings.Replace(good, "/k}", "/k"+named+"}", 1))
+		if err != nil || !reflect.DeepEqual(found.Accounts, want) {
+			t.Errorf("%s: %v %v", named, found.Accounts, err)
+		}
+	}
+	for _, wrong := range []string{"[a/b]", "['*']", "['']", "a", "[7]"} {
+		if found, err := Parse(strings.Replace(good, "/k}", "/k, accounts: "+wrong+"}", 1)); err == nil && !reflect.DeepEqual(found.Accounts, []string{"a", "c"}) {
+			t.Errorf("%s gives access to %v", wrong, found.Accounts)
+		}
 	}
 }
 

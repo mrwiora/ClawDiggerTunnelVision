@@ -47,6 +47,10 @@ func TestQuestions(t *testing.T) {
 	if token != "ghs_x" || name != "digger[bot]" || all["a/b"] != "main" || err1 != nil || err2 != nil || err3 != nil {
 		t.Error(name, all, err1, err2, err3)
 	}
+	if _, err := b.Fresh().Token(ctx, "a/b", "read"); err != nil || (*asked)[3] != `POST /v1/token {"fresh":true,"purpose":"read","repository":"a/b"}` {
+		t.Error(*asked, err)
+	}
+	*asked = (*asked)[:3]
 	want := []string{`POST /v1/token {"purpose":"read","repository":"a/b"}`, "GET /v1/app ", "GET /v1/repositories "}
 	if fmt.Sprint(*asked) != fmt.Sprint(want) {
 		t.Error(*asked)
@@ -78,9 +82,10 @@ func TestErrors(t *testing.T) {
 }
 
 func TestRepositoriesWithNumbers(t *testing.T) {
-	b, _ := start(t, 200, `{"repositories": {"a/b": "main"}, "numbers": {"a/b": 7}}`)
-	found, err := b.Repositories(context.Background())
-	if err != nil || len(found) != 1 || found[0] != (platform.Installed{Number: 7, Name: "a/b", Branch: "main"}) {
+	b, _ := start(t, 200, `{"repositories": {"a/b": "main"}, "numbers": {"a/b": 7}, "failed": ["c"], "others": ["x"]}`)
+	all, err := b.Repositories(context.Background())
+	found := all.Found
+	if err != nil || fmt.Sprint(all.Failed, all.Others) != "[c] [x]" || len(found) != 1 || found[0] != (platform.Installed{Number: 7, Name: "a/b", Branch: "main"}) {
 		t.Error(found, err)
 	}
 	for _, answer := range []string{`{}`, `{"repositories": {"a/b": "main"}}`, `{"repositories": {"a/b": "main"}, "numbers": {"a/b": 0}}`} {

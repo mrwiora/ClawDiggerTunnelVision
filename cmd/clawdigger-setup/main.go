@@ -23,13 +23,14 @@ func main() {
 	url := flag.String("url", "https://github.com", "address of GitHub")
 	owner := flag.String("owner", "", "account to which the app will belong")
 	closes := flag.Bool("close", false, "the app may also close its conversations, for which it needs to write code")
+	public := flag.Bool("public", false, "other accounts can install the app, too")
 	key := flag.String("key-file", "/secrets/github-app.pem", "file for the private key")
 	wait := flag.Duration("wait", time.Hour, "how long to wait for the person") // the code of GitHub holds as long
 	flag.Parse()
 	run.MainQuiet(func(ctx context.Context) error {
 		ctx, cancel := context.WithTimeoutCause(ctx, *wait, errors.New("nobody has created the app in time"))
 		defer cancel()
-		form, err := setup.New(ctx, *url, github.API(*url), *owner, *self, *closes)
+		form, err := setup.New(ctx, *url, github.API(*url), *owner, *self, *closes, *public)
 		if err != nil {
 			return err
 		}

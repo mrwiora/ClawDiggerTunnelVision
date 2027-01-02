@@ -20,11 +20,17 @@ import (
 const maxAnswer = 20 << 20
 
 // Broker behind a Unix socket.
-type Broker struct{ client *http.Client }
+type Broker struct {
+	client *http.Client
+	fresh  bool
+}
+
+// Fresh asks GitHub again for rights that it has refused a moment ago. It is for a person who has just given them.
+func (b *Broker) Fresh() *Broker { return &Broker{b.client, true} }
 
 // New does not connect yet, so the broker can start later.
 func New(socket string) *Broker {
-	return &Broker{&http.Client{
+	return &Broker{client: &http.Client{
 		Timeout: 3 * time.Minute, // GitHub is asked many times for the repositories of a large installation
 		// No variable of the environment and no address can lead past the broker.
 		Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
@@ -37,7 +43,11 @@ func New(socket string) *Broker {
 // Token for one repository and one purpose.
 func (b *Broker) Token(ctx context.Context, repository, purpose string) (string, error) {
 	var answer struct{ Token string }
-	err := b.ask(ctx, http.MethodPost, "/v1/token", map[string]string{"repository": repository, "purpose": purpose}, &answer)
+	question := map[string]any{"repository": repository, "purpose": purpose}
+	if b.fresh {
+		question["fresh"] = true
+	}
+	err := b.ask(ctx, http.MethodPost, "/v1/token", question, &answer)
 	return present(answer.Token, err)
 }
 
@@ -58,26 +68,28 @@ func (b *Broker) Installed(ctx context.Context) (map[string]string, error) {
 	return answer.Repositories, err
 }
 
-// Repositories are the same, with their numbers on the platform.
-func (b *Broker) Repositories(ctx context.Context) ([]platform.Installed, error) {
+// Repositories are the same, with their numbers on the platform, and with the accounts of which they are.
+func (b *Broker) Repositories(ctx context.Context) (platform.Listing, error) {
 	var answer struct {
 		Repositories map[string]string
 		Numbers      map[string]int64
+		Failed       []string
+		Others       []string
 	}
 	if err := b.ask(ctx, http.MethodGet, "/v1/repositories", nil, &answer); err != nil {
-		return nil, err
+		return platform.Listing{}, err
 	}
 	if answer.Repositories == nil {
-		return nil, &github.Error{Text: "the broker gave no usable answer"}
+		return platform.Listing{}, &github.Error{Text: "the broker gave no usable answer"}
 	}
 	found := make([]platform.Installed, 0, len(answer.Repositories))
 	for name, branch := range answer.Repositories {
 		if answer.Numbers[name] <= 0 {
-			return nil, &github.Error{Text: "the broker gave no number for a repository"}
+			return platform.Listing{}, &github.Error{Text: "the broker gave no number for a repository"}
 		}
 		found = append(found, platform.Installed{Number: answer.Numbers[name], Name: name, Branch: branch})
 	}
-	return found, nil
+	return platform.Listing{Found: found, Failed: answer.Failed, Others: answer.Others}, nil
 }
 
 func present(text string, err error) (string, error) {

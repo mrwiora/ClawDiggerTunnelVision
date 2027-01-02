@@ -6,6 +6,7 @@
 #   deploy/install.sh keys     enter another API key for Claude
 #   deploy/install.sh app      create the GitHub App again, or use another one
 #   deploy/install.sh limits   change the limits for the cost
+#   deploy/install.sh accounts let it work for other accounts, too, such as an organisation
 #   deploy/install.sh check    check the keys and the repositories, costs nothing
 #
 # The keys only go into deploy/secrets, which git ignores and only the user of the containers can read.
@@ -58,11 +59,28 @@ ask_key() {
 # The repositories stand in the settings, which have only names that were checked.
 repositories() { sed -n 's/^repositories: \[\(.*\)\]$/\1/p' clawdigger.yml | tr -d ' ' | tr , '\n'; }
 
-set_app() { set_line github "github: {app_id: $1, private_key_file: /run/secrets/github-app.pem$(kept github url)}"; }  # set_app ID
+kept_accounts() { sed -n 's/^github: {.*\(, accounts: \[[^]]*\]\).*}$/\1/p' clawdigger.yml; }
+
+set_app() {  # set_app ID ACCOUNTS
+    set_line github "github: {app_id: $1, private_key_file: /run/secrets/github-app.pem$(kept github url)$2}"
+}
+
+ask_accounts() {  # ask_accounts VARIABLE: as a part of the line for the app
+    local names
+    echo
+    echo "ClawDigger works for the owners of the repositories above. Should it also work for other accounts, such as your"
+    echo "organisations? You then activate their repositories on the web page."
+    ask names "Names with spaces between them, or only Enter for none:" "([A-Za-z0-9-]+( +[A-Za-z0-9-]+)*)?"
+    # shellcheck disable=SC2001
+    [ -z "$names" ] || names=", accounts: ['$(sed "s/  */', '/g" <<< "$names")']"
+    printf -v "$1" %s "$names"
+}
 
 create_app() {
-    local owners how closes=() id slug pem found
+    local owners owner how rights=() id slug pem found accounts
     owners=$(repositories | cut -d/ -f1 | tr '[:upper:]' '[:lower:]' | sort -u)
+    accounts=$(kept_accounts)
+    [ -n "$accounts" ] || ask_accounts accounts
     echo
     echo "ClawDigger needs a GitHub App of your own. This script creates it with the right permissions."
     echo "You need a browser on this computer. Otherwise use an app that you have created yourself."
@@ -73,14 +91,22 @@ create_app() {
         pem=${pem/#\~/$HOME}
         grep -q "PRIVATE KEY" "$pem" || fail "$pem is no private key"
         keep github-app.pem < "$pem"
-        set_app "$id"
+        set_app "$id" "$accounts"
         echo "The key is in deploy/secrets. You can delete $pem."
         return
     fi
-    [ "$(wc -l <<< "$owners")" -eq 1 ] || fail "the repositories belong to several accounts. An app that is not public can only work for one"
+    owner=$owners
+    if [ "$(wc -l <<< "$owners")" -gt 1 ]; then
+        ask owner "Which account should own the app? ($(tr '\n' '/' <<< "$owners" | sed 's,/$,,'))" "$(tr '\n' '|' <<< "$owners" | sed 's,|$,,')"
+    fi
+    if [ "$owner" != "$owners" ] || [ -n "$accounts" ]; then
+        echo "The app will be public, because GitHub does not let other accounts install it otherwise. Strangers can install it,"
+        echo "too, but ClawDigger does nothing for them."
+        rights+=(-public)
+    fi
     echo "May ClawDigger also close its conversations once a finding is fixed? GitHub only allows this to apps"
     ask found "that may write code. Without it, you close them yourself. (y/n)" "[yn]"
-    [ "$found" = n ] || closes=(-close)
+    [ "$found" = n ] || rights+=(-close)
     as_root 'chown 10001:10001 /secrets && chmod 700 /secrets' < /dev/null
     echo
     echo "Open this address in your browser, and follow the steps there:"
@@ -91,12 +117,12 @@ create_app() {
     repositories | sed 's/^/    /'
     found=$(docker run --rm --init --read-only --cap-drop ALL --security-opt no-new-privileges \
         --publish "127.0.0.1:$setup_port:8090" --volume "$PWD/secrets:/secrets" "$setup_image" \
-        -address 0.0.0.0:8090 -self "http://127.0.0.1:$setup_port" -owner "$owners" ${closes[@]+"${closes[@]}"} < /dev/null) \
+        -address 0.0.0.0:8090 -self "http://127.0.0.1:$setup_port" -owner "$owner" ${rights[@]+"${rights[@]}"} < /dev/null) \
         || fail "the app was not created"
     as_root 'chmod 500 /secrets' < /dev/null
     read -r id slug <<< "$found"
     [[ $id =~ ^[0-9]+$ ]] || fail "the app was not created"
-    set_app "$id"
+    set_app "$id" "$accounts"
     echo
     echo "The app $slug exists, and its key is in deploy/secrets."
     installing="https://github.com/apps/$slug/installations/new"
@@ -231,6 +257,16 @@ case ${1:-install} in
         line=
         ask_limits line
         set_line limits "$line"
+        start ;;
+    accounts)
+        [ -e clawdigger.yml ] || fail "install it first: deploy/install.sh"
+        id=$(sed -n 's/^github: {\(.*[{ ]\)\{0,1\}app_id: \([0-9]*\).*}$/\2/p' clawdigger.yml)
+        now=$(kept_accounts)
+        now=${now:-none}
+        echo "Now: ${now#, accounts: }. The new list replaces this one."
+        line=
+        ask_accounts line
+        set_app "${id:-ID}" "$line"
         start ;;
     check) check ;;
     *) fail "unknown: $1" ;;

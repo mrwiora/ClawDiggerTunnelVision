@@ -87,7 +87,7 @@ func check(ctx context.Context, settings config.Settings, arguments []string, ou
 	}
 	within, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()
-	asked := keys.New(settings.Broker)
+	asked := keys.New(settings.Broker).Fresh()
 	if *quiet {
 		return coordinator.CanRead(within, settings, asked)
 	}

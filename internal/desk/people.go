@@ -285,19 +285,19 @@ func rightsThatAreMissing(rows []store.Current) (unwritten, missing []view.Need)
 	return unwritten, missing
 }
 
-// searched is when the last search for repositories worked, and why the newest one did not.
-func (d *Desk) searched() (at time.Time, failed string) {
+// searched is when the last search for repositories worked, why the newest one did not, and which accounts were left out.
+func (d *Desk) searched() (at time.Time, failed string, others []string) {
 	d.found.mutex.Lock()
 	defer d.found.mutex.Unlock()
 	if d.found.failed != nil {
 		failed = d.found.failed.Error()
 	}
-	return d.found.at, failed
+	return d.found.at, failed, append([]string{}, d.found.others...)
 }
 
 // isNotInstalled is only known after a search.
 func (d *Desk) isNotInstalled(one store.Known) bool {
-	at, _ := d.searched()
+	at, _, _ := d.searched()
 	return !at.IsZero() && !one.Access
 }
 
@@ -377,8 +377,8 @@ func (d *Desk) allRepositories(ctx context.Context) (*view.Repositories, error) 
 	if err != nil {
 		return nil, err
 	}
-	at, failed := d.searched()
-	shown := &view.Repositories{Menu: about.menu, Searched: known(at), Error: failed, Active: []view.Repository{}, Offered: []view.Repository{}}
+	at, failed, others := d.searched()
+	shown := &view.Repositories{Menu: about.menu, Searched: known(at), Error: failed, Others: others, Active: []view.Repository{}, Offered: []view.Repository{}}
 	for _, one := range about.all {
 		row, err := d.repository(ctx, one, about.total[one.ID])
 		if err != nil {

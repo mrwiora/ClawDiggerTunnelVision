@@ -1,5 +1,6 @@
 {{define "repositories"}}{{$r := .X}}<div class="head"><h1>{{.ReviewedTitle $r}}</h1><p class="quiet">{{.T "Repositories in which you install the GitHub App appear here by themselves."}}</p>
-{{- if $r.Error}}<p class="warn">⚠ {{.T "The list could not be updated: {}" $r.Error}}</p>{{end}}<form class="switch" method="post" action="/repositories"><span class="quiet">{{if $r.Searched}}{{.T "Last update of the list: {}." (.Time $r.Searched)}}{{end}}</span>
+{{- if $r.Error}}<p class="warn">⚠ {{.T "The list could not be updated: {}" $r.Error}}</p>{{end}}
+{{- if $r.Others}}<p class="quiet">{{.T "The GitHub App is also installed by: {}. Their repositories are left out until github.accounts names them in the settings of the service." (list $r.Others)}}</p>{{end}}<form class="switch" method="post" action="/repositories"><span class="quiet">{{if $r.Searched}}{{.T "Last update of the list: {}." (.Time $r.Searched)}}{{end}}</span>
 {{- ""}}<button name="action" value="search">{{.T "Update the list"}}</button></form></div>
 {{- ""}}<section aria-labelledby="active"><h2 id="active">{{.T "Reviewed by ClawDigger"}}</h2>{{if $r.Active}}<div class="wide"><table class="blocks"><thead><tr><th scope="col">{{.T "Repository"}}</th><th scope="col">{{.T "Results"}}</th>
 {{- ""}}<th scope="col" class="right">{{.T "Reviews"}}</th><th scope="col" class="right">{{.T "Pull requests"}}</th><th scope="col" class="right">{{.T "Cost, last {} days" .CostDays}}</th><th scope="col" class="right">{{.T "Cost in total"}}</th><th scope="col"><br></th></tr></thead><tbody>

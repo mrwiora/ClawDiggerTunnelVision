@@ -39,7 +39,8 @@ func TestCheck(t *testing.T) {
 	defer listener.Close()
 	silent := settings
 	silent.Checkers += "x"
-	both := keyring{[]platform.Installed{{Number: 1, Name: "A/b"}, {Number: 2, Name: "a/quiet"}}}
+	settings.Accounts = []string{"a"}
+	both := keyring{found: []platform.Installed{{Number: 1, Name: "A/b"}, {Number: 2, Name: "a/quiet"}}}
 	status := func(number int) error { return &github.Error{Status: number, Text: "no"} }
 	for name, one := range map[string]struct {
 		keys     guarded
@@ -55,7 +56,9 @@ func TestCheck(t *testing.T) {
 		"down":          {guarded{keyring: both, refused: map[string]error{"a/b read": errors.New("the broker does not answer")}}, 404, true, []string{"does not answer"}, nil},
 		"model":         {guarded{keyring: both}, 401, true, []string{"FAILED:   API key", "install.sh keys"}, nil},
 		"no analysers":  {guarded{keyring: both}, 404, true, []string{"FAILED:   these containers do not answer: checkers."}, nil},
-		"more":          {guarded{keyring: keyring{append([]platform.Installed{{Number: 3, Name: "x/y"}}, both.found...)}}, 400, false, []string{"1 other repositories"}, nil},
+		"more":          {guarded{keyring: keyring{found: append([]platform.Installed{{Number: 3, Name: "x/y"}}, both.found...)}}, 400, false, []string{"1 other repositories"}, nil},
+		"accounts": {guarded{keyring: keyring{both.found, []string{"Unclear"}, []string{"stranger"}}}, 404, false,
+			[]string{"no complete answer about these accounts, see the log of the broker: Unclear", "left out: stranger. To allow them: deploy/install.sh accounts", "reaches no repository of org. Install it there", "/apps/digger/installations/new"}, []string{"FAILED", "repository of a.", "repository of unclear"}},
 	} {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			http.Error(w, `{"error":{"type":"x","message":"y"}}`, one.model)
@@ -64,6 +67,8 @@ func TestCheck(t *testing.T) {
 		about := settings
 		if name == "no analysers" {
 			about = silent
+		} else if name == "accounts" {
+			about.Accounts = []string{"a", "org", "unclear"}
 		}
 		err := Check(t.Context(), about, one.keys, &claude.Client{URL: server.URL, HTTP: server.Client()}, &out)
 		server.Close()

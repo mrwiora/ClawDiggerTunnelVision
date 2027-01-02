@@ -16,7 +16,10 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"log/slog"
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -31,6 +34,9 @@ const (
 	// were too long, strangers could make a pull request unreadable.
 	maxAnswer = 64 << 20
 	maxPages  = 20
+	maxOthers = 10
+	// GitHub is asked again for a right that it has refused after this time.
+	patience = 5 * time.Minute
 	// A token ends after an hour. This long before, there is a new one.
 	reserve = 5 * time.Minute
 )
@@ -43,6 +49,12 @@ type Error struct {
 
 func (e *Error) Error() string { return e.Text }
 
+// Repeated is a refusal that somebody has heard of before.
+type Repeated struct{ Err *Error }
+
+func (r *Repeated) Error() string { return r.Err.Text }
+func (r *Repeated) Unwrap() error { return r.Err }
+
 // Permissions of a token, such as contents: read.
 type Permissions map[string]string
 
@@ -53,10 +65,18 @@ type App struct {
 	key    *rsa.PrivateKey
 	client *http.Client
 	now    func() time.Time
+	// accounts that may use the app, in lower case. Everybody can install an app that is public.
+	accounts map[string]bool
 
-	mutex  sync.Mutex
-	tokens map[string]Token
-	name   string
+	mutex   sync.Mutex
+	tokens  map[string]Token
+	refused map[string]refusal
+	name    string
+}
+
+type refusal struct {
+	err *Error
+	at  time.Time
 }
 
 // Token gives access to one repository.
@@ -78,13 +98,19 @@ func API(url string) string {
 	return url + "/api/v3"
 }
 
-// New takes the key as GitHub gives it, in a PEM file.
-func New(url string, id int64, key string) (*App, error) {
+// New takes the key as GitHub gives it, in a PEM file. The app only works for these accounts, whoever else installs it.
+//
+// @relation(REV-906, scope=function)
+func New(url string, id int64, key string, accounts []string) (*App, error) {
 	parsed, err := parseKey(key)
 	if err != nil {
 		return nil, err
 	}
-	return &App{api: API(url), id: id, key: parsed, now: time.Now, tokens: map[string]Token{}, client: newClient()}, nil
+	a := &App{api: API(url), id: id, key: parsed, now: time.Now, accounts: map[string]bool{}, tokens: map[string]Token{}, refused: map[string]refusal{}, client: newClient()}
+	for _, one := range accounts {
+		a.accounts[strings.ToLower(one)] = true
+	}
+	return a, nil
 }
 
 func parseKey(text string) (*rsa.PrivateKey, error) {
@@ -127,7 +153,12 @@ type installation struct {
 	ID          int64       `json:"id"`
 	Permissions Permissions `json:"permissions"`
 	SuspendedAt *string     `json:"suspended_at"`
+	Account     struct {
+		Login string `json:"login"`
+	} `json:"account"`
 }
+
+func (a *App) allows(account string) bool { return a.accounts[strings.ToLower(account)] }
 
 // Token gives one for this repository with no more than these rights.
 func (a *App) Token(ctx context.Context, name string, rights Permissions) (Token, bool, error) {
@@ -141,9 +172,13 @@ func (a *App) Token(ctx context.Context, name string, rights Permissions) (Token
 	place := strings.ToLower(name) + " " + string(kind)
 	a.mutex.Lock()
 	known, ok := a.tokens[place]
+	before, wasRefused := a.refused[place]
 	a.mutex.Unlock()
 	if ok && a.now().Before(known.Until.Add(-reserve)) {
 		return known, false, nil
+	}
+	if wasRefused && a.now().Before(before.at.Add(patience)) {
+		return Token{}, false, &Repeated{before.err}
 	}
 	found, err := a.installation(ctx, name)
 	if err != nil {
@@ -151,11 +186,18 @@ func (a *App) Token(ctx context.Context, name string, rights Permissions) (Token
 	}
 	_, short, _ := strings.Cut(name, "/")
 	token, err := a.issue(ctx, found.ID, map[string]any{"repositories": []string{short}, "permissions": rights}, rights)
+	a.mutex.Lock()
+	defer a.mutex.Unlock()
+	if of := (*Error)(nil); errors.As(err, &of) && of.Status == http.StatusUnprocessableEntity { // a right is missing, until a person gives it
+		a.refused[place] = refusal{of, a.now()}
+		if wasRefused {
+			err = &Repeated{of}
+		}
+	}
 	if err != nil {
 		return Token{}, false, err
 	}
-	a.mutex.Lock()
-	defer a.mutex.Unlock()
+	delete(a.refused, place)
 	for old, one := range a.tokens {
 		if !a.now().Before(one.Until) {
 			delete(a.tokens, old)
@@ -165,13 +207,34 @@ func (a *App) Token(ctx context.Context, name string, rights Permissions) (Token
 	return token, true, nil
 }
 
+// Forget what was refused in a repository, because a person may have given the right just now.
+func (a *App) Forget(name string) {
+	a.mutex.Lock()
+	defer a.mutex.Unlock()
+	maps.DeleteFunc(a.refused, func(place string, _ refusal) bool { return strings.HasPrefix(place, strings.ToLower(name)+" ") })
+}
+
+// @relation(REV-906, scope=function)
 func (a *App) installation(ctx context.Context, name string) (installation, error) {
-	var found installation
-	err := a.call(ctx, http.MethodGet, "/repos/"+name+"/installation", "", nil, &found)
-	if err == nil && found.ID <= 0 {
-		err = &Error{Text: "GitHub gave no usable answer about the installation"}
+	owner, _, _ := strings.Cut(name, "/")
+	if !a.allows(owner) {
+		return installation{}, notAllowed(owner)
 	}
-	return found, err
+	var found installation
+	if err := a.call(ctx, http.MethodGet, "/repos/"+name+"/installation", "", nil, &found); err != nil {
+		return installation{}, err
+	}
+	if found.ID <= 0 || found.Account.Login == "" {
+		return installation{}, &Error{Text: "GitHub gave no usable answer about the installation"}
+	}
+	if !a.allows(found.Account.Login) { // the repository has moved
+		return installation{}, notAllowed(found.Account.Login)
+	}
+	return found, nil
+}
+
+func notAllowed(account string) error {
+	return &Error{http.StatusForbidden, fmt.Sprintf("the account %q is not in github.accounts of the settings", account)}
 }
 
 func (a *App) issue(ctx context.Context, id int64, body map[string]any, rights Permissions) (Token, error) {
@@ -230,32 +293,60 @@ type Installed struct {
 	Branch string
 }
 
-// Repositories in which the app is installed, by name.
-func (a *App) Repositories(ctx context.Context) (map[string]Installed, error) {
-	rights := Permissions{"metadata": "read"}
-	found := map[string]Installed{}
+// Reachable is where the app is installed.
+type Reachable struct {
+	Repositories map[string]Installed // by name, only of accounts that are allowed
+	Failed       []string             // allowed accounts whose repositories are not known completely now
+	Others       []string             // some accounts that are not allowed
+}
+
+// Repositories in which the app is installed. Strangers who install it cost nothing but a look at their name, and a problem with
+// one account does not hide the others.
+//
+// @relation(REV-085, REV-906, scope=function)
+func (a *App) Repositories(ctx context.Context) (Reachable, error) {
+	found := Reachable{map[string]Installed{}, []string{}, []string{}}
+	missing := maps.Clone(a.accounts)
 	for page := 1; page <= maxPages; page++ {
 		var all []installation
 		if err := a.call(ctx, http.MethodGet, fmt.Sprintf("/app/installations?per_page=100&page=%d", page), "", nil, &all); err != nil {
-			return nil, err
+			return Reachable{}, err
 		}
 		for _, one := range all {
+			if !a.allows(one.Account.Login) {
+				if one.SuspendedAt == nil && len(found.Others) < maxOthers && repository.Valid(one.Account.Login+"/x") {
+					found.Others = append(found.Others, one.Account.Login)
+				}
+				continue
+			}
+			delete(missing, strings.ToLower(one.Account.Login))
 			if one.SuspendedAt != nil {
 				continue
 			}
-			token, err := a.issue(ctx, one.ID, map[string]any{"permissions": rights}, rights)
-			if err != nil {
-				return nil, err
-			}
-			if err := a.addRepositories(ctx, token, found); err != nil {
-				return nil, err
+			if err := a.addInstallation(ctx, one, found.Repositories); err != nil {
+				if ctx.Err() != nil {
+					return Reachable{}, err
+				}
+				slog.Error("the repositories of an account are not known completely", "account", one.Account.Login, "error", err)
+				found.Failed = append(found.Failed, one.Account.Login)
 			}
 		}
-		if len(all) < 100 {
+		if len(all) < 100 || len(missing) == 0 {
 			return found, nil
 		}
 	}
-	return nil, &Error{Text: "the GitHub App has too many installations"}
+	slog.Error("the GitHub App has too many installations to find all accounts")
+	found.Failed = append(found.Failed, slices.Sorted(maps.Keys(missing))...)
+	return found, nil
+}
+
+func (a *App) addInstallation(ctx context.Context, one installation, found map[string]Installed) error {
+	rights := Permissions{"metadata": "read"}
+	token, err := a.issue(ctx, one.ID, map[string]any{"permissions": rights}, rights)
+	if err != nil {
+		return err
+	}
+	return a.addRepositories(ctx, token, found)
 }
 
 func (a *App) addRepositories(ctx context.Context, token Token, found map[string]Installed) error {
