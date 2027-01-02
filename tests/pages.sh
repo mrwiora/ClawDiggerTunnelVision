@@ -1,7 +1,7 @@
 #!/bin/bash
 # Checks that web page and API start in their real containers, and let nobody in without a sign-in or a token, even though
 # there is no coordinator: tests/pages.sh WEB API
-# @relation(REV-055, REV-095, scope=file)
+# @relation(REV-057, REV-095, scope=file)
 set -euo pipefail
 web=$1
 api=$2

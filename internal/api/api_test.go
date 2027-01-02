@@ -310,7 +310,8 @@ func TestChanges(t *testing.T) {
 		do(secret, "POST", "/repositories/a/b/pulls/5/reviews", body, 422, "detail")
 	}
 	do(secret, "POST", "/repositories/a/b/pulls/x/reviews", "{}", 422, "no number")
-	do(secret, "POST", "/reviews/1/start", strings.Repeat(" ", maxBody+1), 422, "too large")
+	do(secret, "POST", "/reviews/1/start", strings.Repeat(" ", maxBody+1), 413, "more than 100000 bytes")
+	do(w.token(store.Rights{API: "write", MCP: "none", Everywhere: true}), "POST", "/repositories/a/b/pulls/5/reviews", "", 403, "no budget")
 	do(secret, "GET", "/repositories/a/b/pause", "", 404, "nothing at this address")
 	// A whole repository: a worker makes the estimate while the answer waits.
 	go func() {

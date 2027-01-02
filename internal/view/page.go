@@ -27,6 +27,9 @@ const (
 // has merged or closed the pull request since its last review.
 const NeedDays = 14
 
+// CostDays are shown with their cost.
+const CostDays = 30
+
 // Entry of a settings file that this version does not know.
 type Entry struct {
 	Line int    `json:"line"`

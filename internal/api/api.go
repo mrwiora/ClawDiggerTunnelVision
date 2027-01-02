@@ -22,6 +22,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -280,6 +281,10 @@ func (s *server) ask(ctx context.Context, who holder, method, path string, quest
 	if response.StatusCode == http.StatusOK {
 		return response.StatusCode, json.Unmarshal(data, answer)
 	}
+	var refused struct{ Error string }
+	if response.StatusCode == http.StatusForbidden && json.Unmarshal(data, &refused) == nil && refused.Error != "" {
+		return 0, &refusal{response.StatusCode, refused.Error} // it is for the one who asks
+	}
 	if response.StatusCode >= http.StatusInternalServerError {
 		return 0, fmt.Errorf("the coordinator answers %d: %.200s", response.StatusCode, data)
 	}
@@ -295,7 +300,10 @@ func (s *server) question(ctx context.Context, path string, values url.Values) (
 	values.Set("way", who.way)
 	var found json.RawMessage
 	status, err := s.ask(ctx, who, http.MethodGet, path+"?"+values.Encode(), nil, &found)
+	var refused *refusal
 	switch {
+	case errors.As(err, &refused): // only if the question is not possible
+		return nil, &refusal{http.StatusUnprocessableEntity, refused.text}
 	case err != nil:
 		return nil, err
 	case status == http.StatusNotFound:
@@ -311,10 +319,7 @@ func (s *server) question(ctx context.Context, path string, values url.Values) (
 // @relation(REV-132, scope=function)
 func (s *server) order(ctx context.Context, what desk.Order) (*view.ActionState, error) {
 	who, _ := ctx.Value(key{}).(holder)
-	var found struct {
-		ID, State, Answer string
-		Job               int64
-	}
+	var found action
 	status, err := s.ask(ctx, who, http.MethodPost, "/v1/actions", struct {
 		Way string `json:"way"`
 		desk.Order
@@ -324,15 +329,10 @@ func (s *server) order(ctx context.Context, what desk.Order) (*view.ActionState,
 		return nil, err
 	case status == http.StatusNotFound || found.State == "refused" && found.Answer == view.Missing:
 		return nil, &refusal{http.StatusNotFound, view.Missing}
-	case status == http.StatusForbidden:
-		return nil, &refusal{status, "This access token may only read here. Its owner can change that on the web page."}
 	case status != http.StatusOK:
 		return nil, &refusal{http.StatusUnprocessableEntity, "This order is not possible."}
 	}
-	state := &view.ActionState{ID: found.ID, State: found.State, Answer: found.Answer}
-	if found.Job != 0 {
-		state.Review = &found.Job
-	}
+	state := found.shown()
 	if what.Name == "estimate" && state.State == "done" {
 		if text := s.estimate(ctx, found.Job); text != "" {
 			state.Answer = text
@@ -399,20 +399,27 @@ func (s *server) reads(mux *http.ServeMux) {
 	}
 }
 
+// action as the coordinator tells it.
+type action struct {
+	ID, State, Answer string
+	Job               int64 // 0: there is none
+}
+
+func (a action) shown() *view.ActionState {
+	state := &view.ActionState{ID: a.ID, State: a.State, Answer: a.Answer}
+	if a.Job != 0 {
+		state.Review = &a.Job
+	}
+	return state
+}
+
 // asState names the fields of an action as the API does.
 func asState(raw json.RawMessage) (json.RawMessage, error) {
-	var found struct {
-		ID, State, Answer string
-		Job               int64
-	}
+	var found action
 	if err := json.Unmarshal(raw, &found); err != nil {
 		return nil, err
 	}
-	state := view.ActionState{ID: found.ID, State: found.State, Answer: found.Answer}
-	if found.Job != 0 {
-		state.Review = &found.Job
-	}
-	return json.Marshal(state)
+	return json.Marshal(found.shown())
 }
 
 // body of a change. All fields are optional.
@@ -470,7 +477,10 @@ func (s *server) changes(mux *http.ServeMux) {
 		method, address, _ := strings.Cut(path, " ")
 		mux.HandleFunc(method+" "+prefix+address, func(w http.ResponseWriter, r *http.Request) {
 			given, err := readBody(r, one.fields)
-			if err != nil {
+			if large := new(http.MaxBytesError); errors.As(err, &large) { // RFC 9110, section 15.5.14
+				refuse(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("The body has more than %d bytes.", maxBody))
+				return
+			} else if err != nil {
 				refuse(w, http.StatusUnprocessableEntity, "The body is not readable: "+err.Error())
 				return
 			}
@@ -497,7 +507,7 @@ func (s *server) changes(mux *http.ServeMux) {
 func readBody(r *http.Request, allowed []string) (given body, err error) {
 	data, err := io.ReadAll(r.Body)
 	if err != nil {
-		return given, errors.New("it is too large, or broke off")
+		return given, fmt.Errorf("it broke off: %w", err)
 	}
 	if len(data) == 0 {
 		return given, nil
@@ -510,18 +520,9 @@ func readBody(r *http.Request, allowed []string) (given body, err error) {
 		return given, errors.New("it is no object")
 	}
 	for name := range names {
-		if !contains(allowed, name) {
+		if !slices.Contains(allowed, name) {
 			return given, fmt.Errorf("the field %.40q does not belong here", name)
 		}
 	}
 	return given, nil
-}
-
-func contains(all []string, one string) bool {
-	for _, name := range all {
-		if name == one {
-			return true
-		}
-	}
-	return false
 }

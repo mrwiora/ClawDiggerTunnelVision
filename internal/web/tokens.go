@@ -51,10 +51,10 @@ func wishOf(given url.Values, who rights.Creator, isNew bool) (wish, bool) {
 	if isNew {
 		one.Days = days
 	}
-	return one, one.Name != "" && utf8.RuneCountInString(one.Name) <= maxName && !strings.ContainsFunc(one.Name, func(c rune) bool { return !unicode.IsPrint(c) }) &&
+	return one, one.Name != "" && utf8.RuneCountInString(one.Name) <= rights.MaxName && !strings.ContainsFunc(one.Name, func(c rune) bool { return !unicode.IsPrint(c) }) &&
 		slices.Contains(levels, one.API) && slices.Contains(levels, one.MCP) && (one.API != "none" || one.MCP != "none") &&
-		err == nil && budgetPattern.MatchString(given.Get("budget")) && budget <= maxBudget && (one.Everywhere || len(one.Repositories) > 0) &&
-		(!isNew || failed == nil && days >= 1 && days <= maxDays)
+		err == nil && budgetPattern.MatchString(given.Get("budget")) && budget <= rights.MaxBudget && (one.Everywhere || len(one.Repositories) > 0) &&
+		(!isNew || failed == nil && days >= 1 && days <= rights.MaxDays)
 }
 
 func (s *site) tokensOf(r *http.Request, who rights.Creator) (*view.Tokens, error) {

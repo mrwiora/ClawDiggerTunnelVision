@@ -41,7 +41,11 @@ const (
 
 var resultSigns = map[string]string{Recommended: "🔴", OnlySmall: "🟡", NoneOpen: "🟢"}
 
-var severities = []string{"critical", "high", "medium", "low"}
+// Severities of findings, the heaviest first.
+var Severities = []string{"critical", "high", "medium", "low"}
+
+// Blocks says whether an open finding of this severity means that changes are recommended.
+func Blocks(severity string) bool { return slices.Contains(Severities[:3], severity) }
 
 func countBlocking(findings []Finding) (count int) {
 	for _, one := range findings {
@@ -100,7 +104,7 @@ func verdict(findings []Finding, t texts.Texts) string {
 		}
 	}
 	var counts []string
-	for _, level := range severities {
+	for _, level := range Severities {
 		if levels[level] > 0 {
 			counts = append(counts, fmt.Sprint(levels[level], " ", t.Say(level)))
 		}
@@ -484,7 +488,7 @@ func badge(found Finding, t texts.Texts) string {
 	if found.Kind == "defect" {
 		level = found.Severity
 	}
-	if slices.Contains(severities, level) {
+	if slices.Contains(Severities, level) {
 		name = t.Say(level)
 	}
 	if t.German() {

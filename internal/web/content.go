@@ -11,6 +11,7 @@ import (
 
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/publish"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/report"
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/rights"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/texts"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/view"
 )
@@ -160,13 +161,13 @@ func (f *frame) job(data *view.JobPage, show string) (*jobContent, error) {
 
 // choose findings, the heaviest first. The filters are links, so they work without scripts.
 func (f *frame) choose(content *jobContent, show string) {
-	kinds, counts := append(slices.Clone(severities), cleanCode), map[string]int{}
+	kinds, counts := append(slices.Clone(publish.Severities), cleanCode), map[string]int{}
 	found := slices.Clone(content.Review.Findings)
 	for _, one := range found {
 		counts[kindOf(one)]++
 		if one.Kind == "defect" {
 			content.Defects++
-			if blocks(one.Severity) {
+			if publish.Blocks(one.Severity) {
 				content.Blocking++
 			}
 		}
@@ -312,7 +313,7 @@ func (f *frame) cost(data *view.Cost, byModel bool) costContent {
 // whereto is the result in one sentence.
 func (f *frame) whereto(models []view.ModelCost, all float64) string {
 	if all == 0 {
-		return f.Plain("No cost in the last {} days", costDays)
+		return f.Plain("No cost in the last {} days", view.CostDays)
 	}
 	sums := map[string]float64{}
 	for _, one := range models {
@@ -323,9 +324,9 @@ func (f *frame) whereto(models []view.ModelCost, all float64) string {
 	names := slices.Sorted(maps.Keys(sums))
 	largest := slices.MaxFunc(names, func(a, b string) int { return cmp.Compare(sums[a], sums[b]) })
 	if len(names) == 1 {
-		return f.Plain("{} in {} days, all of it for {}", f.Money(all), costDays, largest)
+		return f.Plain("{} in {} days, all of it for {}", f.Money(all), view.CostDays, largest)
 	}
-	return f.Plain("{} in {} days, {}\u00a0% of it for {}", f.Money(all), costDays, f.Number(100*sums[largest]/all), largest)
+	return f.Plain("{} in {} days, {}\u00a0% of it for {}", f.Money(all), view.CostDays, f.Number(100*sums[largest]/all), largest)
 }
 
 // step is a round distance between the lines, so that there are at most five.
@@ -437,10 +438,7 @@ func (f *frame) shares(costs []view.ModelCost, byModel bool) (found []share, leg
 // The pages with access tokens ----------------------------------------------------------------------------------------------
 
 const (
-	maxDays   = 366
 	usualDays = 90
-	maxBudget = 10_000
-	maxName   = 60
 )
 
 type choice struct {
@@ -463,7 +461,7 @@ type tokenContent struct {
 //
 // @relation(REV-095, REV-098, scope=function)
 func tokens(all *view.Tokens, chosen *view.Token, failed bool) tokenContent {
-	content := tokenContent{All: all, Token: chosen, Error: failed, Levels: []string{"none", "read", "write"}, MaxDays: maxDays, MaxBudget: maxBudget, MaxName: maxName, Days: usualDays}
+	content := tokenContent{All: all, Token: chosen, Error: failed, Levels: []string{"none", "read", "write"}, MaxDays: rights.MaxDays, MaxBudget: rights.MaxBudget, MaxName: rights.MaxName, Days: usualDays}
 	if chosen == nil {
 		content.Token = &view.Token{API: "read", MCP: "read", Everywhere: true}
 	}

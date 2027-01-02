@@ -28,8 +28,6 @@ import (
 
 const perPage = 30 // jobs
 
-var severities = []string{"critical", "high", "medium", "low"}
-
 // job as people see it.
 func (d *Desk) job(ctx context.Context, row store.Row) (view.Job, error) {
 	shown := view.Job{ID: row.ID, Repository: row.Repository, Number: row.Number, Title: row.Title, Head: row.Head, State: stateOf(row), Reason: plain(row.Reason),
@@ -239,7 +237,7 @@ func (d *Desk) blocking(ctx context.Context, rows []store.Current) ([]view.Need,
 	found := []view.Need{}
 	for _, row := range chosen {
 		need := view.Need{Kind: view.Blocking, Repository: row.Repository, Number: row.Number, Job: row.Review, Title: row.Title, Levels: map[string]int{}}
-		for _, level := range severities {
+		for _, level := range publish.Severities {
 			if count := levels[row.Review][level]; count > 0 {
 				need.Levels[level] = count
 			}
@@ -568,7 +566,7 @@ func (d *Desk) cost(ctx context.Context) (*view.Cost, error) {
 	if err != nil {
 		return nil, err
 	}
-	used, err := d.consumption(ctx, costDays, func(int64) bool { return true })
+	used, err := d.consumption(ctx, view.CostDays, func(int64) bool { return true })
 	if err != nil {
 		return nil, err
 	}
@@ -577,7 +575,7 @@ func (d *Desk) cost(ctx context.Context) (*view.Cost, error) {
 		perDay[one.Day] = one.Cost
 	}
 	shown := &view.Cost{Menu: about.menu, Models: used.Models}
-	for day := d.firstDay(costDays); len(shown.Days) < costDays; day = day.AddDate(0, 0, 1) {
+	for day := d.firstDay(view.CostDays); len(shown.Days) < view.CostDays; day = day.AddDate(0, 0, 1) {
 		name := day.Format(time.DateOnly)
 		shown.Days = append(shown.Days, view.DayCost{Day: name, Cost: perDay[name]})
 	}

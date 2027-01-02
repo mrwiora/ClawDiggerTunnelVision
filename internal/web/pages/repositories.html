@@ -68,7 +68,7 @@
 {{/* The Enter key presses the first button. That one does nothing outside of a dialog, so only a button that somebody chooses starts something. */}}
 {{define "start-whole"}}<button formmethod="dialog" hidden></button><label class="choice"><input type="checkbox" name="batch" value="on">{{.T "Use the Batch API: half the price, but it takes many hours"}}</label>
 {{- ""}}<div class="only-batch"><label class="choice">{{.T "Finished by about (optional)"}}<input type="time" name="by"></label><p class="quiet small">{{.T "If batches would take too long for this time, the rest goes on without them. That costs more, at most about as much as without the Batch API. The limits still hold."}}</p></div>
-{{- ""}}<input type="hidden" name="most" value="{{.Exact .X.Whole.Estimate}}">
+{{- ""}}<input type="hidden" name="most" value="{{.Cents .X.Whole.Estimate}}">
 {{- ""}}<div class="switch"><button name="action" value="start-{{.X.ID}}" class="main">{{.T "Start"}}</button><button name="action" value="stop-{{.X.ID}}">{{.T "Do not start"}}</button></div>
 {{- ""}}<details><summary>{{.T "Start scheduled"}}</summary><div class="switch"><input type="time" name="at" value="{{.WholeStart}}" required aria-label="{{.Plain "Start scheduled"}}"><button name="action" value="later-{{.X.ID}}">{{.T "Start at this time"}}</button></div>
 {{- ""}}<p class="quiet small">{{.T "The review starts when this time comes next, and reviews the commit named above."}}</p></details>{{end}}
