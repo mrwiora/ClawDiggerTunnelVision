@@ -29,6 +29,7 @@ const (
 	idle     = 5 * time.Second  // between two looks into an empty queue
 	lease    = 10 * time.Minute // without a sign of life
 	signs    = 2 * time.Minute
+	noticed  = 5 * time.Second  // the same for whole repositories, which somebody can stop at once
 	settling = 10 * time.Minute // between two looks at batches that were taken back
 	longest  = 3 * time.Hour    // of one attempt
 	longWait = 15 * time.Minute // from which a pull request is told that its review waits for a limit
@@ -39,6 +40,7 @@ var retries = []time.Duration{5 * time.Minute, 30 * time.Minute, 2 * time.Hour, 
 
 // Platform is what a worker needs of one.
 type Platform interface {
+	Number(ctx context.Context, name string) (int64, error)
 	Access(ctx context.Context, name string) (platform.Access, error)
 	Pull(ctx context.Context, name string, number int) (platform.Pull, error)
 	NewestCommit(ctx context.Context, name, branch string) (string, error)
@@ -108,7 +110,11 @@ func (w *Worker) Next(ctx context.Context, socket string) (bool, error) {
 	}
 	within, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
-	go w.stayAlive(within, cancel, job.Lease)
+	pause := signs
+	if job.Number == 0 {
+		pause = noticed
+	}
+	go w.stayAlive(within, cancel, job.Lease, pause)
 	about := &review{worker: w, job: job, label: fmt.Sprintf("repository %d", job.Repository), socket: socket}
 	failed := about.safely(within)
 	if cause := context.Cause(within); cause != nil && ctx.Err() == nil {
@@ -117,6 +123,9 @@ func (w *Worker) Next(ctx context.Context, socket string) (bool, error) {
 	// What is known by now has to reach the database, also if the service stops.
 	last, done := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer done()
+	if job.Number == 0 {
+		return true, about.endWhole(last, ctx.Err() != nil, failed)
+	}
 	return true, about.end(last, ctx.Err() != nil, failed)
 }
 
@@ -132,9 +141,9 @@ func (r *review) safely(ctx context.Context) (failed error) {
 }
 
 // stayAlive ends the work if another worker has the job.
-func (w *Worker) stayAlive(ctx context.Context, lost context.CancelCauseFunc, held store.Lease) {
+func (w *Worker) stayAlive(ctx context.Context, lost context.CancelCauseFunc, held store.Lease, pause time.Duration) {
 	for {
-		rest(ctx, signs)
+		rest(ctx, pause)
 		if ctx.Err() != nil {
 			return
 		}

@@ -17,6 +17,7 @@ import (
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/config"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/github"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/platform"
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/starter"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/store"
 )
 
@@ -49,6 +50,15 @@ type world struct {
 	fail    map[string]error // by the name of the function
 	done    []string         // what was written
 	looks   int
+	offered []string // settings files
+}
+
+func (w *world) ProposeFile(_ context.Context, name, path, text, branch, _, _ string) (string, error) {
+	w.offered = append(w.offered, name+" "+path+" "+branch)
+	if text != starter.Text {
+		w.t.Error("another file")
+	}
+	return "https://github.com/a/b/pull/9", w.fail["ProposeFile"]
 }
 
 func newWorld(t *testing.T, more string) *world {

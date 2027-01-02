@@ -57,12 +57,18 @@ type review struct {
 	payer    *engine.Payer
 	small    *engine.Payer // for the guide
 	budget   *store.Budget // of the access token that has ordered it
+
+	// Only for whole repositories.
+	step    engine.Step
+	part    *store.Part // that is reviewed now
+	batches bool        // several parts wait side by side
+	hasDone bool        // whether parts of this job are finished
 }
 
 func (r *review) run(ctx context.Context) error {
 	w, job := r.worker, r.job
 	if job.Number == 0 {
-		return refused("reviews of whole repositories are not possible yet")
+		return r.whole(ctx)
 	}
 	r.begun = job.Begun && job.Model != ""
 	_, number, name, err := w.Store.Place(ctx, job.Repository)
@@ -93,6 +99,11 @@ func (r *review) run(ctx context.Context) error {
 	}
 	if err := r.decide(); err != nil {
 		return err
+	}
+	if r.begun {
+		if err := r.payer.Waits(ctx); err != nil {
+			return err
+		}
 	}
 	task, err := r.task(ctx, repository)
 	if err != nil {
@@ -341,10 +352,21 @@ func openFindings(of *store.Earlier) (head, base string, findings json.RawMessag
 
 // lead lets the engine work, and keeps the result.
 func (r *review) lead(ctx context.Context, repository *mirror.Repository, task engine.Job) error {
-	w, job := r.worker, r.job
-	pack, size, err := repository.Pack(ctx, task.Base, task.Head, task.Since)
+	result, err := r.session(ctx, repository, task)
 	if err != nil {
 		return err
+	}
+	if result.Skip != "" {
+		return skipped(result.Skip)
+	}
+	return r.keep(ctx, result)
+}
+
+// session of the engine for one task.
+func (r *review) session(ctx context.Context, repository *mirror.Repository, task engine.Job) (*engine.Result, error) {
+	pack, size, err := repository.Pack(ctx, task.Base, task.Head, task.Since)
+	if err != nil {
+		return nil, err
 	}
 	defer pack.Close()
 	task.Pack = size
@@ -352,15 +374,14 @@ func (r *review) lead(ctx context.Context, repository *mirror.Repository, task e
 	defer cancel()
 	connection, err := (&net.Dialer{}).DialContext(within, "unix", r.socket)
 	if err != nil {
-		return fmt.Errorf("the sandbox for reviews does not answer: %w", err)
+		return nil, fmt.Errorf("the sandbox for reviews does not answer: %w", err)
 	}
-	result, err := engine.Run(within, connection, task, pack, engine.Policy{Model: r.kept.Model, Effort: r.settings.Effort, Hour: r.batched()}, r)
-	if err != nil {
-		return err
-	}
-	if result.Skip != "" {
-		return skipped(result.Skip)
-	}
+	return engine.Run(within, connection, task, pack, engine.Policy{Model: r.kept.Model, Effort: r.settings.Effort, Hour: task.CacheHour}, r)
+}
+
+// keep the result, and let the publisher write it if the repository gets one.
+func (r *review) keep(ctx context.Context, result *engine.Result) error {
+	w, job := r.worker, r.job
 	publishes, err := w.repositories().Publishes(ctx, r.repository)
 	if err != nil {
 		return err
@@ -379,6 +400,12 @@ func (r *review) lead(ctx context.Context, repository *mirror.Repository, task e
 
 // Plan decides whether the review begins now, before it costs anything.
 func (r *review) Plan(ctx context.Context, plan engine.Plan) (map[string]string, error) {
+	switch r.step {
+	case engine.Combine:
+		return r.worker.Store.Texts(ctx, r.settings.Language)
+	case engine.Review: // the limits have let the part begin already
+		return r.texts(ctx)
+	}
 	if err := r.agree(ctx, plan); err != nil {
 		return nil, err
 	}
@@ -417,7 +444,7 @@ func (r *review) agree(ctx context.Context, plan engine.Plan) error {
 	if err != nil {
 		return err
 	}
-	if verdict.Window == rights.BudgetName { // nobody waits for the next month
+	if verdict.Window == rights.BudgetName && !verdict.Held { // nobody waits for the next month
 		return refused(verdict.Reason)
 	}
 	if !verdict.Start && verdict.Ready.IsZero() {
@@ -492,6 +519,9 @@ func (r *review) List(ctx context.Context, name string) (string, error) {
 
 // Progress is only for people, so a problem with it does not end a review.
 func (r *review) Progress(ctx context.Context, progress engine.Progress) error {
+	if r.batches { // the steps of several parts would be mixed up
+		return nil
+	}
 	data, err := json.Marshal(progress)
 	if err == nil {
 		err = r.worker.Store.KeepProgress(ctx, r.job.Lease, data)

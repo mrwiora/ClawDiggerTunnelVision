@@ -23,6 +23,11 @@ type Queue struct {
 	Now      func() time.Time
 }
 
+// GoesOn says whether an order is for the same review as the latest job of the pull request. Then it begins nothing new.
+func GoesOn(latest *store.Seen, pull platform.Pull, deep bool) bool {
+	return latest != nil && latest.Head == pull.Head && latest.Deep == deep
+}
+
 // Review that a person has asked for, also of a pull request that was already reviewed or merged. order has what they want.
 // With a budget, its payer pays for the rest of a review that it takes over. Gives the job, and whether it is a new one: a review of the same commit that waits goes on at once instead.
 //
@@ -32,7 +37,7 @@ func (q Queue) Review(ctx context.Context, name string, id int64, pull platform.
 	if err != nil {
 		return 0, false, err
 	}
-	if latest != nil && latest.Head == pull.Head && latest.Deep == order.Deep {
+	if GoesOn(latest, pull, order.Deep) {
 		// It goes on with what it has found so far.
 		if going, err := q.Store.Hurry(ctx, latest.ID, order, budget, q.Now()); going || err != nil {
 			return latest.ID, false, err

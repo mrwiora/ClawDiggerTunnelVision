@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/publish"
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/store"
 )
 
 func said(stop string, content any) string {
@@ -22,6 +23,27 @@ func said(stop string, content any) string {
 	message, _ := json.Marshal(map[string]any{"id": "m", "type": "message", "role": "assistant", "model": "x", "content": content, "stop_reason": stop,
 		"usage": map[string]int{"input_tokens": 1, "output_tokens": 1000, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}})
 	return string(message)
+}
+
+// noCheckers answers that no analyser is installed.
+func (w *world) noCheckers() {
+	w.Helper()
+	listener, err := net.Listen("unix", w.Settings.Checkers)
+	if err != nil {
+		w.Fatal(err)
+	}
+	w.Cleanup(func() { _ = listener.Close() })
+	go func() {
+		for {
+			connection, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			_, _ = io.Copy(io.Discard, connection)
+			_, _ = io.WriteString(connection, `{"missing": true}`)
+			_ = connection.Close()
+		}
+	}()
 }
 
 // The whole way with the real engine in its container, which tests/engine.sh starts. Only the platform, the model and the
@@ -36,22 +58,7 @@ func TestRealEngine(t *testing.T) {
 	w := begin(t, "")
 	w.engine = socket
 	w.Settings.Checkers = filepath.Join(t.TempDir(), "c")
-	listener, err := net.Listen("unix", w.Settings.Checkers)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer listener.Close()
-	go func() {
-		for {
-			connection, err := listener.Accept()
-			if err != nil {
-				return
-			}
-			_, _ = io.Copy(io.Discard, connection)
-			_, _ = io.WriteString(connection, `{"missing": true}`)
-			_ = connection.Close()
-		}
-	}()
+	w.noCheckers()
 	w.commit("main", map[string]string{".clawdigger.yml": "clean_code: {enabled: false}\n"})
 	type object = map[string]any
 	none := object{"findings": []any{}, "decisions": []any{}, "earlier": []any{}}
@@ -116,5 +123,49 @@ func TestRealEngine(t *testing.T) {
 	}
 	if last := w.asked[len(w.asked)-1]; !strings.Contains(fmt.Sprint(w.asked[7:]), "ä \\u003cb\\u003e") {
 		t.Error("the engine does not know the finding of the first review", last)
+	}
+}
+
+// The same for a whole repository: count, review every part, and combine.
+//
+// @relation(REV-052, REV-120, REV-903, scope=function)
+func TestRealEngineWithAWholeRepository(t *testing.T) {
+	socket := os.Getenv("CLAWDIGGER_ENGINE")
+	if socket == "" {
+		t.Skip("see tests/engine.sh")
+	}
+	w := begin(t, "")
+	w.engine = socket
+	w.Settings.Checkers = filepath.Join(t.TempDir(), "c")
+	w.noCheckers()
+	w.commit("main", map[string]string{".clawdigger.yml": "clean_code: {enabled: false}\n", "b.py": strings.Repeat("b = 1\n", 1990), "c.py": strings.Repeat("c = 1\n", 50),
+		"x.lock": "locked-content\n", "large.txt": strings.Repeat("x", 500_000) + "\n"})
+	type object = map[string]any
+	none := object{"findings": []any{}, "decisions": []any{}, "earlier": []any{}}
+	found := object{"findings": []any{object{"kind": "defect", "rule": "SEC-01", "severity": "high", "path": "b.py", "line": 1, "title": "A hole", "text": "Text", "analyser": ""}},
+		"decisions": []any{}, "earlier": []any{}}
+	kept := object{"findings": []any{}, "earlier": []any{}, "decisions": []any{object{"number": 1, "decision": "keep", "reason": "b.py:1", "severity": "high",
+		"security": true}}}
+	job := w.whole(store.Start{})
+	parts, err := w.Store.Parts(t.Context(), job)
+	if err != nil || len(parts) != 2 || parts[0].Lines+parts[1].Lines < 2040 || parts[0].Estimate == 0 {
+		t.Fatalf("%+v %v", parts, err)
+	}
+	w.answers = []string{said("end_turn", found), said("end_turn", none), said("end_turn", kept)}
+	w.next()
+	w.stands("done open", "waiting", "")
+	w.answers = []string{said("end_turn", none), said("end_turn", none)}
+	w.next()
+	w.stands("done done", "waiting", "")
+	w.next()
+	w.stands("done done", "done", "")
+	var review publish.Review
+	post := w.post()
+	if post == nil || json.Unmarshal(post.Data, &review) != nil || len(review.Findings) != 1 || review.Findings[0].Title != "A hole" || !review.Findings[0].Confidential() ||
+		review.Parts.Done != 2 || review.Parts.Total != 2 || len(review.LeftOut) != 1 || review.Usage.Calls != 5 {
+		t.Errorf("%+v", review)
+	}
+	if all := strings.Join(w.asked, ""); len(w.asked) != 5 || strings.Contains(all, "locked-content") || !strings.Contains(all, "c = 1") {
+		t.Error("requests", len(w.asked))
 	}
 }

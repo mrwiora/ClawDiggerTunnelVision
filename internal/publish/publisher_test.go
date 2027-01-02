@@ -42,6 +42,8 @@ type board struct {
 	calls    int64            // of the model for the next review
 	guide    string           // that it has
 	last     int64
+	issues   []written
+	drafts   []written
 }
 
 func (b *board) problem(name string) error {

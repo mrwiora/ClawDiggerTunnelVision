@@ -148,9 +148,12 @@ func (r *Repository) File(ctx context.Context, name, path string) (content strin
 }
 
 // Pack writes what a review needs into a file without a name: the files of the commits, and of their history only the
-// commits. Between since and base, git also needs the files of their common commits. since can be empty.
+// commits. Between since and base, git also needs the files of their common commits. Both can be empty, but since needs a base.
 func (r *Repository) Pack(ctx context.Context, base, head, since string) (pack *os.File, size int64, err error) {
-	whole := []string{base, head}
+	whole := []string{head}
+	if base != "" {
+		whole = append(whole, base)
+	}
 	if since != "" {
 		common, err := r.bases(ctx, since, base)
 		if err != nil {

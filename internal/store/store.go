@@ -59,7 +59,8 @@ CREATE TABLE jobs (
     payer TEXT NOT NULL DEFAULT '', -- whose own budget pays besides the limits, such as an access token. Empty: nobody's
     way TEXT NOT NULL DEFAULT '', -- on which the payer has ordered it, such as "api"
     state TEXT NOT NULL CHECK (state IN ('waiting', 'running', 'done', 'skipped', 'refused', 'superseded', 'failed',
-        'before')), -- was open before the service started
+        'before', -- was open before the service started
+        'offered')), -- the estimate for a whole repository is there, and nobody has confirmed it yet
     reason TEXT NOT NULL DEFAULT '',
     created INTEGER NOT NULL,
     queued INTEGER NOT NULL UNIQUE, -- counts up, also if a job waits again because its commit has come back
@@ -70,7 +71,8 @@ CREATE TABLE jobs (
     lease_until INTEGER NOT NULL DEFAULT 0,
     crashes INTEGER NOT NULL DEFAULT 0,
     attempts INTEGER NOT NULL DEFAULT 0, -- that have failed one after the other
-    estimate INTEGER NOT NULL DEFAULT 0 CHECK (estimate >= 0), -- of the whole review, 0: nothing is reserved
+    -- Of the whole review, 0: nothing is reserved. Of a whole repository, only what is spent and the parts that have begun.
+    estimate INTEGER NOT NULL DEFAULT 0 CHECK (estimate >= 0),
     -- What stays the same from the beginning to the end of a review, also if the settings change. Otherwise its answers so
     -- far would not fit any more. "marker" separates text of strangers in the requests, and "batched" is when it has begun
     -- with batches, 0: without.
@@ -135,6 +137,8 @@ CREATE TABLE notes (
     ready INTEGER NOT NULL,
     attempts INTEGER NOT NULL DEFAULT 0
 ) STRICT;
+-- What is known of the settings file of a repository, as JSON.
+CREATE TABLE setups (repository INTEGER PRIMARY KEY REFERENCES repositories (id), data TEXT NOT NULL) STRICT;
 -- What a pull request was told about limits. The next push meets the same limit, which is not told again.
 CREATE TABLE told (
     repository INTEGER NOT NULL REFERENCES repositories (id),
@@ -187,6 +191,32 @@ CREATE TABLE texts (
     text TEXT NOT NULL,
     translation TEXT NOT NULL,
     PRIMARY KEY (language, text)
+) STRICT, WITHOUT ROWID;
+-- Reviews of whole repositories, from the moment when their files are counted. They are jobs with the number 0.
+CREATE TABLE wholes (
+    job INTEGER PRIMARY KEY REFERENCES jobs (id),
+    left_out TEXT NOT NULL, -- files that are too large, as JSON
+    mark TEXT NOT NULL, -- random, finds the issue and the draft on the platform
+    batch INTEGER NOT NULL DEFAULT 0, -- half the price, with up to 8 parts side by side
+    finish_by INTEGER NOT NULL DEFAULT 0, -- 0: whenever the batches are
+    ended TEXT NOT NULL DEFAULT '', -- why no other part begins
+    continues INTEGER REFERENCES jobs (id), -- the job that has reviewed the other parts
+    issue INTEGER NOT NULL DEFAULT 0, -- number on the platform, 0: there is none
+    advisory TEXT NOT NULL DEFAULT '', -- address of the private draft with the confidential findings
+    refused TEXT NOT NULL DEFAULT '' -- why there is none
+) STRICT;
+CREATE TABLE parts (
+    job INTEGER NOT NULL REFERENCES wholes (job),
+    number INTEGER NOT NULL CHECK (number > 0),
+    lines INTEGER NOT NULL,
+    files TEXT NOT NULL, -- as JSON
+    state TEXT NOT NULL DEFAULT 'open' CHECK (state IN ('open', 'begun', 'done', 'left')), -- left: never reviewed
+    estimate INTEGER NOT NULL CHECK (estimate >= 0),
+    ready INTEGER NOT NULL DEFAULT 0,
+    attempts INTEGER NOT NULL DEFAULT 0, -- that have failed
+    price INTEGER NOT NULL DEFAULT 0, -- what it has cost, as if there were no batches
+    data BLOB, -- its result
+    PRIMARY KEY (job, number)
 ) STRICT, WITHOUT ROWID;
 CREATE TABLE answers (
     job INTEGER NOT NULL REFERENCES jobs (id),

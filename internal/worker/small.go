@@ -19,7 +19,7 @@ import (
 // Parts of a job whose answers are kept apart from those of the review.
 const (
 	forGuide = 1
-	forTexts = 2
+	forTexts = 2 // those of the parts of a whole repository come after them
 )
 
 // guideTime is the longest that a guide takes, and then somebody else can have the order.

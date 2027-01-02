@@ -43,11 +43,17 @@ type world struct {
 	asked   []string
 	problem error
 	mutex   sync.Mutex
+	// Those that have ended, by their names. nil: none ever ends, and all have the same name.
+	ended   map[string]bool
+	batches int
+	gone    []string // were taken back
 }
 
 func (w *world) Access(context.Context, string) (platform.Access, error) {
 	return platform.Access{Address: w.folder, User: "x", Token: "t"}, w.problem
 }
+
+func (w *world) Number(context.Context, string) (int64, error) { return w.pull.RepositoryNumber, nil }
 
 func (w *world) Pull(context.Context, string, int) (platform.Pull, error) { return w.pull, nil }
 
@@ -74,13 +80,27 @@ func (w *world) Send(_ context.Context, request []byte) (*claude.Message, error)
 	return &claude.Message{Data: json.RawMessage(answer), Usage: model.Usage{Output: 1000}}, nil
 }
 
-func (w *world) CreateBatch(context.Context, []byte) (string, error) { return "b1", nil }
+func (w *world) CreateBatch(context.Context, []byte) (string, error) {
+	if w.ended == nil {
+		return "b1", nil
+	}
+	w.batches++
+	return fmt.Sprint("b", w.batches), nil
+}
 
-func (w *world) Ended(context.Context, string) (bool, error) { return false, nil }
+func (w *world) Ended(_ context.Context, batch string) (bool, error) { return w.ended[batch], nil }
 
-func (w *world) Cancel(context.Context, string) (bool, error) { return false, nil }
+func (w *world) Cancel(_ context.Context, batch string) (bool, error) {
+	w.gone = append(w.gone, batch)
+	return false, nil
+}
 
-func (w *world) Result(context.Context, string) (claude.Result, error) { return claude.Result{}, nil }
+func (w *world) Result(_ context.Context, batch string) (claude.Result, error) {
+	if !w.ended[batch] {
+		return claude.Result{}, nil
+	}
+	return claude.Result{Message: &claude.Message{Data: json.RawMessage(`{"batch":1}`), Usage: model.Usage{Output: 1000}}}, nil
+}
 
 func (w *world) git(arguments ...string) string {
 	w.Helper()

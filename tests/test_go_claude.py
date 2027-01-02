@@ -101,7 +101,8 @@ def test_estimates_are_up_to_date() -> None:
         for count in (0, 2, 3, 6, 20):
             earlier = [(dice.randint(0, 9000), dice.choice([0, round(dice.uniform(0.05, 9), 6)])) for _ in range(count)]
             lines = dice.choice([0, 1, 250, 12_000])
-            found.append({"model": model, "lines": lines, "earlier": earlier, "dollars": limits.estimate(model, lines, earlier)})
+            found.append({"model": model, "lines": lines, "earlier": earlier, "dollars": limits.estimate(model, lines, earlier),
+                          "part": limits.estimate_part(model, lines, earlier)})
     check(INTERNAL / "model" / "testdata" / "estimates.json", found, short=True)
 
 

@@ -16,6 +16,9 @@ const MaxCrashes = 3
 // begun: answers of the model are paid already.
 const begun = "EXISTS (SELECT 1 FROM answers WHERE job = jobs.id)"
 
+// underWay: the same, also between two parts of a whole repository.
+const underWay = "(" + begun + " OR EXISTS (SELECT 1 FROM parts WHERE job = jobs.id AND state IN ('begun', 'done')))"
+
 const nextInQueue = "(SELECT COALESCE(MAX(queued), 0) + 1 FROM jobs)"
 
 // Reasons of jobs that end without a review. The intake decides by them whether a job can wait again.
@@ -102,7 +105,7 @@ type Kept struct {
 //
 // An order with Skip only records why there is no review. It replaces none that has begun.
 func (s *Store) Add(ctx context.Context, order Order, now time.Time) (id int64, isNew bool, err error) {
-	if order.Head == "" || order.Number < 0 {
+	if order.Head == "" || order.Number <= 0 { // whole repositories have their own way, see Estimate
 		return 0, false, errors.New("no commit or no pull request")
 	}
 	err = s.write(ctx, func(ctx context.Context, tx *sql.Tx) error {
@@ -174,8 +177,8 @@ func insert(ctx context.Context, tx *sql.Tx, order Order, state, reason string, 
 		order.Requested, order.Force, order.Deep, order.Payer, order.Way, state, reason, millis(now), millis(order.Ready))
 }
 
-// Claim gives the next job that is ready, or nil. Whole repositories come after pull requests, and two workers never
-// work on the same pull request. A job whose worker gives no sign of life any more is given again.
+// Claim gives the next job that is ready, or nil. Whole repositories come after pull requests, except if their files are only
+// counted, which a person waits for. Two workers never work on the same pull request. A job whose worker gives no sign of life any more is given again.
 func (s *Store) Claim(ctx context.Context, now time.Time, lease time.Duration) (*Job, error) {
 	var found *Job
 	err := s.write(ctx, func(ctx context.Context, tx *sql.Tx) error {
@@ -193,7 +196,7 @@ WHERE id = (
     SELECT id FROM jobs AS next WHERE (state = 'waiting' AND ready <= ? OR state = 'running' AND lease_until <= ?)
     AND NOT EXISTS (SELECT 1 FROM jobs AS other WHERE other.repository = next.repository AND other.number = next.number
         AND other.id != next.id AND other.state = 'running' AND other.lease_until > ?)
-    ORDER BY force DESC, number = 0, queued LIMIT 1)
+    ORDER BY force DESC, number = 0 AND EXISTS (SELECT 1 FROM wholes WHERE job = next.id), queued LIMIT 1)
 RETURNING id, lease, repository, number, head, target, title, body, author_group, comment, requested, force, deep, payer, way,
     created, ready, crashes, attempts, reason, `+begun+`, model, marker, batched`,
 			millis(now.Add(lease)), at, at, at).Scan(&job.Job, &job.number, &job.Repository, &job.Number, &job.Head, &job.Target,
@@ -308,6 +311,15 @@ func held(ctx context.Context, db execer, lease Lease, change string, values ...
 // Answer that was kept, or ErrUnknown.
 func (s *Store) Answer(ctx context.Context, job int64, part, step int) (data []byte, err error) {
 	err = s.db.QueryRowContext(ctx, "SELECT data FROM answers WHERE job = ? AND part = ? AND step = ?", job, part, step).Scan(&data)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = ErrUnknown
+	}
+	return data, err
+}
+
+// LastAnswer that was kept for a part, or ErrUnknown.
+func (s *Store) LastAnswer(ctx context.Context, job int64, part int) (data []byte, err error) {
+	err = s.db.QueryRowContext(ctx, "SELECT data FROM answers WHERE job = ? AND part = ? ORDER BY step DESC LIMIT 1", job, part).Scan(&data)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = ErrUnknown
 	}

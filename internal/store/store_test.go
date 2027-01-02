@@ -222,10 +222,15 @@ func TestOneJobForEveryCommit(t *testing.T) {
 }
 
 func TestOrderOfTheQueue(t *testing.T) {
-	s, _ := filled(t, 0, 1, 2)
+	s, _ := filled(t)
+	offer(t, s, 1, 10)
+	must[any](t)(nil, s.StartWhole(ctx, 1, Start{At: start}, nil, start))
+	add(t, s, Order{Repository: 1, Number: 1, Head: "x", Ready: start})
+	must[int64](t)(s.Estimate(ctx, Order{Repository: 2, Head: "x"}, start)) // this one only counts files
+	add(t, s, Order{Repository: 1, Number: 2, Head: "x", Ready: start})
 	add(t, s, Order{Repository: 1, Number: 3, Head: "x", Ready: start.Add(time.Minute)})
 	add(t, s, Order{Repository: 1, Number: 4, Head: "x", Force: true, Ready: start})
-	for _, want := range []int{4, 1, 2, 0} {
+	for _, want := range []int{4, 1, 0, 2, 0} {
 		if job := claim(t, s, start); job == nil || job.Number != want {
 			t.Fatal(job, "instead of", want)
 		}
