@@ -326,7 +326,7 @@ func TestPlatformWithProblems(t *testing.T) {
 		}
 	}
 	w.problem = errors.New("secret detail")
-	if status, text := w.order(`"name":"search"`); status != 500 || strings.Contains(text, "secret") {
+	if status, text := w.order(`"name":"search"`); status != 502 || strings.Contains(text, "secret") {
 		t.Error(status, text)
 	}
 	w.problem = nil
