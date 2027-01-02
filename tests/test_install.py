@@ -12,19 +12,18 @@ from pathlib import Path
 import pytest
 import yaml
 
-from clawdigger import signin
 from clawdigger.settings import Settings, installation
 
 DEPLOY = Path(__file__).parent.parent / "deploy"
-HASH = signin.hash_of("a long password 1")
+HASH = "v1:aaaaaaaaaaaaaaaaaaaaaa==:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb="
 #: Keeps the keys in a folder, and answers for the containers.
 DOCKER = f"""#!/bin/bash
 case "$*" in
     *"test -s"*) [ -s "$KEYS/${{!#}}" ] ;;
     *"cat > "*) cat > "$KEYS/${{!#}}" ;;
     *clawdigger-setup* | *tunnelvision-setup*) echo "$*" > "$KEYS/setup"; echo "4711 digger"; echo pem > "$KEYS/github-app.pem" ;;
-    *" password") read -r one; [ ${{#one}} -ge 12 ] && echo '{HASH}' ;;
-    *"python - quiet"* | *"python - "*) cat > /dev/null ;;
+    *-web:local" password") read -r one; [ ${{#one}} -ge 12 ] && echo '{HASH}' ;;
+    *"/program check"*) echo "$*" >> "$KEYS/checked" ;;
     *"port web"*) echo 127.0.0.1:8080 ;;
 esac
 """
@@ -68,7 +67,8 @@ def test_first_installation(installer: Installer) -> None:
     limits = settings.limits
     assert (limits.five_hours, limits.week, limits.month, limits.hard) == (5, 20.5, 80, ("month",))
     assert settings.password is not None and settings.password.hash == HASH
-    assert settings.checkers is not None
+    assert (installer.keys / "checked").read_text().splitlines() == [
+        "compose exec -T service /program check -quiet", "compose exec -T service /program check"]
     assert (installer.deploy / "clawdigger.yml").stat().st_mode & 0o777 == 0o644
     assert (installer.keys / "anthropic-api-key").read_text() == "sk-secret\n"
     assert "sk-secret" not in found.stdout + found.stderr + installer.text

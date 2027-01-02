@@ -65,14 +65,17 @@ type Outside struct {
 func Connect(settings config.Settings) Outside {
 	asked := keys.New(settings.Broker)
 	return Outside{
-		Platform: github.NewClient(settings.URL, settings.AppID, asked), Keys: asked, Now: time.Now,
-		// Without a limit for the time here, because the payer has one for every request.
-		Claude: &claude.Client{URL: "http://broker" + broker.ClaudePath, HTTP: &http.Client{Transport: &http.Transport{
-			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-				return (&net.Dialer{}).DialContext(ctx, "unix", settings.Broker)
-			}}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}},
+		Platform: github.NewClient(settings.URL, settings.AppID, asked), Keys: asked, Now: time.Now, Claude: Model(settings),
 		Lists: &lists.Lists{Folder: settings.Lists, Client: &http.Client{Timeout: 2 * time.Minute}, Sources: lists.Sources},
 	}
+}
+
+// Model is the connection to Claude through the broker. It has no limit for the time, because the payer has one for every request.
+func Model(settings config.Settings) *claude.Client {
+	return &claude.Client{URL: "http://broker" + broker.ClaudePath, HTTP: &http.Client{Transport: &http.Transport{
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, "unix", settings.Broker)
+		}}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 }
 
 // Coordinator of an installation.

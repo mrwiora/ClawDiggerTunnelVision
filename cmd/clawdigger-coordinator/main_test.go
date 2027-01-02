@@ -416,6 +416,10 @@ func (w *world) command(arguments ...string) (string, error) {
 		w.Fatal(err)
 	}
 	var out bytes.Buffer
+	if arguments[0] == "check" {
+		err = check(w.Context(), settings, arguments[1:], &out)
+		return out.String(), err
+	}
 	err = command(w.Context(), settings, coordinator.Connect(settings), arguments, &out)
 	return out.String(), err
 }
@@ -458,6 +462,12 @@ func TestService(t *testing.T) {
 	}
 	w.mutex.Unlock()
 
+	if out, err := w.command("check"); err != nil || !strings.Contains(out, "ok:       a/b: write reviews") || !strings.Contains(out, "ok:       API key for Claude") {
+		t.Error(out, err)
+	}
+	if out, err := w.command("check", "-quiet"); err != nil || out != "" {
+		t.Error(out, err)
+	}
 	out, err := w.command("status")
 	if err != nil || !strings.Contains(out, "a/b#5") || !strings.Contains(out, "done  0.0") || !strings.Contains(out, "5 hours: 0.0") {
 		t.Error(out, err)
@@ -490,20 +500,9 @@ func TestService(t *testing.T) {
 	}
 }
 
-func TestServiceNeedsItsContainers(t *testing.T) {
+func TestServiceNeedsItsSockets(t *testing.T) {
 	w := begin(t)
-	text, err := os.ReadFile(w.settings)
-	if err != nil {
-		t.Fatal(err)
-	}
-	without := regexp.MustCompile("(?m)^checkers:.*\n").ReplaceAll(text, nil)
-	if err := os.WriteFile(w.settings, without, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := serve(t.Context(), w.settings); err == nil || !strings.Contains(err.Error(), "checkers is missing") {
-		t.Error(err)
-	}
-	if err := errors.Join(os.WriteFile(w.settings, text, 0o600), os.RemoveAll(filepath.Join(w.folder, "desk/api"))); err != nil {
+	if err := os.RemoveAll(filepath.Join(w.folder, "desk/api")); err != nil {
 		t.Fatal(err)
 	}
 	if err := serve(t.Context(), w.settings); err == nil || !strings.Contains(err.Error(), "the socket for api") {

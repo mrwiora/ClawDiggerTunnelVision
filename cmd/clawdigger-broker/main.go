@@ -7,11 +7,9 @@ import (
 	"flag"
 	"log/slog"
 	"net/http"
-	"time"
 
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/broker"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/config"
-	"github.com/the78mole/ClawDiggerTunnelVision/internal/control"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/github"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/run"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/secret"
@@ -20,7 +18,7 @@ import (
 func main() {
 	file := flag.String("config", "/etc/clawdigger/clawdigger.yml", "settings file")
 	socket := flag.String("socket", "/run/broker/broker.sock", "Unix socket for the service")
-	coordinator := flag.String("coordinator", "", "Unix socket of the coordinator, which knows where the service is active. Empty: the folder control does")
+	coordinator := flag.String("coordinator", "/run/desk/broker/desk.sock", "Unix socket of the coordinator, which knows where the service is active")
 	flag.Parse()
 	run.Main(func(ctx context.Context) error {
 		handler, err := build(*file, *coordinator)
@@ -62,9 +60,5 @@ func build(file, coordinator string) (http.Handler, error) {
 	if err != nil {
 		return nil, err
 	}
-	var active broker.Repositories = control.Repositories{Fixed: settings.Repositories, Folder: settings.Control, Now: time.Now}
-	if coordinator != "" {
-		active = broker.NewAsking(coordinator)
-	}
-	return broker.Handler(app, active, claude), nil
+	return broker.Handler(app, broker.NewAsking(coordinator), claude), nil
 }

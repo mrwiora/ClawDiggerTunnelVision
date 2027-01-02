@@ -2,35 +2,55 @@
 name: clawdigger
 
 x-common: &common
-  image: ghcr.io/the78mole/clawdiggertunnelvision:${CLAWDIGGER_VERSION:-latest}
   restart: unless-stopped
   read_only: true
-  init: true
   cap_drop: [ALL]
   security_opt: ["no-new-privileges:true"]
   logging:
     options: {max-size: 10m, max-file: "3"}
 
+# Reads the files of strangers, one review at a time. Therefore it has no network, no keys and no data: it asks the
+# service for everything over its socket. Its first process starts the review engine for every connection, and after each
+# one it ends all other processes and empties all folders. Without a review, it needs next to nothing.
+x-engine: &engine
+  <<: *common
+  image: ghcr.io/the78mole/clawdiggertunnelvision-engine:${CLAWDIGGER_VERSION:-latest}
+  entrypoint: [clawdigger-sandbox, -stream, -timeout, 3h, python, -I, -m, clawdigger.engine]
+  network_mode: none
+  tmpfs: [/tmp]
+  mem_limit: 2g
+  pids_limit: 256
+
 services:
+  # Decides everything: looks at GitHub, gives out reviews, keeps to the limits and writes the results. It has no keys
+  # and never runs code that reads files of strangers.
   service:
     <<: *common
-    command: serve
-    depends_on: [broker, checkers]
+    image: ghcr.io/the78mole/clawdiggertunnelvision-coordinator:${CLAWDIGGER_VERSION:-latest}
+    init: true  # it starts git
+    depends_on: [broker, engine-1, engine-2, engine-3, engine-4]
     environment:
       TZ: ${TZ:-Europe/Berlin}
+    stop_grace_period: 40s  # what is known of a running review still has to reach the database
     volumes:
       - data:/data
-      - control:/control  # takes the orders of the web page away
-      - lists:/lists  # puts the lists there with which the checkers compare
+      - mirrors:/mirrors  # copies of the repositories
+      - lists:/lists  # puts the lists there with which the engines compare
       - wake:/wake  # takes the notes of the webhook receiver away
-      - actions:/actions  # takes away what programs ask for over the API
-      - tokens:/tokens:ro  # checks the rights and the budget of access tokens
-      - socket:/run/clawdigger
-      - broker:/run/broker:ro  # gets tokens for GitHub there and reaches Claude, has no key itself
+      - broker:/run/broker:ro  # gets tokens for GitHub there and reaches Claude
+      # A socket for each of the others, with only what it may do.
+      - desk-web:/run/desk/web
+      - desk-api:/run/desk/api
+      - desk-broker:/run/desk/broker
+      - engine-1:/run/engines/1:ro
+      - engine-2:/run/engines/2:ro
+      - engine-3:/run/engines/3:ro
+      - engine-4:/run/engines/4:ro
+      - control:/control:ro  # only read once, for what people have chosen in an earlier version
       - ./clawdigger.yml:/etc/clawdigger/clawdigger.yml:ro
     tmpfs: [/tmp]
     healthcheck:
-      test: [CMD, clawdigger, status, --healthy]
+      test: [CMD, /program, status, -healthy]
       interval: 5m
       timeout: 30s
       start_period: 2m
@@ -44,7 +64,7 @@ services:
     networks: [broker]
     volumes:
       - broker:/run/broker
-      - control:/control:ro  # which repositories are activated on the web page
+      - desk-broker:/run/desk/broker:ro  # asks there in which repositories the service is active
       - ./clawdigger.yml:/etc/clawdigger/clawdigger.yml:ro
       - type: bind
         source: ./secrets/github-app.pem
@@ -59,19 +79,19 @@ services:
     mem_limit: 512m
     pids_limit: 64
 
-  # Reads the files of strangers. Therefore it has no network, no keys and no data. Its first process starts one
-  # analyser after the other, and after each one it ends all other processes and empties all folders.
-  checkers:
-    <<: *common
-    init: false  # clawdigger-sandbox has to be the first process itself
-    entrypoint: [clawdigger-sandbox, python, -I, -m, clawdigger.checkers]
-    network_mode: none
-    volumes:
-      - socket:/run/clawdigger
-      - lists:/lists:ro  # known vulnerabilities, a folder for every tool
-    tmpfs: [/tmp]
-    mem_limit: 2g
-    pids_limit: 256
+  # As many of them work as reviews_at_once in clawdigger.yml says.
+  engine-1:
+    <<: *engine
+    volumes: [engine-1:/run/clawdigger, lists:/lists:ro]
+  engine-2:
+    <<: *engine
+    volumes: [engine-2:/run/clawdigger, lists:/lists:ro]
+  engine-3:
+    <<: *engine
+    volumes: [engine-3:/run/clawdigger, lists:/lists:ro]
+  engine-4:
+    <<: *engine
+    volumes: [engine-4:/run/clawdigger, lists:/lists:ro]
 
   # Web page. It only starts with web.sign_in in clawdigger.yml, or if web.open_to_everyone there
   # allows everybody who reaches the address to use it. web-secrets is only for the client secret of the
@@ -79,39 +99,37 @@ services:
   # It starts only with COMPOSE_PROFILES=web in the file .env.
   web:
     <<: *common
+    image: ghcr.io/the78mole/clawdiggertunnelvision-web:${CLAWDIGGER_VERSION:-latest}
     profiles: [web]
-    command: web --address 0.0.0.0
+    command: [-address, 0.0.0.0]
     environment:
       TZ: ${TZ:-Europe/Berlin}
     ports: ["${CLAWDIGGER_WEB_ADDRESS:-127.0.0.1}:${CLAWDIGGER_WEB_PORT:-8080}:8080"]
+    networks: [web]
     volumes:
-      - data:/data:ro
-      - control:/control
-      - tokens:/tokens  # access tokens for the API, only their hashes
+      - desk-web:/run/desk/web:ro
       - ./clawdigger.yml:/etc/clawdigger/clawdigger.yml:ro
       - ./web-secrets:/run/web-secrets:ro
+    mem_limit: 256m
+    pids_limit: 64
 
   # Answers programs (REST) and language models (MCP) in your network. Every request needs an access
-  # token, which you create on the web page. It has no keys of the service, and can only ask the service
-  # to do something.
+  # token, which you create on the web page. It has no keys and no data, and can only ask the service.
   # It starts only with "api" in COMPOSE_PROFILES in the file .env.
   api:
     <<: *common
+    image: ghcr.io/the78mole/clawdiggertunnelvision-api:${CLAWDIGGER_VERSION:-latest}
     profiles: [api]
-    command: api --address 0.0.0.0
+    command: [-address, 0.0.0.0]
     environment:
       TZ: ${TZ:-Europe/Berlin}
     ports: ["${CLAWDIGGER_API_ADDRESS:-127.0.0.1}:${CLAWDIGGER_API_PORT:-8082}:8082"]
     networks: [api]
     volumes:
-      - data:/data:ro
-      - control:/control:ro
-      - tokens:/tokens:ro
-      - actions:/actions  # what programs ask for
+      - desk-api:/run/desk/api:ro
       - ./clawdigger.yml:/etc/clawdigger/clawdigger.yml:ro
-    tmpfs: [/tmp]
-    mem_limit: 512m
-    pids_limit: 128
+    mem_limit: 256m
+    pids_limit: 64
 
   # Receives webhooks of GitHub, behind a reverse proxy with HTTPS. The internet can reach it,
   # so it has no database, no key and no network with the other containers, only the secret of
@@ -134,16 +152,22 @@ services:
     pids_limit: 64
 
 networks:
+  web:
   api:
   broker:
   webhook:
 
 volumes:
   data:
-  control:
+  mirrors:
   lists:
   wake:
-  actions:
-  tokens:
   broker:
-  socket:
+  desk-web:
+  desk-api:
+  desk-broker:
+  engine-1:
+  engine-2:
+  engine-3:
+  engine-4:
+  control:
