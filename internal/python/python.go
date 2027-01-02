@@ -43,6 +43,9 @@ func Parse(source string) (*Program, error) {
 	return &Program{root}, nil
 }
 
+// maxName of a unit in bytes, with those around it. Otherwise one long name, repeated for everything in it, would fill the memory.
+const maxName = 1000
+
 // Units of the program. Those further down come first, and the one around others before them.
 func (p *Program) Units() []Unit {
 	type place struct {
@@ -55,14 +58,20 @@ func (p *Program) Units() []Unit {
 		one := below[len(below)-1]
 		below = below[:len(below)-1]
 		if one.kind == function || one.kind == class {
-			unit := Unit{Name: one.within + one.text, First: int(one.line), Last: int(one.last), Top: int(one.top), IsClass: one.kind == class}
+			name := one.within + one.text
+			if len(name) > maxName {
+				name = strings.ToValidUTF8(name[:maxName], "") + "…"
+			}
+			unit := Unit{Name: name, First: int(one.line), Last: int(one.last), Top: int(one.top), IsClass: one.kind == class}
 			for _, child := range one.children {
 				if child.kind == function {
 					unit.Functions++
 				}
 			}
 			units = append(units, unit)
-			one.within = unit.Name + "."
+			if one.within = name + "."; len(one.within) > maxName {
+				one.within = name // it grows no further
+			}
 		}
 		for _, child := range one.children {
 			below = append(below, place{child, one.within})

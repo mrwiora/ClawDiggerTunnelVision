@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/characters"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/snapshot"
 )
 
@@ -105,7 +106,7 @@ func (a Analyser) call(ctx context.Context, folder, program string, arguments []
 // read what a program has printed until its end.
 func (a Analyser) read(out, problem string, code int, to *rows) error {
 	if code != 0 && code != a.found {
-		return &OutputError{fmt.Sprintf("exit code %d: %s", code, beginning(trim(problem), 300))}
+		return &OutputError{fmt.Sprintf("exit code %d: %s", code, characters.First(characters.Strip(problem), 300))}
 	}
 	return a.parse(out, problem, to)
 }

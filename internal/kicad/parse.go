@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"iter"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/characters"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/snapshot"
 )
 
@@ -226,9 +226,6 @@ func (n node) id(otherwise string) string {
 	return otherwise
 }
 
-// isSpace also covers the four separators of ASCII, which unicode.IsSpace leaves out.
-func isSpace(r rune) bool { return unicode.IsSpace(r) || r >= 0x1C && r <= 0x1F }
-
 // parse without recursion, because the nesting comes from the pull request.
 func parse(data []byte) (node, error) {
 	t := &tree{text: snapshot.Decode(data)}
@@ -310,7 +307,7 @@ func wordAt(text string) int {
 		}
 		return 1
 	}
-	end := strings.IndexFunc(text, func(r rune) bool { return r == '(' || r == ')' || r == '"' || isSpace(r) })
+	end := strings.IndexFunc(text, func(r rune) bool { return r == '(' || r == ')' || r == '"' || characters.IsSpace(r) })
 	if end < 0 {
 		return len(text)
 	}

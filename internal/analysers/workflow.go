@@ -224,6 +224,10 @@ func product(matrix *yaml.Node, w *work) []row {
 		}
 		list := []row{}
 		for _, item := range items(one.value) {
+			if w.over() { // with aliases, a small file can name the same long list thousands of times
+				return nil
+			}
+			w.left--
 			values := row{}
 			values.flat(one.name, item, 0, w)
 			list = append(list, values)

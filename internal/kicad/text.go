@@ -7,6 +7,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/characters"
 )
 
 const maxText = 100 // characters
@@ -16,7 +18,7 @@ func short(text string) string {
 	var out strings.Builder
 	count, space := 0, false
 	for _, r := range text {
-		if isSpace(r) {
+		if characters.IsSpace(r) {
 			space = count > 0
 			continue
 		}

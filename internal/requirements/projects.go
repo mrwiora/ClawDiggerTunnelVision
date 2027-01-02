@@ -6,6 +6,7 @@ import (
 
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/python"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/snapshot"
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/toml"
 )
 
 // maxConfig is the size up to which the configuration of a project is read, in bytes.
@@ -117,13 +118,13 @@ func masksIn(path, text string) masks {
 	const include, exclude = "include_doc_paths", "exclude_doc_paths"
 	found := map[string][]string{}
 	if strings.HasSuffix(path, ".toml") {
-		top, err := readTOML(text)
+		top, err := toml.Read(text)
 		if err != nil {
 			return masks{}
 		}
-		if project, ok := top.values["project"].(*table); ok {
+		if project, ok := top.Get("project").(*toml.Table); ok {
 			for _, name := range []string{include, exclude} {
-				list, _ := project.values[name].([]any)
+				list, _ := project.Get(name).([]any)
 				for _, one := range list {
 					if item, ok := one.(string); ok {
 						found[name] = append(found[name], item)

@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 func TestUnits(t *testing.T) {
@@ -94,4 +95,26 @@ func FuzzParse(f *testing.F) {
 		}
 		_, _ = program.Lists("x")
 	})
+}
+
+func TestLongNamesDoNotAddUp(t *testing.T) {
+	var source strings.Builder
+	source.WriteString("class " + strings.Repeat("ä", 100_000) + ":\n")
+	for range 5_000 {
+		source.WriteString("  def f(): 1\n")
+	}
+	program, err := Parse(source.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	size := 0
+	for _, one := range program.Units() {
+		size += len(one.Name)
+		if !utf8.ValidString(one.Name) || len(one.Name) > maxName+10 {
+			t.Fatalf("%d bytes", len(one.Name))
+		}
+	}
+	if size == 0 || size > 20<<20 {
+		t.Error(size)
+	}
 }

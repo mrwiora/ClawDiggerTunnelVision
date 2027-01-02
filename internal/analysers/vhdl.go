@@ -9,6 +9,8 @@ import (
 	"regexp"
 	"strconv"
 	"time"
+
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/characters"
 )
 
 // Checks whether VHDL files can be read at all, with the parser of GHDL. "ghdl -f" only reads the files and lists their
@@ -54,7 +56,7 @@ func readVHDL(file, standard string) (*mistake, error) {
 		return &mistake{line, match[2]}, err
 	}
 	if err != nil {
-		return nil, fmt.Errorf("ghdl, exit code %d: %s", command.ProcessState.ExitCode(), beginning(trim(problem), 200))
+		return nil, fmt.Errorf("ghdl, exit code %d: %s", command.ProcessState.ExitCode(), characters.First(characters.Strip(problem), 200))
 	}
 	return nil, nil
 }
