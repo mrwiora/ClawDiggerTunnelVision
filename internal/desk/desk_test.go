@@ -368,3 +368,74 @@ func TestBrokerAsks(t *testing.T) {
 		t.Error("an answer although nobody knows", status)
 	}
 }
+
+// A review that has begun and waits for a limit, with an estimate of 5 $, of which 1 $ is spent by the server.
+func (w *world) begun(payer string) *store.Job {
+	w.Helper()
+	ctx := w.Context()
+	if _, _, err := w.store.Add(ctx, store.Order{Repository: w.known("a/fixed").ID, Number: 5, Head: w.pull.Head, Payer: payer, Ready: w.now}, w.now); err != nil {
+		w.Fatal(err)
+	}
+	job, err := w.store.Claim(ctx, w.now, time.Hour)
+	if err != nil || job == nil {
+		w.Fatal(job, err)
+	}
+	wide := store.Limit{Amount: 100 * store.Dollar}
+	if _, err := w.store.Begin(ctx, job.Lease, 5*store.Dollar, store.Limits{FiveHours: wide, Week: wide, Month: wide, MonthStartsOn: 1}, w.now); err != nil {
+		w.Fatal(err)
+	}
+	if err := errors.Join(w.store.Paid(ctx, job.Lease, "", "m", store.Dollar, store.Place{}, []byte("x"), w.now),
+		w.store.Postpone(ctx, job.Lease, w.now.Add(time.Hour), store.LimitMark+"x")); err != nil {
+		w.Fatal(err)
+	}
+	return job
+}
+
+// @relation(REV-100, scope=function)
+func TestTakingOverAReviewThatHasBegun(t *testing.T) {
+	const review = `"name":"review","repository":"a/fixed","number":5`
+	w := begin(t)
+	w.begun("")
+	_, poor := w.token(`"api":"write","mcp":"none","everywhere":true,"budget":"3.99"`)
+	if _, state, answer := w.act(poor, review); state != "refused" || !strings.Contains(answer, "rest of this review will cost about 4.00 $") {
+		t.Error(state, answer)
+	}
+	_, rich := w.token(`"api":"write","mcp":"none","everywhere":true,"budget":"4"`)
+	if _, state, answer := w.act(rich, review); state != "done" {
+		t.Error(state, answer)
+	}
+	// It only pays for what comes from now on.
+	if _, text := w.ask(w.api, "GET", "/v1/token", rich, ""); !strings.Contains(text, `"spent":0,`) {
+		t.Error(text)
+	}
+	// The rest is reserved, so nothing else fits into the budget.
+	w.pull.Number, w.pull.Head = 6, "def"
+	if _, state, answer := w.act(rich, `"name":"review","repository":"a/fixed","number":6`); state != "refused" || !strings.Contains(answer, "used up") {
+		t.Error(state, answer)
+	}
+}
+
+func TestSpendingStaysWithItsPayer(t *testing.T) {
+	w := begin(t)
+	id, secret := w.token(all)
+	w.begun(id)
+	spent := func() {
+		t.Helper()
+		if _, text := w.ask(w.api, "GET", "/v1/token", secret, ""); !strings.Contains(text, `"spent":1,`) {
+			t.Error(text)
+		}
+	}
+	spent()
+	if status, text := w.order(`"name":"review","repository":"a/fixed","number":5`); status != 200 { // a person takes it over
+		t.Fatal(status, text)
+	}
+	spent()
+}
+
+func TestPersonLearnsWhatThePlatformRefuses(t *testing.T) {
+	w := begin(t)
+	w.problem = &github.Error{Status: 404, Text: "secret detail"}
+	if status, text := w.order(`"name":"review","repository":"a/fixed","number":5`); status != 403 || text != `{"error":"GitHub refused: 404"}` {
+		t.Error(status, text)
+	}
+}

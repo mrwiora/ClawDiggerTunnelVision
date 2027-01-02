@@ -3051,7 +3051,7 @@ STATUS: Agreed
 STAGE: Base
 TITLE: One place that decides about rights
 STATEMENT: >>>
-Only the coordinator may decide about orders of people and programs, and keep what they have set. Every order of a program must contain the secret of its access token, and an order of a person must name somebody who may sign in. The web page, the API and the broker must each have a way of their own to the coordinator, with only what they need. Without a clear answer of the coordinator, the broker must not give a key.
+Only the coordinator may decide about orders of people and programs, and keep what they have set. Every order of a program must contain the secret of its access token, and an order of a person must name somebody who may sign in, except if the web page is open to everyone. The web page, the API and the broker must each have a way of their own to the coordinator, with only what they need. Without a clear answer of the coordinator, the broker must not give a key.
 <<<
 COMMENT: >>>
 [Claude] Requested by mrwiora on 02.01.2027 as part of the move to Go. Until now, the web page and the API write files, and the service believes what stands there. The coordinator has the new way and it is tested, but nothing uses it yet, so the requirement is not fulfilled.
@@ -3059,7 +3059,7 @@ COMMENT: >>>
 COMMENT: >>>
 [DE] Eine Stelle, die über Rechte entscheidet
 
-Aussage: Nur der Koordinator darf über Aufträge von Menschen und Programmen entscheiden und behalten, was sie eingestellt haben. Jeder Auftrag eines Programms muss das Geheimnis seines Tokens enthalten, und ein Auftrag eines Menschen muss jemanden nennen, der sich anmelden darf. Die Webseite, die API und der Broker müssen je einen eigenen Weg zum Koordinator haben, mit nur dem, was sie brauchen. Ohne eine klare Antwort des Koordinators darf der Broker keinen Schlüssel geben.
+Aussage: Nur der Koordinator darf über Aufträge von Menschen und Programmen entscheiden und behalten, was sie eingestellt haben. Jeder Auftrag eines Programms muss das Geheimnis seines Tokens enthalten, und ein Auftrag eines Menschen muss jemanden nennen, der sich anmelden darf, außer die Webseite ist für alle offen. Die Webseite, die API und der Broker müssen je einen eigenen Weg zum Koordinator haben, mit nur dem, was sie brauchen. Ohne eine klare Antwort des Koordinators darf der Broker keinen Schlüssel geben.
 
 Kommentar: [Claude] Von mrwiora am 02.01.2027 als Teil des Umstiegs auf Go gewünscht. Bisher schreiben die Webseite und die API Dateien, und der Dienst glaubt, was dort steht. Der Koordinator hat den neuen Weg, und er ist getestet, aber noch nutzt ihn nichts, die Anforderung ist also nicht erfüllt.
 <<<

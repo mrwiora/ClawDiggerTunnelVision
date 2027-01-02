@@ -105,7 +105,8 @@ func windows(ctx context.Context, db querier, limits Limits, now time.Time) ([]W
 		window := Window{Name: one.Name, Limit: one.Limit, Resets: begin.AddDate(0, 1, 0), scope: one}
 		query := "SELECT COALESCE(SUM(cost), 0) FROM spending WHERE at >= ?1"
 		if one.Repository != 0 || one.Payer != "" {
-			query = "SELECT COALESCE(SUM(cost), 0) FROM jobs JOIN spending ON job = jobs.id WHERE at >= ?1 AND " + inScope
+			query = "SELECT COALESCE(SUM(cost), 0) FROM spending JOIN jobs ON jobs.id = job WHERE at >= ?1 AND (?2 = 0 OR repository = ?2) " +
+				"AND (?3 = '' OR spending.payer = ?3)"
 		}
 		if err := db.QueryRowContext(ctx, query, millis(begin), one.Repository, one.Payer).Scan(&window.Used); err != nil {
 			return nil, err
@@ -273,15 +274,17 @@ func (s *Store) Spend(ctx context.Context, lease Lease, model string, cost Money
 		return errNegative
 	}
 	return s.write(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		if err := spend(ctx, tx, lease.Job, model, cost, now); err != nil {
+		if err := spend(ctx, tx, lease.Job, sql.NullString{}, model, cost, now); err != nil {
 			return err
 		}
 		return endRequest(ctx, tx, lease)
 	})
 }
 
-func spend(ctx context.Context, tx *sql.Tx, job int64, model string, cost Money, now time.Time) error {
-	if _, err := tx.ExecContext(ctx, "INSERT INTO spending (at, job, model, cost) VALUES (?, ?, ?, ?)", millis(now), job, model, cost); err != nil {
+// spend records a cost for a payer, or for the present one of the job.
+func spend(ctx context.Context, tx *sql.Tx, job int64, payer sql.NullString, model string, cost Money, now time.Time) error {
+	if _, err := tx.ExecContext(ctx, "INSERT INTO spending (at, job, model, cost, payer) SELECT ?, id, ?, ?, COALESCE(?, payer) FROM jobs WHERE id = ?",
+		millis(now), model, cost, payer, job); err != nil {
 		return err
 	}
 	for _, window := range rolling {
@@ -294,6 +297,23 @@ INSERT INTO windows (name, began, used) VALUES (?1, ?2, ?3) ON CONFLICT (name) D
 		}
 	}
 	return nil
+}
+
+// Reserved is what the open jobs of a payer will probably still cost, without one of them.
+func (s *Store) Reserved(ctx context.Context, payer string, besides int64) (rest Money, err error) {
+	err = s.db.QueryRowContext(ctx, "SELECT COALESCE(SUM(MAX(0, estimate - (SELECT COALESCE(SUM(cost), 0) FROM spending WHERE job = jobs.id))), 0) "+
+		"FROM jobs WHERE payer = ? AND id <> ? AND state IN ('waiting', 'running')", payer, besides).Scan(&rest)
+	return rest, err
+}
+
+// Rest is what a job that waits will probably still cost if it goes on without batches, 0 if it has not begun.
+func (s *Store) Rest(ctx context.Context, job int64) (rest Money, err error) {
+	err = s.db.QueryRowContext(ctx, "SELECT MAX(0, estimate - (SELECT COALESCE(SUM(cost), 0) FROM spending WHERE job = jobs.id)) * IIF(batched > 0, 2, 1) "+
+		"FROM jobs WHERE id = ? AND state = 'waiting'", job).Scan(&rest)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = nil
+	}
+	return rest, err
 }
 
 // Cost of a job so far.

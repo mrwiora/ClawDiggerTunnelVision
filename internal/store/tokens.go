@@ -1,7 +1,5 @@
 package store
 
-// @relation(REV-095, REV-098, scope=file)
-
 import (
 	"context"
 	"database/sql"
@@ -10,6 +8,8 @@ import (
 )
 
 // Token of a program, without its secret.
+//
+// @relation(REV-095, scope=class)
 type Token struct {
 	ID            string
 	Name          string
@@ -131,7 +131,9 @@ func (s *Store) Token(ctx context.Context, id string) (Token, []byte, error) {
 	return found[0], hashes[0], nil
 }
 
-// TokensOf a person, the newest first. An account can change its name, and somebody else can then take the old one. So the
+// TokensOf a person, the newest first. @relation(REV-098, scope=function)
+//
+// An account can change its name, and somebody else can then take the old one. So the
 // name only counts for those without a number.
 func (s *Store) TokensOf(ctx context.Context, creator string, number int64) ([]Token, error) {
 	found, _, err := s.tokens(ctx, "creator_number = ?1 AND (?1 <> 0 OR creator = ?2) ORDER BY created DESC, id", number, creator)
@@ -171,11 +173,6 @@ func (s *Store) InterruptActions(ctx context.Context) error {
 // Action of this token, or ErrUnknown.
 func (s *Store) Action(ctx context.Context, id, token string) (found Action, err error) {
 	return s.action(ctx, "id = ? AND token = ?", id, token)
-}
-
-// ActionOf gives what has ordered a job for this token, or ErrUnknown.
-func (s *Store) ActionOf(ctx context.Context, job int64, token string) (Action, error) {
-	return s.action(ctx, "job = ? AND token = ? ORDER BY at DESC LIMIT 1", job, token)
 }
 
 func (s *Store) action(ctx context.Context, which string, values ...any) (found Action, err error) {

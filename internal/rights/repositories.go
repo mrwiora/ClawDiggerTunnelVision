@@ -80,8 +80,12 @@ func (r Repositories) PausedSince(ctx context.Context, name string) (since time.
 // Access says what is possible for a repository. After it was deactivated, what has begun is finished, however long that
 // takes, such as a batch.
 func (r Repositories) Access(ctx context.Context, name string) (control.Access, error) {
-	if active, err := r.IsActive(ctx, name); active || err != nil {
-		return map[bool]control.Access{true: control.Full}[active && err == nil], err
+	active, err := r.IsActive(ctx, name)
+	if err != nil {
+		return control.None, err
+	}
+	if active {
+		return control.Full, nil
 	}
 	known, err := r.known(ctx, name)
 	if err != nil || known.Ended.IsZero() {

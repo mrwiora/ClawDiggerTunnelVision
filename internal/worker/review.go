@@ -154,11 +154,7 @@ func (r *review) ask(ctx context.Context) error {
 	} else if err != nil {
 		return err
 	}
-	action, err := w.Store.ActionOf(ctx, job.Job, token.ID)
-	if err != nil && !errors.Is(err, store.ErrUnknown) {
-		return err
-	}
-	if !rights.MaySee(token, job.Repository) || rights.Level(token, action.Way) != rights.Write {
+	if !rights.MaySee(token, job.Repository) || rights.Level(token, job.Way) != rights.Write {
 		return refused("the access token that asked for it may not do that any more")
 	}
 	budget := rights.Budget(token, w.Settings.Limits.MonthStartsOn)

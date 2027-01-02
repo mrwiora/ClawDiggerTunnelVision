@@ -89,7 +89,7 @@ type Intake struct {
 	store        *store.Store
 	repositories rights.Repositories
 	people       rights.People
-	desk         order.Desk
+	queue        order.Queue
 	notes        wake.Folder
 	now          func() time.Time
 
@@ -104,7 +104,7 @@ type Intake struct {
 func New(settings config.Settings, p Platform, s *store.Store, now func() time.Time) *Intake {
 	return &Intake{
 		settings: settings, platform: p, store: s, now: now, people: rights.People{Store: s}, notes: wake.Folder(settings.Wake),
-		repositories: rights.NewRepositories(settings, s), desk: order.Desk{Platform: p, Store: s, Now: now},
+		repositories: rights.NewRepositories(settings, s), queue: order.Queue{Platform: p, Store: s, Now: now},
 		known: map[string]*known{}, decided: map[place]string{}, seen: map[place]string{}, unmarked: map[int64]string{},
 	}
 }
@@ -369,7 +369,7 @@ func (i *Intake) consider(ctx context.Context, name string, id int64, pull platf
 	} else if isPaused {
 		order.Skip = paused
 	}
-	_, isNew, err := i.desk.Add(ctx, name, id, pull, order)
+	_, isNew, err := i.queue.Add(ctx, name, id, pull, order)
 	if err != nil {
 		return false, err
 	}

@@ -150,7 +150,7 @@ func (i *Intake) request(ctx context.Context, name string, id int64, number int,
 	if err != nil {
 		return 0, "", err
 	}
-	job, _, err = i.desk.Review(ctx, name, id, pull, store.Order{Force: given.Force, Deep: given.Deep, Comment: comment})
+	job, _, err = i.queue.Review(ctx, name, id, pull, store.Order{Force: given.Force, Deep: given.Deep, Comment: comment})
 	return job, pull.Head, err
 }
 

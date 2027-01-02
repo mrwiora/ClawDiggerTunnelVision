@@ -536,11 +536,7 @@ func (w *world) token(rights store.Rights) store.Token {
 	if err := w.Store.AddToken(w.Context(), token, [32]byte{1}); err != nil {
 		w.Fatal(err)
 	}
-	job := w.add(func(order *store.Order) { order.Requested, order.Payer = true, token.ID })
-	action := store.Action{ID: "a1", Token: token.ID, Way: "api", Name: "review", State: "done", Job: job}
-	if err := errors.Join(w.Store.BeginAction(w.Context(), action, w.now), w.Store.FinishAction(w.Context(), action)); err != nil {
-		w.Fatal(err)
-	}
+	w.add(func(order *store.Order) { order.Requested, order.Payer, order.Way = true, token.ID, "api" })
 	return token
 }
 

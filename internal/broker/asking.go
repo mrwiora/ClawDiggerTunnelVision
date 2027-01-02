@@ -39,16 +39,10 @@ func (a Asking) Access(name string) control.Access {
 		return control.None
 	}
 	defer answer.Body.Close()
-	var found struct{ Access string }
+	var found struct{ Access control.Access }
 	if err := json.NewDecoder(io.LimitReader(answer.Body, 1000)).Decode(&found); err != nil || answer.StatusCode != http.StatusOK {
 		slog.Error("the coordinator does not say where the service is active", "status", answer.StatusCode, "error", err)
 		return control.None
 	}
-	switch found.Access {
-	case "full":
-		return control.Full
-	case "ending":
-		return control.Ending
-	}
-	return control.None
+	return found.Access
 }

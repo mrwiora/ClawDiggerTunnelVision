@@ -102,14 +102,9 @@ type shownToken struct {
 func (d *Desk) describe(r *http.Request, token store.Token) (*shownToken, error) {
 	found := &shownToken{ID: token.ID, Name: token.Name, API: token.API, MCP: token.MCP, Security: token.Security, Budget: token.Budget,
 		Created: token.Created, Until: token.Until}
-	windows, err := d.store.Windows(r.Context(), store.Limits{MonthStartsOn: 1, Also: []store.Budget{rights.Budget(token, d.settings.Limits.MonthStartsOn)}}, d.now())
-	if err != nil {
+	var err error
+	if found.Spent, err = d.spent(r.Context(), token); err != nil {
 		return nil, err
-	}
-	for _, window := range windows {
-		if window.Name == rights.BudgetName {
-			found.Spent = window.Used
-		}
 	}
 	if token.Everywhere {
 		return found, nil
@@ -184,8 +179,11 @@ func (d *Desk) postOrder(w http.ResponseWriter, r *http.Request) {
 	}
 	from := customer{label: "web page, " + who.Name}
 	answer, job, err := d.carryOut(r.Context(), from, given.Order)
-	state, _ := outcome(answer, err)
+	state, text := outcome(answer, err)
 	d.log(from, given.Order, state, err)
+	if state == "refused" && !errors.Is(err, missing) {
+		err = Refusal(text) // also what the platform has refused
+	}
 	reply(w, map[string]any{"answer": answer, "job": job}, err)
 }
 
@@ -282,8 +280,7 @@ func (d *Desk) Broker() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/access/{owner}/{name}", func(w http.ResponseWriter, r *http.Request) {
 		access, err := d.repositories.Access(r.Context(), r.PathValue("owner")+"/"+r.PathValue("name"))
-		words := map[control.Access]string{control.Full: "full", control.Ending: "ending", control.None: "none"}
-		reply(w, map[string]string{"access": words[access]}, err)
+		reply(w, map[string]control.Access{"access": access}, err)
 	})
 	return mux
 }

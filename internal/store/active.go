@@ -1,7 +1,5 @@
 package store
 
-// @relation(REV-049, REV-086, REV-128, scope=file)
-
 import (
 	"context"
 	"database/sql"
@@ -100,6 +98,8 @@ func (s *Store) AllKnown(ctx context.Context, platform string) (all []Known, err
 }
 
 // Activate a repository, which then begins anew.
+//
+// @relation(REV-086, REV-128, scope=function)
 func (s *Store) Activate(ctx context.Context, id int64, choice string) error {
 	if choice != Publish && choice != Quiet {
 		return fmt.Errorf("unknown choice %q", choice)
@@ -124,6 +124,8 @@ func (s *Store) Deactivate(ctx context.Context, id int64, now time.Time) error {
 }
 
 // Pause a repository. A pause that has begun already keeps its time.
+//
+// @relation(REV-049, scope=function)
 func (s *Store) Pause(ctx context.Context, id int64, now time.Time) error {
 	return s.change(ctx, id, "paused = CASE paused WHEN 0 THEN ? ELSE paused END", millis(now))
 }

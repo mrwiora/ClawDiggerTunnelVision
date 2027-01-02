@@ -841,7 +841,7 @@ func TestSkippedOrderReplacesNothingThatHasBegun(t *testing.T) {
 		if len(dropped) != 0 || err != nil {
 			t.Error("a review that has begun is dropped:", dropped, err)
 		}
-		if going, err := s.Hurry(ctx, job.Job, 5, "", false, start); going != paid || err != nil {
+		if going, err := s.Hurry(ctx, job.Job, 5, "", "", false, start); going != paid || err != nil {
 			t.Error(going, err)
 		}
 	}
@@ -999,5 +999,36 @@ func TestWaitingReviewsDoNotHoldUpEachOther(t *testing.T) {
 	other := claim(t, s, start)
 	if verdict := must[Verdict](t)(s.Begin(ctx, other.Lease, 3*Dollar, limits, start)); verdict.Start {
 		t.Error("takes what a review that has begun still needs:", verdict)
+	}
+}
+
+func TestBatchStaysWithItsPayer(t *testing.T) {
+	s, _ := filled(t)
+	id, _ := see(t, s, "https://github.com", 77, "a/payer")
+	add(t, s, Order{Repository: id, Number: 1, Head: "x", Payer: "one", Ready: start})
+	job := claim(t, s, start)
+	if err := s.Ordered(ctx, job.Lease, Batch{ID: "b", Job: job.Job, Model: "m"}, 1, Place{}, []byte("x")); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Postpone(ctx, job.Lease, start.Add(time.Hour), ""); err != nil {
+		t.Fatal(err)
+	}
+	if going := must[bool](t)(s.Hurry(ctx, job.Job, 0, "two", "api", false, start)); !going {
+		t.Fatal("not taken over")
+	}
+	if err := s.Settle(ctx, Batch{ID: "b", Job: job.Job, Model: "m"}, 5, start); err != nil {
+		t.Fatal(err)
+	}
+	job = claim(t, s, start)
+	if err := s.Spend(ctx, job.Lease, "m", 3, start); err != nil || job.Way != "api" {
+		t.Fatal(job.Way, err)
+	}
+	limits := plain
+	for _, payer := range []string{"one", "two"} {
+		limits.Also = append(limits.Also, Budget{Name: payer, Payer: payer, MonthStartsOn: 1})
+	}
+	windows := must[[]Window](t)(s.Windows(ctx, limits, start))
+	if one, two := windows[len(windows)-2].Used, windows[len(windows)-1].Used; one != 5 || two != 3 {
+		t.Error(one, two)
 	}
 }

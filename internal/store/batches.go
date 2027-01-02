@@ -27,8 +27,8 @@ func (s *Store) Ordered(ctx context.Context, lease Lease, batch Batch, most Mone
 		if err != nil && !lost {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, "INSERT INTO batches (batch, job, model, most, taken_back) VALUES (?, ?, ?, ?, ?)",
-			batch.ID, batch.Job, batch.Model, most, lost); err != nil {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO batches (batch, job, model, payer, most, taken_back) SELECT ?, id, ?, payer, ?, ? FROM jobs WHERE id = ?",
+			batch.ID, batch.Model, most, lost, batch.Job); err != nil {
 			return err
 		}
 		return endRequest(ctx, tx, lease)
@@ -68,15 +68,16 @@ func (s *Store) Paid(ctx context.Context, lease Lease, batch, model string, cost
 
 // settle records a cost. A batch is forgotten with it, so a second time has no effect.
 func settle(ctx context.Context, tx *sql.Tx, job int64, batch, model string, cost Money, now time.Time) error {
+	var payer sql.NullString
 	if batch != "" {
-		result, err := tx.ExecContext(ctx, "DELETE FROM batches WHERE batch = ?", batch)
-		if err := changed(result, err, ErrUnknown); errors.Is(err, ErrUnknown) {
+		err := tx.QueryRowContext(ctx, "DELETE FROM batches WHERE batch = ? RETURNING payer", batch).Scan(&payer)
+		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		} else if err != nil {
 			return err
 		}
 	}
-	return spend(ctx, tx, job, model, cost, now)
+	return spend(ctx, tx, job, payer, model, cost, now)
 }
 
 // TakeBack lets a job ask again without its batch. Settle counts what the batch costs all the same.

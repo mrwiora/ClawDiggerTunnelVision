@@ -18,6 +18,7 @@ import (
 
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/config"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/github"
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/money"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/order"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/platform"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/rights"
@@ -45,7 +46,7 @@ type Desk struct {
 	repositories rights.Repositories
 	people       rights.People
 	tokens       rights.Tokens
-	reviews      order.Desk
+	queue        order.Queue
 }
 
 // Requests that each side can have at the same time. So a flood from one of them does not stop the other.
@@ -55,7 +56,7 @@ const atOnce = 8
 func New(settings config.Settings, p Platform, keys Keys, s *store.Store, now func() time.Time) *Desk {
 	return &Desk{
 		settings: settings, platform: p, keys: keys, store: s, now: now, repositories: rights.NewRepositories(settings, s), people: rights.People{Store: s},
-		tokens: rights.NewTokens(settings, s, now), reviews: order.Desk{Platform: p, Store: s, Now: now},
+		tokens: rights.NewTokens(settings, s, now), queue: order.Queue{Platform: p, Store: s, Now: now},
 	}
 }
 
@@ -94,6 +95,7 @@ const missing Refusal = "This does not exist, or this access token may not see i
 type customer struct {
 	label string // for the log
 	token *store.Token
+	way   string // on which the token came
 }
 
 func (c customer) maySee(repository int64) bool {
@@ -173,15 +175,6 @@ func (d *Desk) review(ctx context.Context, from customer, about store.Known, num
 	if !about.Paused.IsZero() {
 		return "", 0, Refusal("The repository is paused.")
 	}
-	payer := ""
-	if from.token != nil {
-		payer = from.token.ID
-		if left, err := d.hasBudget(ctx, *from.token); err != nil {
-			return "", 0, err
-		} else if !left {
-			return "", 0, Refusal("The budget of this access token is used up for this month.")
-		}
-	}
 	pull, err := d.platform.Pull(ctx, about.Name, number)
 	if err != nil {
 		return "", 0, err
@@ -192,24 +185,66 @@ func (d *Desk) review(ctx context.Context, from customer, about store.Known, num
 	if head != "" && pull.Head != head {
 		return "", 0, Refusal("The pull request has another commit now, which gets a review of its own.")
 	}
-	job, _, err := d.reviews.Review(ctx, about.Name, about.ID, pull, store.Order{Deep: deep, Payer: payer})
+	payer := ""
+	if from.token != nil {
+		payer = from.token.ID
+		if err := d.checkBudget(ctx, *from.token, about.ID, pull, deep); err != nil {
+			return "", 0, err
+		}
+	}
+	job, _, err := d.queue.Review(ctx, about.Name, about.ID, pull, store.Order{Deep: deep, Payer: payer, Way: from.way})
 	if err != nil {
 		return "", 0, err
 	}
 	return fmt.Sprintf("The review of commit %.12s is ordered.", pull.Head), job, nil
 }
 
-func (d *Desk) hasBudget(ctx context.Context, token store.Token) (bool, error) {
+// checkBudget before a token pays for something. It can take over a review that has begun, and then pays for the rest. A new
+// one gets its estimate later, and the worker compares that.
+//
+// @relation(REV-100, scope=function)
+func (d *Desk) checkBudget(ctx context.Context, token store.Token, repository int64, pull platform.Pull, deep bool) error {
+	spent, err := d.spent(ctx, token)
+	if err != nil {
+		return err
+	}
+	latest, err := d.store.Latest(ctx, repository, pull.Number)
+	if err != nil {
+		return err
+	}
+	job, rest := int64(0), money.Money(0)
+	if latest != nil && latest.Head == pull.Head && latest.Deep == deep {
+		job = latest.ID
+		if rest, err = d.store.Rest(ctx, job); err != nil {
+			return err
+		}
+	}
+	reserved, err := d.store.Reserved(ctx, token.ID, job)
+	if err != nil {
+		return err
+	}
+	left := token.Budget - spent - reserved
+	if left <= 0 {
+		return Refusal("The budget of this access token is used up for this month.")
+	}
+	if rest > left {
+		return Refusal(fmt.Sprintf("The rest of this review will cost about %s, and %s are left in the budget of the access token.", rest, left))
+	}
+	return nil
+}
+
+// spent by a token in this month.
+func (d *Desk) spent(ctx context.Context, token store.Token) (money.Money, error) {
 	windows, err := d.store.Windows(ctx, store.Limits{MonthStartsOn: 1, Also: []store.Budget{rights.Budget(token, d.settings.Limits.MonthStartsOn)}}, d.now())
 	if err != nil {
-		return false, err
+		return 0, err
 	}
 	for _, window := range windows {
 		if window.Name == rights.BudgetName {
-			return window.Used < window.Amount, nil
+			return window.Used, nil
 		}
 	}
-	return false, nil
+	return 0, errors.New("the budget of the token has no window")
 }
 
 func (d *Desk) byID(ctx context.Context, id int64) (store.Known, error) {
@@ -241,7 +276,7 @@ func (d *Desk) act(ctx context.Context, token store.Token, way string, what Orde
 	if err := d.store.BeginAction(ctx, action, d.now()); err != nil {
 		return store.Action{}, err
 	}
-	from := customer{label: "access token " + token.ID, token: &token}
+	from := customer{label: "access token " + token.ID, token: &token, way: way}
 	var err error
 	action.Answer, action.Job, err = d.carryOut(ctx, from, what)
 	action.State, action.Answer = outcome(action.Answer, err)

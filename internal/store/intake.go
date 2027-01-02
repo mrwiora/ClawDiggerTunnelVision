@@ -118,9 +118,9 @@ func (s *Store) DropWaiting(ctx context.Context, repository int64, open []int, r
 
 // Hurry lets a review go on at once that has begun and waits, so the answers that are paid already are kept. false:
 // there is nothing to go on with. With force, it also goes beyond soft limits from now on.
-func (s *Store) Hurry(ctx context.Context, job int64, comment int64, payer string, force bool, now time.Time) (bool, error) {
-	result, err := s.db.ExecContext(ctx, "UPDATE jobs SET requested = 1, ready = ?, comment = ?, payer = ?, force = MAX(force, ?) "+
-		"WHERE id = ? AND state = 'waiting' AND "+begun, millis(now), comment, payer, force, job)
+func (s *Store) Hurry(ctx context.Context, job int64, comment int64, payer, way string, force bool, now time.Time) (bool, error) {
+	result, err := s.db.ExecContext(ctx, "UPDATE jobs SET requested = 1, ready = ?, comment = ?, payer = ?, way = ?, force = MAX(force, ?) "+
+		"WHERE id = ? AND state = 'waiting' AND "+begun, millis(now), comment, payer, way, force, job)
 	if err != nil {
 		return false, err
 	}

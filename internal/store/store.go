@@ -57,6 +57,7 @@ CREATE TABLE jobs (
     author_group TEXT NOT NULL DEFAULT '',
     comment INTEGER NOT NULL DEFAULT 0, -- the one with the command, 0: there is none
     payer TEXT NOT NULL DEFAULT '', -- whose own budget pays besides the limits, such as an access token. Empty: nobody's
+    way TEXT NOT NULL DEFAULT '', -- on which the payer has ordered it, such as "api"
     state TEXT NOT NULL CHECK (state IN ('waiting', 'running', 'done', 'skipped', 'refused', 'superseded', 'failed',
         'before')), -- was open before the service started
     reason TEXT NOT NULL DEFAULT '',
@@ -193,6 +194,7 @@ CREATE TABLE batches (
     batch TEXT PRIMARY KEY,
     job INTEGER NOT NULL REFERENCES jobs (id),
     model TEXT NOT NULL,
+    payer TEXT NOT NULL,
     most INTEGER NOT NULL CHECK (most > 0),
     taken_back INTEGER NOT NULL DEFAULT 0
 ) STRICT, WITHOUT ROWID;
@@ -209,10 +211,12 @@ CREATE TABLE spending (
     at INTEGER NOT NULL,
     job INTEGER NOT NULL REFERENCES jobs (id),
     model TEXT NOT NULL,
+    payer TEXT NOT NULL, -- of the job at that time. Somebody else can take it over, and only pays from then on
     cost INTEGER NOT NULL CHECK (cost >= 0)
 ) STRICT;
 CREATE INDEX spending_by_time ON spending (at, cost);
 CREATE INDEX spending_by_job ON spending (job, at, cost);
+CREATE INDEX spending_by_payer ON spending (payer, at, cost) WHERE payer <> '';
 CREATE INDEX jobs_of_a_payer ON jobs (payer) WHERE payer <> '';
 -- The windows that begin with the first request after the one before has ended. So nobody has to read all spending.
 CREATE TABLE windows (name TEXT PRIMARY KEY, began INTEGER NOT NULL, used INTEGER NOT NULL) STRICT;
