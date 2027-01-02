@@ -346,7 +346,7 @@ func TestWaitsForALimitAndSaysSoOnce(t *testing.T) {
 		w.pull.Head = w.commit("work", map[string]string{"b.py": fmt.Sprint("a = ", i)})
 		w.add(nil)
 		w.next()
-		w.state("waiting", limitMark, note)
+		w.state("waiting", store.LimitMark, note)
 	}
 }
 

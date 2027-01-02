@@ -26,13 +26,12 @@ import (
 )
 
 const (
-	idle      = 5 * time.Second  // between two looks into an empty queue
-	lease     = 10 * time.Minute // without a sign of life
-	signs     = 2 * time.Minute
-	settling  = 10 * time.Minute // between two looks at batches that were taken back
-	longest   = 3 * time.Hour    // of one attempt
-	longWait  = 15 * time.Minute // from which a pull request is told that its review waits for a limit
-	limitMark = "limit: "        // before the reason of a job that waits for one
+	idle     = 5 * time.Second  // between two looks into an empty queue
+	lease    = 10 * time.Minute // without a sign of life
+	signs    = 2 * time.Minute
+	settling = 10 * time.Minute // between two looks at batches that were taken back
+	longest  = 3 * time.Hour    // of one attempt
+	longWait = 15 * time.Minute // from which a pull request is told that its review waits for a limit
 )
 
 // Until the next attempt after a failure.
@@ -220,7 +219,7 @@ func (r *review) pause(ctx context.Context, pause *engine.Pause) error {
 	slog.Info("waits", "job", job.Job, "name", r.label, "reason", pause.Reason, "until", pause.Until)
 	reason := pause.Reason
 	if pause.Limit {
-		reason = limitMark + reason
+		reason = store.LimitMark + reason
 	}
 	if reason == conflict {
 		if err := w.Store.Forgive(ctx, job.Lease); err != nil {
@@ -231,7 +230,7 @@ func (r *review) pause(ctx context.Context, pause *engine.Pause) error {
 		return err
 	}
 	left := pause.Until.Sub(w.Now())
-	if !pause.Limit || strings.HasPrefix(job.Reason, limitMark) || left <= longWait {
+	if !pause.Limit || strings.HasPrefix(job.Reason, store.LimitMark) || left <= longWait {
 		return nil
 	}
 	return r.tell(ctx, true, pause.Hard, "The review waits about {} h: {}.", int(math.Ceil(left.Hours())), pause.Reason)

@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/github"
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/platform"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/run"
 )
 
@@ -73,5 +74,19 @@ func TestErrors(t *testing.T) {
 	}
 	if _, err := New(filepath.Join(t.TempDir(), "missing")).Name(context.Background()); err == nil || github.StatusOf(err) != 0 {
 		t.Error("without the broker:", err)
+	}
+}
+
+func TestRepositoriesWithNumbers(t *testing.T) {
+	b, _ := start(t, 200, `{"repositories": {"a/b": "main"}, "numbers": {"a/b": 7}}`)
+	found, err := b.Repositories(context.Background())
+	if err != nil || len(found) != 1 || found[0] != (platform.Installed{Number: 7, Name: "a/b", Branch: "main"}) {
+		t.Error(found, err)
+	}
+	for _, answer := range []string{`{}`, `{"repositories": {"a/b": "main"}}`, `{"repositories": {"a/b": "main"}, "numbers": {"a/b": 0}}`} {
+		b, _ := start(t, 200, answer)
+		if found, err := b.Repositories(context.Background()); err == nil {
+			t.Error(answer, found)
+		}
 	}
 }

@@ -67,7 +67,7 @@ func NewTokens(settings config.Settings, s *store.Store, now func() time.Time) T
 
 // Create a token. Nobody can see the secret again later.
 func (t Tokens) Create(ctx context.Context, creator Creator, name string, rights store.Rights, days int) (token store.Token, secret string, err error) {
-	if !t.maySignIn(ctx, creator) {
+	if !t.MaySignIn(ctx, creator) {
 		return store.Token{}, "", ErrNoToken
 	}
 	if days < 1 || days > maxDays || !isPossible(name, rights) {
@@ -115,7 +115,7 @@ func (t Tokens) Revoke(ctx context.Context, creator Creator, id string) error {
 
 // of gives a token only to the person who has created it. For everybody else, there is none.
 func (t Tokens) of(ctx context.Context, creator Creator, id string) (store.Token, error) {
-	if !t.maySignIn(ctx, creator) {
+	if !t.MaySignIn(ctx, creator) {
 		return store.Token{}, ErrNoToken
 	}
 	token, _, err := t.store.Token(ctx, id)
@@ -123,6 +123,14 @@ func (t Tokens) of(ctx context.Context, creator Creator, id string) (store.Token
 		return store.Token{}, ErrNoToken
 	}
 	return token, err
+}
+
+// Of a person, the newest first.
+func (t Tokens) Of(ctx context.Context, creator Creator) ([]store.Token, error) {
+	if !t.MaySignIn(ctx, creator) {
+		return nil, ErrNoToken
+	}
+	return t.store.TokensOf(ctx, creator.Name, creator.Number)
 }
 
 // owns: an account can change its name, and somebody else can then take the old one.
@@ -160,10 +168,11 @@ func (t Tokens) ByID(ctx context.Context, id string) (store.Token, error) {
 
 // holds: it has not ended, and its creator could still sign in to the web page.
 func (t Tokens) holds(ctx context.Context, token store.Token) bool {
-	return t.now().Before(token.Until) && t.maySignIn(ctx, Creator{token.Creator, token.CreatorNumber})
+	return t.now().Before(token.Until) && t.MaySignIn(ctx, Creator{token.Creator, token.CreatorNumber})
 }
 
-func (t Tokens) maySignIn(ctx context.Context, creator Creator) bool {
+// MaySignIn says whether this person could sign in to the web page now.
+func (t Tokens) MaySignIn(ctx context.Context, creator Creator) bool {
 	if creator.Number != 0 {
 		ways := t.settings.GitHubSignIn
 		return ways != nil && t.people.IsStillListed(ctx, ways.Accounts, creator.Number, creator.Name)

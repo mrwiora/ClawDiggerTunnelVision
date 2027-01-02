@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/platform"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/repository"
 )
 
@@ -19,17 +20,10 @@ const (
 	Quiet   = "quiet"
 )
 
-// Installed is a repository to which this service has access.
-type Installed struct {
-	Number int64
-	Name   string
-	Branch string
-}
-
 // Known repository.
 type Known struct {
 	ID int64
-	Installed
+	platform.Installed
 	Access bool      // whether this service has access
 	Choice string    // Publish or Quiet, empty: nobody has ever activated it
 	Ended  time.Time // zero: it is active, if there is a choice
@@ -40,19 +34,19 @@ type Known struct {
 // IsActive because of the choice of a person.
 func (k Known) IsActive() bool { return k.Choice != "" && k.Ended.IsZero() }
 
-// KeepInstalled replaces the list of the repositories to which this service has access.
-func (s *Store) KeepInstalled(ctx context.Context, platform string, found []Installed, now time.Time) error {
+// KeepInstalled replaces the list of the repositories to which this service has access. url is that of the platform.
+func (s *Store) KeepInstalled(ctx context.Context, url string, found []platform.Installed, now time.Time) error {
 	for _, one := range found {
-		if platform == "" || one.Number <= 0 || !repository.Valid(one.Name) {
+		if url == "" || one.Number <= 0 || !repository.Valid(one.Name) {
 			return fmt.Errorf("no repository: %+v", one)
 		}
 	}
 	return s.write(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, "UPDATE repositories SET installed = 0 WHERE platform = ?", platform); err != nil {
+		if _, err := tx.ExecContext(ctx, "UPDATE repositories SET installed = 0 WHERE platform = ?", url); err != nil {
 			return err
 		}
 		for _, one := range found {
-			id, _, err := seeIn(ctx, tx, platform, one.Number, one.Name, now)
+			id, _, err := seeIn(ctx, tx, url, one.Number, one.Name, now)
 			if err != nil {
 				return err
 			}

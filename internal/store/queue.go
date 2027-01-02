@@ -26,6 +26,23 @@ const (
 	Moved  = "the pull request has another commit now"
 )
 
+// LimitMark stands before the reason of a job that waits for a limit.
+const LimitMark = "limit: "
+
+// Startable gives the automatic review that waits so that a person can start it at once: for further pushes, for the end of a
+// merge conflict, for the next attempt or for a batch. One that a person has asked for comes as soon as it can, and only
+// "force" helps against a limit. ErrUnknown: there is no such job.
+//
+// @relation(REV-072, scope=function)
+func (s *Store) Startable(ctx context.Context, job int64) (order Order, err error) {
+	err = s.db.QueryRowContext(ctx, "SELECT repository, number, head, deep FROM jobs WHERE id = ? AND state = 'waiting' AND NOT requested "+
+		"AND number > 0 AND substr(reason, 1, ?) <> ?", job, len(LimitMark), LimitMark).Scan(&order.Repository, &order.Number, &order.Head, &order.Deep)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = ErrUnknown
+	}
+	return order, err
+}
+
 // Order is a wish for a review.
 type Order struct {
 	Repository int64

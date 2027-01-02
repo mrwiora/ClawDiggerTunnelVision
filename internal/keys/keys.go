@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/github"
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/platform"
 )
 
 const maxAnswer = 20 << 20
@@ -55,6 +56,28 @@ func (b *Broker) Installed(ctx context.Context) (map[string]string, error) {
 		err = &github.Error{Text: "the broker gave no usable answer"}
 	}
 	return answer.Repositories, err
+}
+
+// Repositories are the same, with their numbers on the platform.
+func (b *Broker) Repositories(ctx context.Context) ([]platform.Installed, error) {
+	var answer struct {
+		Repositories map[string]string
+		Numbers      map[string]int64
+	}
+	if err := b.ask(ctx, http.MethodGet, "/v1/repositories", nil, &answer); err != nil {
+		return nil, err
+	}
+	if answer.Repositories == nil {
+		return nil, &github.Error{Text: "the broker gave no usable answer"}
+	}
+	found := make([]platform.Installed, 0, len(answer.Repositories))
+	for name, branch := range answer.Repositories {
+		if answer.Numbers[name] <= 0 {
+			return nil, &github.Error{Text: "the broker gave no number for a repository"}
+		}
+		found = append(found, platform.Installed{Number: answer.Numbers[name], Name: name, Branch: branch})
+	}
+	return found, nil
 }
 
 func present(text string, err error) (string, error) {

@@ -148,7 +148,11 @@ func (b *broker) name(w http.ResponseWriter, r *http.Request) {
 
 func (b *broker) repositories(w http.ResponseWriter, r *http.Request) {
 	found, err := b.app.Repositories(r.Context())
-	answer(w, map[string]any{"repositories": found}, err)
+	branches, numbers := map[string]string{}, map[string]int64{}
+	for name, one := range found {
+		branches[name], numbers[name] = one.Branch, one.Number
+	}
+	answer(w, map[string]any{"repositories": branches, "numbers": numbers}, err)
 }
 
 // answer gives an error of GitHub with its status, so that the service can tell what helps.
