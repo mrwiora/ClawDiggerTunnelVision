@@ -11,11 +11,12 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/url"
 	"os"
 	"time"
 
-	_ "modernc.org/sqlite" // the driver "sqlite", in Go alone
+	"modernc.org/sqlite" // the driver "sqlite", in Go alone
 )
 
 // Each entry leads from one version of the database to the next.
@@ -275,28 +276,53 @@ type Store struct {
 	path string
 }
 
+const (
+	patience = 20 * time.Second
+	busy     = 5 // SQLITE_BUSY, without the details in the upper bits
+)
+
 // Open creates the file if there is none. Only its owner can read it.
 func Open(ctx context.Context, path string) (*Store, error) {
 	// First, because SQLite would create it with other rights, and gives its helper files the same ones.
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
-	if err != nil {
-		return nil, err
+	// Only if it is new: closing the file would end the locks that other connections of this process have on it.
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0o600)
+	if err == nil {
+		err = file.Close()
 	}
-	if err := file.Close(); err != nil {
+	if err != nil && !errors.Is(err, fs.ErrExist) {
 		return nil, err
 	}
 	// "immediate": a transaction gets the right to write at its begin, so what it has read stays true until its end.
-	options := url.Values{"_txlock": {"immediate"}, "_pragma": {"busy_timeout(20000)", "journal_mode(WAL)",
+	options := url.Values{"_txlock": {"immediate"}, "_pragma": {fmt.Sprintf("busy_timeout(%d)", patience.Milliseconds()), "journal_mode(WAL)",
 		"foreign_keys(ON)", "synchronous(FULL)"}}
 	db, err := sql.Open("sqlite", (&url.URL{Scheme: "file", Opaque: url.PathEscape(path), RawQuery: options.Encode()}).String())
 	if err != nil {
 		return nil, err
 	}
 	s := &Store{db, path}
-	if err := s.write(ctx, migrate); err != nil {
+	if err := s.prepare(ctx); err != nil {
 		return nil, errors.Join(fmt.Errorf("%s: %w", path, err), db.Close())
 	}
 	return s, nil
+}
+
+// prepare a new database, or one of an earlier version. SQLite does not obey busy_timeout while somebody else is switching a new one
+// to WAL, so this waits itself: https://www.sqlite.org/c3ref/busy_handler.html
+func (s *Store) prepare(ctx context.Context) error {
+	within, cancel := context.WithTimeout(ctx, patience)
+	defer cancel()
+	for {
+		err := s.write(ctx, migrate)
+		var of *sqlite.Error
+		if !errors.As(err, &of) || of.Code()&0xff != busy {
+			return err
+		}
+		select {
+		case <-within.Done():
+			return err
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
 }
 
 // Close ends all connections.
