@@ -24,6 +24,7 @@ case "$*" in
     *clawdigger-setup* | *tunnelvision-setup*) echo "$*" > "$KEYS/setup"; echo "4711 digger"; echo pem > "$KEYS/github-app.pem" ;;
     *-web:local" password") read -r one; [ ${{#one}} -ge 12 ] && echo '{HASH}' ;;
     *"/program check"*) echo "$*" >> "$KEYS/checked" ;;
+    "compose stop service" | "compose up "*) echo "$2" >> "$KEYS/order" ;;
     *"port web"*) echo 127.0.0.1:8080 ;;
 esac
 """
@@ -68,6 +69,7 @@ def test_first_installation(installer: Installer) -> None:
     assert (settings["github"]["app_id"], settings["repositories"], settings["publish"]) == (4711, ["a/b", "a/c"], ["a/b", "a/c"])
     assert settings["limits"] == {"five_hours": 5, "week": 20.5, "month": 80, "hard": ["month"]}
     assert settings["web"]["sign_in"]["password"] == {"name": "admin", "hash": HASH}
+    assert (installer.keys / "order").read_text().split() == ["stop", "up"]
     assert (installer.keys / "checked").read_text().splitlines() == [
         "compose exec -T service /program check -quiet", "compose exec -T service /program check -quiet",
         "compose exec -T service /program check"]
