@@ -265,10 +265,14 @@ func TestWorkflowsThatWantTooMuch(t *testing.T) {
 		fmt.Fprintf(&aliases, "        x%d: *x\n", i+1)
 	}
 	aliases.WriteString("    runs-on: ubuntu-latest\n    steps: [{run: docker run --platform linux/arm64 a}]\n")
-	folded := "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      # " + strings.Repeat("\u2028", 50) + "\n      - run: >\n          docker run\n          --platform linux/arm64 a\n"
+	// The comment has line breaks that only YAML knows, so the last step stands on a line that the file does not have.
+	folded := "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: docker/setup-qemu-action@v3\n      # " + strings.Repeat("\u2028# ", 50) +
+		"\n      - run: >\n          docker run\n          --platform linux/arm64 a\n"
 	for name, text := range map[string]string{"aliases": aliases.String(), "other line breaks": folded, "only CR": strings.ReplaceAll(folded, "\n", "\r")} {
 		started := time.Now()
-		emulated([]byte(text))
+		if found := emulated([]byte(text)); name == "other line breaks" && len(found) == 0 {
+			t.Error("the test does not reach what it is for")
+		}
 		if took := time.Since(started); took > 20*time.Second {
 			t.Error(name, took)
 		}
