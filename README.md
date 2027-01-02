@@ -233,6 +233,8 @@ The small tools for the build in [`tools`](tools) are written in Python, see [CO
 
 ## Versions and releases
 
+[HISTORY.md](HISTORY.md) says what an update needs when a version changes more than usual.
+
 Every push to `main` results in a new version. The workflow
 [`Build`](.github/workflows/build.yml) computes it with
 [`paulhatch/semantic-version`](https://github.com/PaulHatch/semantic-version)
