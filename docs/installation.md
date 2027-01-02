@@ -106,7 +106,7 @@ docker compose exec service /program status                    # limits and jobs
 docker compose exec service /program show 12                   # review of job 12
 docker compose exec service /program review owner/name#34      # add one by hand
 docker compose exec service /program review -force owner/name#34
-docker compose run --rm --no-deps --entrypoint clawdigger engine-1 analysers    # do all analysers run?
+docker compose run --rm --no-deps --entrypoint clawdigger-checkers checkers test    # do all analysers run?
 ```
 
 `-force` also starts if a soft [limit](#limits) is reached, and `-deep` reads the whole change with the better model. Both
@@ -121,7 +121,7 @@ from the target branch, never from the pull request.
 If both files exist, only `.clawdigger.yml` counts, and nothing of the other one is added. The guide in the
 pull request and the page of the repository on the web page then say so.
 
-[`clawdigger_default.yml`](../clawdigger/clawdigger_default.yml) contains all settings with their
+[`clawdigger_default.yml`](../internal/starter/clawdigger_default.yml) contains all settings with their
 defaults. Copy it to `.clawdigger.yml` in your repository, and change or extend what you need. What
 stands in the file wins over `review` in `clawdigger.yml`, so delete lines that the installation
 should decide. The file may be newer than your service, see
@@ -185,7 +185,7 @@ rules:
 ```
 
 A rule is best a question with an ID of its own. Findings name this ID, so take one that the
-[rules of ClawDigger](../clawdigger/rules) do not use:
+[rules of ClawDigger](../internal/review/rules) do not use:
 
 ```markdown
 # Rules for our API
@@ -564,7 +564,7 @@ are only reviewed after a command. The repositories in `clawdigger.yml` stay act
 page can only pause them. The choice is kept in the database, and stays with a repository that gets a new name.
 
 When you activate a repository without a settings file, the service opens **one pull request**
-that adds the file, with the content of [`clawdigger_default.yml`](../clawdigger/clawdigger_default.yml).
+that adds the file, with the content of [`clawdigger_default.yml`](../internal/starter/clawdigger_default.yml).
 Its values win over `review` in `clawdigger.yml`. If you close it, the service does not
 open another one. For this, the app needs *Contents* and *Pull requests: Read and write*. Without
 these rights, *Details* shows a link to create the file on GitHub, as for repositories
