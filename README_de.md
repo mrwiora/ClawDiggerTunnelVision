@@ -204,7 +204,7 @@ clawdigger dry-run --language German --repo ../projekt --base "$(git -C ../proje
 | Pfad | Inhalt |
 | --- | --- |
 | [`cmd`](cmd), [`internal`](internal) | Die Programme in Go: `clawdigger-coordinator` ist der Dienst und hat die Datenbank, `clawdigger-broker` hat die Schlüssel, `clawdigger-web` ist die Webseite, `clawdigger-api` die API mit dem MCP-Server, `clawdigger-webhook` empfängt Webhooks. `clawdigger-sandbox` startet die Reviews in ihren Containern, und `clawdigger-setup` legt die GitHub App an |
-| [`clawdigger`](clawdigger) | Das Review in Python, mit den Prüfern und dem Trockenlauf. In einer Installation läuft es in den Containern `engine-1` bis `engine-4` |
+| [`clawdigger`](clawdigger) | Das Review in Python, mit den Prüfern und dem Trockenlauf. In einer Installation läuft es in den Containern `engine-1` bis `engine-4` und `checkers` |
 | [`deploy`](deploy) | Docker-Compose-Datei, Beispiel der Einstellungen, Liste der Prüfer im Image |
 | [`docs`](docs) | [Installationsanleitung](docs/installation_de.md), [Clean-Code-Prinzipien](docs/clean-code_de.md), [Datenbank](docs/database_de.md) und Logo |
 | [`clawdigger/rules`](clawdigger/rules) | Die Prüfregeln mit ihren Quellen (englisch) |

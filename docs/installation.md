@@ -78,7 +78,7 @@ sudo chown -R 10001 secrets && sudo chmod 500 secrets && sudo chmod 400 secrets/
 
 Only the container `broker` gets these two keys. The service asks it for tokens that hold for an hour, for
 one active repository and one purpose, and sends its requests to Claude through it. The containers that read
-the files of strangers, `engine-1` to `engine-4`, reach neither the keys nor a network.
+the files of strangers, `engine-1` to `engine-4` and `checkers`, reach neither the keys nor a network.
 
 In `clawdigger.yml`, enter the app ID and the repositories. All other settings have
 defaults that the file explains. Reviews are in English unless a repository names another
@@ -1009,22 +1009,23 @@ The numbers are the defaults. They are experience and no standard. A number that
   It only gets a review if there is something to report.
   The list lies in the volume `lists`, which has a folder for every tool that needs one. The containers of the
   reviews can only read it.
-- **Containers of their own:** a review reads files of strangers, and so do the static analysers. Therefore it runs
-  in a container without network, keys and data, which asks the service for every file and every answer of the model.
-  After each review, all its programs are ended and its folders emptied.
+- **Containers of their own:** a review reads files of strangers, and so do the static analysers. Therefore each
+  runs in a container without network, keys and data. A review asks the service for every file and every answer of the
+  model. The analysers work in `checkers`, apart from the reviews. After each review and each analyser, all programs are
+  ended and the folders emptied.
 - **Restart:** an interrupted review goes on with the answers it already has.
 - **Update:** `docker compose pull && docker compose up -d`. To stay on one version,
-  write `CLAWDIGGER_VERSION=1.2.3` into the file `.env`. If your `compose.yml` still has a container `checkers`,
+  write `CLAWDIGGER_VERSION=1.2.3` into the file `.env`. If your `compose.yml` has no container `engine-1` yet,
   see [Update from an earlier version](#update-from-an-earlier-version).
 - **Backup:** everything is in the volume `data`, in the file `coordinator.sqlite3`. Before you copy it,
   run `docker compose stop service`, because the newest changes can still be in a second file until then.
   The copies of the repositories in the volume `mirrors` can be fetched again.
-- **Licenses in the image:** the image of `engine-1` to `engine-4` contains shellcheck, hadolint and cppcheck under the
+- **Licenses in the image:** the image of `engine-1` to `engine-4` and `checkers` contains shellcheck, hadolint and cppcheck under the
   GPL, version 3, and GHDL under version 2 or later. They are separate programs that the review starts.
 
 ## Update from an earlier version
 
-This section is for you if your `compose.yml` has a container `checkers`. The new version has other containers and a
+This section is for you if your `compose.yml` has no container `engine-1` yet. The new version has other containers and a
 database of its own, so it needs the new `compose.yml` once.
 
 **Before:** the web page shows the version that runs. It has to be 0.43.0 or newer. If it is older, first take
@@ -1061,7 +1062,7 @@ it was. If GitHub does not answer, the service tries again every minute and begi
 - **Commands:** in the container `service`, they now begin with `/program` instead of `clawdigger`, and options have one dash, see
   [Start](#3-start).
 
-Nothing else has to change in `clawdigger.yml`. The line `checkers` has no effect any more, but the way back needs it.
+Nothing else has to change in `clawdigger.yml`. The line `checkers` is not needed any more, but the way back needs it.
 
 **The way back:** the service only reads the earlier database, `clawdigger.sqlite3` in the volume `data`, and never changes it. So
 you can start the earlier version again:
@@ -1076,9 +1077,9 @@ there, and costs in between do not count for its limits. The data is only taken 
 service goes on with its own database, without what the earlier version did in the meantime.
 
 **Clean up:** once you are sure that you do not want to go back, you can delete what nobody uses any more. If one of the volumes does not
-exist, Docker says so, and deletes the others.
+exist, Docker says so, and deletes the other.
 
 ```sh
-docker volume rm clawdigger_socket clawdigger_tokens clawdigger_actions
+docker volume rm clawdigger_tokens clawdigger_actions
 docker compose exec service sh -c 'rm -rf /data/repositories /data/clawdigger.sqlite3*'
 ```
