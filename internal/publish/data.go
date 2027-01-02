@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/described"
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/openssf"
 )
 
 // Finding of a review, as the engine writes it.
@@ -93,12 +94,7 @@ type Review struct {
 }
 
 // Criterion of the OpenSSF.
-type Criterion struct {
-	Name  string   `json:"name"`
-	State string   `json:"state"`
-	Note  string   `json:"note"`
-	Files []string `json:"files"`
-}
+type Criterion = openssf.Criterion
 
 var principles = map[string]string{
 	"CC-RED-01": "DRY", "CC-RED-02": "KISS", "CC-RED-03": "BOO", "CC-RED-04": "FCOI", "CC-RED-05": "IOSP", "CC-RED-06": "RCA",
