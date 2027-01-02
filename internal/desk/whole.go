@@ -1,6 +1,6 @@
 package desk
 
-// @relation(REV-052, REV-130, scope=file)
+// @relation(REV-052, scope=file)
 
 import (
 	"context"
