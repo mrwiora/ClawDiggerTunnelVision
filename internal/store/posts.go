@@ -28,8 +28,7 @@ type Post struct {
 func (s *Store) NextPost(ctx context.Context, platform string, now time.Time) (*Post, error) {
 	found := &Post{}
 	err := s.db.QueryRowContext(ctx, `SELECT jobs.id, jobs.repository, name, repositories.number, jobs.number, head, target, data, settings, guide,
-    posts.attempts, EXISTS (SELECT 1 FROM posts AS other JOIN jobs AS of ON of.id = other.job
-        WHERE of.repository = jobs.repository AND of.number = jobs.number AND of.queued > jobs.queued)
+    posts.attempts, `+newerPost+`
 FROM posts JOIN jobs ON jobs.id = posts.job JOIN reviews ON reviews.job = jobs.id JOIN repositories ON repositories.id = jobs.repository
 WHERE posts.state = 'waiting' AND new_guide = 0 AND posts.ready <= ? AND platform = ? AND key IS NOT NULL ORDER BY jobs.id LIMIT 1`, millis(now), platform).
 		Scan(&found.Job, &found.RepositoryID, &found.Repository, &found.Platform, &found.Number, &found.Head, &found.Target, &found.Data, &found.Settings,
@@ -45,6 +44,20 @@ WHERE posts.state = 'waiting' AND new_guide = 0 AND posts.ready <= ? AND platfor
 		"WHERE repository = ?1 AND number = ?2 AND queued < (SELECT queued FROM jobs WHERE id = ?3) AND (posts.state = 'done' OR verdict <> ''))",
 		found.RepositoryID, found.Number, found.Job)
 	return found, err
+}
+
+// newerPost says whether a newer review of the same pull request was written, or waits for that.
+const newerPost = `EXISTS (SELECT 1 FROM posts AS other JOIN jobs AS of ON of.id = other.job
+        WHERE of.repository = jobs.repository AND of.number = jobs.number AND of.queued > jobs.queued)`
+
+// WhereFrom gives the repository of a review, and whether a newer one of the same pull request stands there already.
+func (s *Store) WhereFrom(ctx context.Context, job int64) (repository string, hasNewer bool, err error) {
+	err = s.db.QueryRowContext(ctx, "SELECT name, "+newerPost+" FROM jobs JOIN repositories ON repositories.id = jobs.repository JOIN reviews ON job = jobs.id WHERE jobs.id = ?", job).
+		Scan(&repository, &hasNewer)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = ErrUnknown
+	}
+	return repository, hasNewer, err
 }
 
 // PostponePost after a failure.

@@ -355,7 +355,7 @@ func (d *Desk) reads(mux *http.ServeMux) {
 		if err != nil {
 			return nil, err
 		}
-		return d.reviews(r.Context(), token, question{r.URL.Query().Get("repository"), int(asked["pull_request"]), asked["before"], int(asked["limit"])})
+		return d.reviews(r.Context(), token, question{r.URL.Query().Get("repository"), small(asked["pull_request"]), asked["before"], small(asked["limit"])})
 	})
 	add("/v1/reviews/{id}", func(r *http.Request, token store.Token) (any, error) {
 		number, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
@@ -369,8 +369,16 @@ func (d *Desk) reads(mux *http.ServeMux) {
 		if err != nil {
 			return nil, err
 		}
-		return d.consumption(r.Context(), int(asked["days"]), func(repository int64) bool { return rights.MaySee(token, repository) })
+		return d.consumption(r.Context(), small(asked["days"]), func(repository int64) bool { return rights.MaySee(token, repository) })
 	})
+}
+
+// small number, as all limits here make sure.
+func small(number int64) int {
+	if number < math.MinInt32 || number > math.MaxInt32 {
+		return 0
+	}
+	return int(number)
 }
 
 type limit struct{ usual, least, most int64 }

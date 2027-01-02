@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"runtime/debug"
 	"time"
 
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/approval"
@@ -20,6 +19,7 @@ import (
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/order"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/platform"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/rights"
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/run"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/store"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/texts"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/wake"
@@ -134,14 +134,8 @@ func (i *Intake) Run(ctx context.Context) {
 }
 
 // safely lets the other repositories go on, whatever happens in one.
-func safely(name string, work func() error) (err error) {
-	defer func() {
-		if problem := recover(); problem != nil {
-			slog.Error("a bug", "repository", name, "problem", problem, "stack", string(debug.Stack()))
-			err = errors.New("a bug in the intake, the log of the service says where")
-		}
-	}()
-	return work()
+func safely(name string, work func() error) error {
+	return run.Safely("intake", work, "repository", name)
 }
 
 // Poll is the regular look at every repository. If webhooks arrive for one, the platform is asked less often.

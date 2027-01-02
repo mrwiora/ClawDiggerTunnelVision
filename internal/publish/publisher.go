@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"runtime/debug"
 	"slices"
 	"strings"
 	"time"
@@ -18,6 +17,7 @@ import (
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/github"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/platform"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/rights"
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/run"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/store"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/texts"
 )
@@ -87,7 +87,11 @@ func (p *Publisher) Next(ctx context.Context) (bool, error) {
 	case post.Newer:
 		return true, p.Store.EndPost(ctx, post.Job, "superseded", "a newer review replaced it")
 	}
-	posted, err := p.safely(ctx, post)
+	var posted *store.Posted
+	err = run.Safely("publisher", func() (err error) { // the other results go on, whatever one of them does
+		posted, err = p.write(ctx, post)
+		return err
+	}, "job", post.Job)
 	if err == nil {
 		log.Info("the review is written")
 		return true, p.Store.FinishPost(ctx, post.Job, *posted)
@@ -100,17 +104,6 @@ func (p *Publisher) Next(ctx context.Context) (bool, error) {
 		return true, p.Store.EndPost(ctx, post.Job, "failed", err.Error())
 	}
 	return true, p.Store.PostponePost(ctx, post.Job, p.Now().Add(retries[post.Attempts]), err.Error())
-}
-
-// safely lets the other results go on, whatever one of them does.
-func (p *Publisher) safely(ctx context.Context, post *store.Post) (posted *store.Posted, err error) {
-	defer func() {
-		if problem := recover(); problem != nil {
-			slog.Error("a bug", "job", post.Job, "problem", problem, "stack", string(debug.Stack()))
-			err = errors.New("a bug in the publisher, the log of the service says where")
-		}
-	}()
-	return p.write(ctx, post)
 }
 
 // writing is the work on one pull request.
