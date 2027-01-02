@@ -77,24 +77,9 @@ def test_name_that_fits_several_licenses_is_not_allowed():
     assert not fits(python_license(package), check_licenses.ALLOWED)
 
 
-def test_dependencies_of_the_service(monkeypatch):
-    requirements = {
-        "clawdigger": ["A[fast]>=1", "windows_only; sys_platform == 'win32'", "docs; extra == 'docs'",
-                       "not_windows; sys_platform != 'win32'"],
-        "not-windows": ["never; sys_platform == 'win32'"],
-        "a": ["b; extra == 'fast'", "c; extra == 'slow'"],
-    }
-
-    def requires(name):
-        if name == "windows-only":
-            raise check_licenses.metadata.PackageNotFoundError(name)
-        return requirements.get(name)
-
-    monkeypatch.setattr(check_licenses.metadata, "requires", requires)
-    assert check_licenses.part_of_the_service() == {"clawdigger", "a", "b", "windows-only", "not-windows"}
-    monkeypatch.setattr(check_licenses.metadata, "distributions", list)
-    missing = {component.name: component.allowed for component in check_licenses.python()}
-    assert missing == {"a": False, "b": False, "windows-only": False, "not-windows": False}
+def test_packages_in_python_are_only_tools():
+    found = list(check_licenses.python())
+    assert found and all(component.tool and component.version for component in found)
 
 
 def test_several_classifiers_must_all_be_allowed():

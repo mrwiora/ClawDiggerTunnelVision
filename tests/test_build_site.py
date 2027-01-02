@@ -61,9 +61,9 @@ def repo(tmp_path: Path) -> Path:
     """A small repository with requirements, code and export."""
     (tmp_path / "req" / "sdoc").mkdir(parents=True)
     (tmp_path / "req" / "sdoc" / "01.sdoc").write_text(SDOC, encoding="utf-8")
-    (tmp_path / "clawdigger").mkdir()
-    (tmp_path / "clawdigger" / "x.py").write_text(
-        f"# {MARKER}(T-001, T-003, scope=file)\n", encoding="utf-8"
+    (tmp_path / "internal").mkdir()
+    (tmp_path / "internal" / "x.go").write_text(
+        f"// {MARKER}(T-001, T-003, scope=file)\n", encoding="utf-8"
     )
     (tmp_path / "docs").mkdir()
     (tmp_path / "docs" / "x.py").write_text(f"# {MARKER}(T-002, scope=file)\n", encoding="utf-8")
@@ -157,18 +157,31 @@ def test_tile_without_coverage_has_no_link(repo: Path) -> None:
 
 def test_coverage_tile_shows_share_and_link(repo: Path) -> None:
     """@relation(DEL-010, scope=function)"""
-    py_json = repo / "py.json"
-    py_json.write_text(
-        json.dumps({"totals": {"covered_lines": 1, "num_statements": 8, "percent_covered": 12.5}}),
-        encoding="utf-8",
-    )
-    (repo / "py-html").mkdir()
-    (repo / "py-html" / "index.html").write_text("py-html", encoding="utf-8")
-    out = build(repo, "--python-coverage-json", str(py_json), "--python-coverage-html", str(repo / "py-html"))
+    profile = repo / "cover.out"
+    profile.write_text("mode: atomic\nx/a.go:1.1,2.2 1 0\nx/a.go:1.1,2.2 1 7\nx/b.go:3.1,9.2 7 0\nbroken\n", encoding="utf-8")
+    (repo / "html").mkdir()
+    (repo / "html" / "index.html").write_text("covered", encoding="utf-8")
+    out = build(repo, "--go-coverage", str(profile), "--go-coverage-html", str(repo / "html"))
     index = (out / "index.html").read_text(encoding="utf-8")
-    assert "12.5 %" in index
-    assert 'href="coverage/python/"' in index
-    assert (out / "coverage" / "python" / "index.html").read_text(encoding="utf-8") == "py-html"
+    assert "12.5 %" in index and "1 of 8 statements" in index
+    assert 'href="coverage/go/"' in index
+    assert (out / "coverage" / "go" / "index.html").read_text(encoding="utf-8") == "covered"
+
+
+def test_results_of_go(repo: Path) -> None:
+    """@relation(DEL-012, DEL-013, scope=function)"""
+    events = [("run", "A", ""), ("output", "A", "x_test.go:1: <b>\n"), ("fail", "A", ""), ("pass", "B", ""), ("pass", "B/c", ""),
+              ("skip", "D", ""), ("pass", None, ""), ("output", None, "panic: x"), ("fail", None, "")]
+    lines = [json.dumps({"Action": action, "Package": "p", "Output": text, "Elapsed": 0.5} | ({"Test": name} if name else {}))
+             for action, name, text in events]
+    (repo / "go.json").write_text("\n".join(lines), encoding="utf-8")
+    (repo / "half.json").write_text("\n".join(lines)[:-5], encoding="utf-8")
+    out = build(repo, "--go-tests", f"Go={repo / 'go.json'}", "--go-tests", f"Half={repo / 'half.json'}", "--go-tests", f"No={repo / 'no'}")
+    tests = json.loads((out / "metrics.json").read_text(encoding="utf-8"))["tests"]
+    assert (tests["total"], tests["passed"], tests["failed"], tests["skipped"]) == (5, 2, 2, 1)
+    assert tests["missing"] == ["Half", "No"]
+    report = (out / "tests" / "index.html").read_text(encoding="utf-8")
+    assert "x_test.go:1: &lt;b&gt;" in report and "panic: x" in report
 
 
 def test_missing_export_aborts(repo: Path) -> None:

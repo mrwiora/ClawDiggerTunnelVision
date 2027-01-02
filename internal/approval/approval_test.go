@@ -79,7 +79,7 @@ func (s *situation) decide() (Decision, error) {
 		config.Review{Approve: true, OnlyPeopleApprove: s.Only, NotApproved: config.NotApproved})
 }
 
-func TestDecidesLikeThePythonService(t *testing.T) {
+func TestDecidesAsRecorded(t *testing.T) {
 	var cases []*situation
 	load(t, "decisions.json", &cases)
 	if len(cases) < 300 {
@@ -109,7 +109,7 @@ func TestNoApprovalWithoutAnAnswer(t *testing.T) {
 	}
 }
 
-func TestPatternsLikeThePythonService(t *testing.T) {
+func TestPatternsAsRecorded(t *testing.T) {
 	var lines []json.RawMessage // first the paths, then the patterns with the numbers of the paths that they cover
 	load(t, "patterns.json", &lines)
 	var paths []string

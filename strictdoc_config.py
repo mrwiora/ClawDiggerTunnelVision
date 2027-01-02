@@ -34,7 +34,6 @@ def create_config() -> ProjectConfig:
         # StrictDoc only scans these files for @relation markers.
         include_source_paths=[
             "/.github/workflows/**.yml",
-            "/clawdigger/**.py",
             "/cmd/**.go",
             "/internal/**.go",
             "/tests/**.py",

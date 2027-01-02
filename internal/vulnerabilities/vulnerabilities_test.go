@@ -32,7 +32,7 @@ type call struct {
 }
 
 // The cases are from tests/test_go_analysers.py.
-func TestAsInPython(t *testing.T) {
+func TestAsRecorded(t *testing.T) {
 	cases := recipe.Cases[[]struct {
 		Recipe []struct {
 			Files []struct {

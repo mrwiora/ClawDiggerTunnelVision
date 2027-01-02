@@ -18,7 +18,7 @@ import (
 )
 
 // The cases are from tests/test_go_claude.py.
-func TestReadsStreamsAsPython(t *testing.T) {
+func TestReadsStreamsAsRecorded(t *testing.T) {
 	data, err := os.ReadFile("testdata/streams.json")
 	if err != nil {
 		t.Fatal(err)

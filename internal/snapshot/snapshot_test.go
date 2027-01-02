@@ -55,7 +55,7 @@ func shown(paths []string) []string {
 }
 
 // The cases are from tests/test_go_snapshot.py.
-func TestAsInPython(t *testing.T) {
+func TestAsRecorded(t *testing.T) {
 	cases := recipe.Cases[struct {
 		Recipe []recipe.Commit
 		Names  []string

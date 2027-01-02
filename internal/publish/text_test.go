@@ -40,7 +40,7 @@ func kept(text string) string {
 	return text
 }
 
-func TestSafeAsInPython(t *testing.T) {
+func TestSafeAsRecorded(t *testing.T) {
 	for i, one := range cases[struct {
 		Times                              int
 		Text, Safe, Line, Cell, Code, HTML string
@@ -82,7 +82,7 @@ type recorded struct {
 	Confidence []bool `json:"confidential"`
 }
 
-func TestReviewsAsInPython(t *testing.T) {
+func TestReviewsAsRecorded(t *testing.T) {
 	const pull, repository = "https://github.com/a/b/pull/5", "https://github.com/a/b"
 	for i, one := range cases[recorded](t, "reviews", 30) {
 		say, review := texts.New(one.Language, one.Known), one.Review
@@ -160,7 +160,7 @@ func TestReviewsAsInPython(t *testing.T) {
 	}
 }
 
-func TestChecksAsInPython(t *testing.T) {
+func TestChecksAsRecorded(t *testing.T) {
 	now := time.Unix(1_000_000, 0)
 	for i, one := range cases[struct {
 		Language string

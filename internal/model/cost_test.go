@@ -11,7 +11,7 @@ import (
 )
 
 // The cases are from tests/test_go_claude.py.
-func TestCostAsInPython(t *testing.T) {
+func TestCostAsRecorded(t *testing.T) {
 	data, err := os.ReadFile("testdata/costs.json")
 	if err != nil {
 		t.Fatal(err)
@@ -37,7 +37,7 @@ func TestCostAsInPython(t *testing.T) {
 	}
 }
 
-func TestEstimateAsInPython(t *testing.T) {
+func TestEstimateAsRecorded(t *testing.T) {
 	data, err := os.ReadFile("testdata/estimates.json")
 	if err != nil {
 		t.Fatal(err)

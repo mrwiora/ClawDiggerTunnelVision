@@ -188,7 +188,7 @@ func do(t *testing.T, c *Client, one recorded) (any, error) {
 	return nil, nil
 }
 
-func TestDoesTheSameAsThePythonService(t *testing.T) {
+func TestDoesWhatWasRecorded(t *testing.T) {
 	data, err := os.ReadFile("testdata/calls.json")
 	if err != nil {
 		t.Fatal(err)

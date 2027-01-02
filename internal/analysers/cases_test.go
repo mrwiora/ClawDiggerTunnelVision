@@ -64,7 +64,7 @@ func same(t *testing.T, name string, got any, want json.RawMessage) {
 	}
 }
 
-func TestOutputsAsInPython(t *testing.T) {
+func TestOutputsAsRecorded(t *testing.T) {
 	type output struct {
 		Number       int
 		Out, Problem string
@@ -113,7 +113,7 @@ func TestOutputsAsInPython(t *testing.T) {
 	}
 }
 
-func TestFilesAsInPython(t *testing.T) {
+func TestFilesAsRecorded(t *testing.T) {
 	cases := recipe.Cases[struct {
 		Applies, Analysers         [][]any
 		Commands                   [][]string
@@ -192,7 +192,7 @@ func TestFilesAsInPython(t *testing.T) {
 	}
 }
 
-func TestJobsAsInPython(t *testing.T) {
+func TestJobsAsRecorded(t *testing.T) {
 	cases := recipe.Cases[struct {
 		Job     string
 		Answers [][2]json.RawMessage
@@ -225,7 +225,7 @@ func TestJobsAsInPython(t *testing.T) {
 	}
 }
 
-func TestSyntaxAsInPython(t *testing.T) {
+func TestSyntaxAsRecorded(t *testing.T) {
 	for _, one := range recipe.Cases[[][4]any](t, "testdata/syntax.json") {
 		name, data := one[0].(string), []byte(recipe.Path(one[1].(string)))
 		var out strings.Builder
@@ -243,7 +243,7 @@ func TestSyntaxAsInPython(t *testing.T) {
 	}
 }
 
-func TestEmulationAsInPython(t *testing.T) {
+func TestEmulationAsRecorded(t *testing.T) {
 	cases := recipe.Cases[[][2]any](t, "testdata/emulation.json")
 	sentence := cases[0][0].(string)
 	for _, one := range cases[1:] {
@@ -280,7 +280,7 @@ func archive(t *testing.T, entries ...string) []byte {
 	return out.Bytes()
 }
 
-func TestRustSecAsInPython(t *testing.T) {
+func TestRustSecAsRecorded(t *testing.T) {
 	cases := recipe.Cases[struct {
 		List    []string
 		Entries json.RawMessage
@@ -373,7 +373,7 @@ func commits(t *testing.T, raw []struct {
 	return all
 }
 
-func TestReviewsAsInPython(t *testing.T) {
+func TestReviewsAsRecorded(t *testing.T) {
 	cases := recipe.Cases[[]struct {
 		Recipe []struct {
 			Files []struct {

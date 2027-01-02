@@ -14,7 +14,7 @@ import (
 )
 
 // The cases are from tests/test_go_requirements.py.
-func TestAsInPython(t *testing.T) {
+func TestAsRecorded(t *testing.T) {
 	for _, one := range recipe.Cases[[]struct {
 		Kind, Text, Said, Fits string
 		Alone                  bool

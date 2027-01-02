@@ -8,13 +8,13 @@ from __future__ import annotations
 import shutil
 import subprocess
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
 
-from clawdigger.settings import Settings, installation
-
 DEPLOY = Path(__file__).parent.parent / "deploy"
+EXAMPLE = (DEPLOY / "clawdigger.example.yml").read_text(encoding="utf-8")
 HASH = "v1:aaaaaaaaaaaaaaaaaaaaaa==:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb="
 #: Keeps the keys in a folder, and answers for the containers.
 DOCKER = f"""#!/bin/bash
@@ -47,8 +47,10 @@ class Installer:
     def text(self) -> str:
         return (self.deploy / "clawdigger.yml").read_text()
 
-    def settings(self) -> Settings:
-        return installation(self.text)
+    def settings(self) -> dict[str, Any]:
+        found = yaml.safe_load(self.text)
+        assert set(found) <= set(yaml.safe_load(EXAMPLE) | {"web": 0, "limits": 0, "publish": 0})  # the program knows these
+        return found
 
 
 @pytest.fixture
@@ -63,10 +65,9 @@ def test_first_installation(installer: Installer) -> None:
     found = installer.run(*FIRST)
     assert found.returncode == 0, found.stderr
     settings = installer.settings()
-    assert (settings.app_id, settings.repositories, settings.publish) == (4711, ("a/b", "a/c"), ("a/b", "a/c"))
-    limits = settings.limits
-    assert (limits.five_hours, limits.week, limits.month, limits.hard) == (5, 20.5, 80, ("month",))
-    assert settings.password is not None and settings.password.hash == HASH
+    assert (settings["github"]["app_id"], settings["repositories"], settings["publish"]) == (4711, ["a/b", "a/c"], ["a/b", "a/c"])
+    assert settings["limits"] == {"five_hours": 5, "week": 20.5, "month": 80, "hard": ["month"]}
+    assert settings["web"]["sign_in"]["password"] == {"name": "admin", "hash": HASH}
     assert (installer.keys / "checked").read_text().splitlines() == [
         "compose exec -T service /program check -quiet", "compose exec -T service /program check -quiet",
         "compose exec -T service /program check"]
@@ -102,12 +103,12 @@ def test_limits_change_nothing_else(installer: Installer, amounts: str, hard: st
     found = installer.run("0 1 2", ".5 1 2", "1 2", amounts, "day", hard, command="limits")
     assert found.returncode == 0, found.stderr
     assert found.stdout.count("does not fit") == 4
-    limits = installer.settings().limits
-    assert ([limits.five_hours, limits.week, limits.month], limits.hard, limits.month_starts_on) == (
-        [float(amount) for amount in amounts.split()], expected, 7)
+    limits = installer.settings()["limits"]
+    assert ([limits["five_hours"], limits["week"], limits["month"]], limits["hard"], limits["month_starts_on"]) == (
+        [float(amount) for amount in amounts.split()], list(expected), 7)
     after = yaml.safe_load(installer.text)
     assert {key: value for key, value in after.items() if key != "limits"} == {
         key: value for key, value in before.items() if key != "limits"}
     installer.run("new", "y", command="app")
-    assert installer.settings().url == "https://git.example.com"
+    assert installer.settings()["github"]["url"] == "https://git.example.com"
     assert "-close" in (installer.keys / "setup").read_text()

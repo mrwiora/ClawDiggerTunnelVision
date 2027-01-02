@@ -136,7 +136,7 @@ func TestRequestThatIsTooLarge(t *testing.T) {
 }
 
 // Python has written down the results.
-func TestTextsAsInPython(t *testing.T) {
+func TestTextsAsRecorded(t *testing.T) {
 	cases := recipe.Cases[struct{ Descriptions, Endings [][2]string }](t, "testdata/texts.json")
 	for _, one := range cases.Descriptions {
 		if got := cleanDescription(one[0]); got != one[1] {

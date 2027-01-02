@@ -67,7 +67,7 @@ func clean(value any) any {
 	return value
 }
 
-func TestReadsLikeThePythonService(t *testing.T) {
+func TestReadsAsRecorded(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join("testdata", "cases.json"))
 	if err != nil {
 		t.Fatal(err)

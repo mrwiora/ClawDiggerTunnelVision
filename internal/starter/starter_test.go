@@ -10,7 +10,7 @@ import (
 )
 
 // The case is from tests/test_go_settings.py, so that the file and the texts stay those of the Python service.
-func TestAsInPython(t *testing.T) {
+func TestAsRecorded(t *testing.T) {
 	data, err := os.ReadFile("testdata/starter.json")
 	if err != nil {
 		t.Fatal(err)

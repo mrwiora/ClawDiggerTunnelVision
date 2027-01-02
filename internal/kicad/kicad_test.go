@@ -46,7 +46,7 @@ func same(t *testing.T, number int, got, want string) {
 	}
 }
 
-func TestRandomFilesAsInPython(t *testing.T) {
+func TestRandomFilesAsRecorded(t *testing.T) {
 	cases := recipe.Cases[[]struct {
 		Letters         string
 		Words           []string
@@ -91,7 +91,7 @@ func (p pieces) text() string {
 	return out.String()
 }
 
-func TestFilesAsInPython(t *testing.T) {
+func TestFilesAsRecorded(t *testing.T) {
 	for i, one := range recipe.Cases[[]struct {
 		Path, Said string
 		Old, New   pieces
@@ -113,7 +113,7 @@ func shown(paths []string) []string {
 	return found
 }
 
-func TestChangesAsInPython(t *testing.T) {
+func TestChangesAsRecorded(t *testing.T) {
 	cases := recipe.Cases[struct {
 		Recipe  []recipe.Commit
 		Names   []string
@@ -182,7 +182,7 @@ func TestChangesAsInPython(t *testing.T) {
 	}
 }
 
-func TestNumbersAndTextsAsInPython(t *testing.T) {
+func TestNumbersAndTextsAsRecorded(t *testing.T) {
 	cases := recipe.Cases[struct {
 		Numbers   [][2]any
 		Distances string

@@ -201,7 +201,7 @@ func (j *job) begin(raw json.RawMessage, all []config.Review) error {
 // The cases are from tests/test_go_review.py. With CLAWDIGGER_REVIEWS, they are from another file.
 //
 // @relation(REV-004, REV-052, REV-903, scope=function)
-func TestReviewsAsInPython(t *testing.T) {
+func TestReviewsAsRecorded(t *testing.T) {
 	t.Parallel()
 	for _, one := range recipe.Cases[[]struct {
 		Seed     int
