@@ -41,8 +41,7 @@ import (
 const (
 	searchPoll  = 10 * time.Minute // between two questions for the repositories of the GitHub App
 	publishPoll = 5 * time.Second
-	again       = time.Minute      // after a bug
-	silence     = 15 * time.Minute // without a sign of life after which the service counts as stuck
+	again       = time.Minute // after a bug
 	languageAge = 10 * time.Minute
 )
 
@@ -284,10 +283,4 @@ func (c *Coordinator) showChecks(ctx context.Context) error {
 		show(one.Name, one.ID, true)
 	}
 	return errors.Join(problems...)
-}
-
-// IsAlive says whether the service has looked at the platform not long ago.
-func IsAlive(ctx context.Context, s *store.Store, settings config.Settings, now time.Time) (bool, error) {
-	last, err := s.LastSign(ctx, intake.Sign)
-	return !last.IsZero() && now.Sub(last) <= silence+time.Duration(settings.PollSeconds)*time.Second, err
 }

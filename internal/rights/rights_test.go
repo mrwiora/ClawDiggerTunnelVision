@@ -134,7 +134,7 @@ func TestRepositories(t *testing.T) {
 	}
 	_ = s.Finish(ctx, claimed.Lease, "failed", "x")
 	access(control.Ending) // the cost of the batch is not known yet
-	_ = s.Settle(ctx, store.Batch{ID: "b", Job: job, Model: "m"}, 0, noon)
+	_ = s.Settle(ctx, store.Batch{ID: "b", Job: job, Model: "m"}, store.Used{}, 0, noon)
 	access(control.None)
 	// Somebody else takes over the name, and gets nothing of it.
 	_ = s.Activate(ctx, id("a/on"), store.Publish)
@@ -238,7 +238,7 @@ func TestWishes(t *testing.T) {
 	}{
 		{"", good, 1}, {" x", good, 1}, {"a\nb", good, 1}, {"\xff", good, 1}, {strings.Repeat("ä", 61), good, 1}, {"x", good, 0}, {"x", good, 367}, {"x", good, -1},
 		{"x", store.Rights{Everywhere: true}, 1}, {"x", with(func(r *store.Rights) { r.API = "admin" }), 1}, {"x", with(func(r *store.Rights) { r.API = NoAccess }), 1},
-		{"x", with(func(r *store.Rights) { r.Budget = -1 }), 1}, {"x", with(func(r *store.Rights) { r.Budget = maxBudget + 1 }), 1},
+		{"x", with(func(r *store.Rights) { r.Budget = -1 }), 1}, {"x", with(func(r *store.Rights) { r.Budget = MaxBudget*store.Dollar + 1 }), 1},
 		{"x", with(func(r *store.Rights) { r.Everywhere = false }), 1}, {"x", with(func(r *store.Rights) { r.Repositories = []int64{1} }), 1},
 	} {
 		if _, _, err := tokens.Create(t.Context(), Creator{"admin", 0}, one.name, one.rights, one.days); !errors.Is(err, ErrWish) {

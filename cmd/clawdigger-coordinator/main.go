@@ -25,13 +25,13 @@ import (
 
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/config"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/coordinator"
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/life"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/order"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/publish"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/rights"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/run"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/store"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/version"
-	"github.com/the78mole/ClawDiggerTunnelVision/internal/worker"
 )
 
 func main() {
@@ -97,7 +97,7 @@ func command(ctx context.Context, settings config.Settings, outside coordinator.
 			return err
 		}
 		if *healthy {
-			if alive, err := coordinator.IsAlive(ctx, s, settings, outside.Now()); !alive || err != nil {
+			if _, alive, err := life.IsAlive(ctx, s, settings.PollSeconds, outside.Now()); !alive || err != nil {
 				return errors.Join(errors.New("the service gives no sign of life"), err)
 			}
 			return nil
@@ -162,7 +162,7 @@ func number(arguments []string) (int64, error) {
 }
 
 func status(ctx context.Context, s *store.Store, settings config.Settings, outside coordinator.Outside, out io.Writer) error {
-	limits, err := worker.Limits(settings.Limits)
+	limits, err := store.LimitsOf(settings.Limits)
 	if err != nil {
 		return err
 	}

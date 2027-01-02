@@ -41,13 +41,13 @@ func (s *Store) Ordered(ctx context.Context, lease Lease, batch Batch, most Mone
 
 // Paid records what an answer has cost and keeps it, both or nothing. batch is empty if it came without one. The cost also
 // counts if the worker has lost its job, and that of a batch counts once, however often it is read.
-func (s *Store) Paid(ctx context.Context, lease Lease, batch, model string, cost Money, at Place, data []byte, now time.Time) error {
+func (s *Store) Paid(ctx context.Context, lease Lease, batch string, by Used, cost Money, at Place, data []byte, now time.Time) error {
 	if cost < 0 {
 		return errNegative
 	}
 	lost := false
 	err := s.write(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		if err := settle(ctx, tx, lease.Job, batch, model, cost, now); err != nil {
+		if err := settle(ctx, tx, lease.Job, batch, by, cost, now); err != nil {
 			return err
 		}
 		if err := endRequest(ctx, tx, lease); err != nil {
@@ -67,7 +67,7 @@ func (s *Store) Paid(ctx context.Context, lease Lease, batch, model string, cost
 }
 
 // settle records a cost. A batch is forgotten with it, so a second time has no effect.
-func settle(ctx context.Context, tx *sql.Tx, job int64, batch, model string, cost Money, now time.Time) error {
+func settle(ctx context.Context, tx *sql.Tx, job int64, batch string, by Used, cost Money, now time.Time) error {
 	var payer sql.NullString
 	if batch != "" {
 		err := tx.QueryRowContext(ctx, "DELETE FROM batches WHERE batch = ? RETURNING payer", batch).Scan(&payer)
@@ -77,7 +77,7 @@ func settle(ctx context.Context, tx *sql.Tx, job int64, batch, model string, cos
 			return err
 		}
 	}
-	return spend(ctx, tx, job, payer, model, cost, now)
+	return spend(ctx, tx, job, payer, by, cost, now)
 }
 
 // TakeBack lets a job ask again without its batch. Settle counts what the batch costs all the same.
@@ -109,12 +109,12 @@ func (s *Store) Abandoned(ctx context.Context) (found []Batch, err error) {
 }
 
 // Settle records what a batch has cost without an answer for its job.
-func (s *Store) Settle(ctx context.Context, batch Batch, cost Money, now time.Time) error {
+func (s *Store) Settle(ctx context.Context, batch Batch, used Used, cost Money, now time.Time) error {
 	if cost < 0 {
 		return errNegative
 	}
 	return s.write(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		return settle(ctx, tx, batch.Job, batch.ID, batch.Model, cost, now)
+		return settle(ctx, tx, batch.Job, batch.ID, used, cost, now)
 	})
 }
 

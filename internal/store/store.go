@@ -251,7 +251,9 @@ CREATE TABLE spending (
     job INTEGER NOT NULL REFERENCES jobs (id),
     model TEXT NOT NULL,
     payer TEXT NOT NULL, -- of the job at that time. Somebody else can take it over, and only pays from then on
-    cost INTEGER NOT NULL CHECK (cost >= 0)
+    cost INTEGER NOT NULL CHECK (cost >= 0),
+    input INTEGER NOT NULL DEFAULT 0, -- tokens, also those from the cache
+    output INTEGER NOT NULL DEFAULT 0
 ) STRICT;
 CREATE INDEX spending_by_time ON spending (at, cost);
 CREATE INDEX spending_by_job ON spending (job, at, cost);
@@ -268,7 +270,10 @@ var (
 )
 
 // Store is safe for several goroutines.
-type Store struct{ db *sql.DB }
+type Store struct {
+	db   *sql.DB
+	path string
+}
 
 // Open creates the file if there is none. Only its owner can read it.
 func Open(ctx context.Context, path string) (*Store, error) {
@@ -287,7 +292,7 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Store{db}
+	s := &Store{db, path}
 	if err := s.write(ctx, migrate); err != nil {
 		return nil, errors.Join(fmt.Errorf("%s: %w", path, err), db.Close())
 	}

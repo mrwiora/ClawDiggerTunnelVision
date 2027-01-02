@@ -23,9 +23,9 @@ const maxBody = 50_000 // a token can name many repositories
 func (d *Desk) API() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/token", d.withToken(func(w http.ResponseWriter, r *http.Request, token store.Token) {
-		found, err := d.describe(r, token)
-		reply(w, found, err)
+		reply(w, shownToken{token.ID, token.API, token.MCP}, nil)
 	}))
+	d.reads(mux)
 	mux.HandleFunc("POST /v1/actions", d.withToken(d.postAction))
 	mux.HandleFunc("GET /v1/actions/{id}", d.withToken(func(w http.ResponseWriter, r *http.Request, token store.Token) {
 		action, err := d.store.Action(r.Context(), r.PathValue("id"), token.ID)
@@ -71,6 +71,10 @@ func (d *Desk) postAction(w http.ResponseWriter, r *http.Request, token store.To
 		reply(w, nil, missing)
 		return
 	}
+	if spending[given.Name] && token.Budget <= 0 {
+		reply(w, nil, noBudget)
+		return
+	}
 	action, err := d.act(r.Context(), token, given.Way, given.Order)
 	reply(w, show(action), err)
 }
@@ -86,40 +90,11 @@ func show(action store.Action) shownAction {
 	return shownAction{action.ID, action.State, action.Answer, action.Job}
 }
 
+// shownToken is what the API needs to know before it goes on.
 type shownToken struct {
-	ID           string      `json:"id"`
-	Name         string      `json:"name"`
-	API          string      `json:"api"`
-	MCP          string      `json:"mcp"`
-	Security     bool        `json:"security"`
-	Repositories []string    `json:"repositories"` // null: all
-	Budget       money.Money `json:"budget"`
-	Spent        money.Money `json:"spent"`
-	Created      time.Time   `json:"created"`
-	Until        time.Time   `json:"until"`
-}
-
-func (d *Desk) describe(r *http.Request, token store.Token) (*shownToken, error) {
-	found := &shownToken{ID: token.ID, Name: token.Name, API: token.API, MCP: token.MCP, Security: token.Security, Budget: token.Budget,
-		Created: token.Created, Until: token.Until}
-	var err error
-	if found.Spent, err = d.spent(r.Context(), token); err != nil {
-		return nil, err
-	}
-	if token.Everywhere {
-		return found, nil
-	}
-	found.Repositories = []string{}
-	for _, id := range token.Repositories {
-		about, err := d.byID(r.Context(), id)
-		if errors.Is(err, store.ErrUnknown) { // somebody else has the name now
-			continue
-		} else if err != nil {
-			return nil, err
-		}
-		found.Repositories = append(found.Repositories, about.Name)
-	}
-	return found, nil
+	ID  string `json:"id"`
+	API string `json:"api"`
+	MCP string `json:"mcp"`
 }
 
 type person struct {
@@ -143,6 +118,7 @@ type wish struct {
 // never gets the secret of a token that exists already.
 func (d *Desk) Web() http.Handler {
 	mux := http.NewServeMux()
+	d.pages(mux)
 	mux.HandleFunc("POST /v1/sign-in", d.signIn)
 	mux.HandleFunc("POST /v1/orders", d.postOrder)
 	mux.HandleFunc("POST /v1/tokens", d.postToken)
@@ -183,6 +159,10 @@ func (d *Desk) postOrder(w http.ResponseWriter, r *http.Request) {
 	d.log(from, given.Order, state, err)
 	if state == "refused" && !errors.Is(err, missing) {
 		err = Refusal(text) // also what the platform has refused
+	}
+	if state == "failed" {
+		write(w, http.StatusBadGateway, map[string]string{"error": text})
+		return
 	}
 	reply(w, map[string]any{"answer": answer, "job": job}, err)
 }
@@ -243,14 +223,8 @@ func (d *Desk) listTokens(w http.ResponseWriter, r *http.Request) {
 	if !read(w, r, &given) {
 		return
 	}
-	all, err := d.tokens.Of(r.Context(), rights.Creator(given.Person))
-	shown := make([]*shownToken, 0, len(all))
-	for _, token := range all {
-		one, failed := d.describe(r, token)
-		err = errors.Join(err, failed)
-		shown = append(shown, one)
-	}
-	reply(w, map[string]any{"tokens": shown}, err)
+	shown, err := d.tokensOf(r.Context(), rights.Creator(given.Person))
+	reply(w, shown, err)
 }
 
 // rights that a person has chosen on the form.

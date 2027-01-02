@@ -27,10 +27,11 @@ const (
 	Write    = "write"
 )
 
+// What a token can have at most.
 const (
-	maxDays   = 366
-	maxName   = 60
-	maxBudget = 10_000 * money.Dollar // per month
+	MaxDays   = 366
+	MaxName   = 60
+	MaxBudget = 10_000 // dollars per month
 )
 
 // What tells people, and programs that search for leaked tokens, what this is.
@@ -70,7 +71,7 @@ func (t Tokens) Create(ctx context.Context, creator Creator, name string, rights
 	if !t.MaySignIn(ctx, creator) {
 		return store.Token{}, "", ErrNoToken
 	}
-	if days < 1 || days > maxDays || !isPossible(name, rights) {
+	if days < 1 || days > MaxDays || !isPossible(name, rights) {
 		return store.Token{}, "", ErrWish
 	}
 	random := make([]byte, 8+32)
@@ -84,12 +85,18 @@ func (t Tokens) Create(ctx context.Context, creator Creator, name string, rights
 	return token, secret, t.store.AddToken(ctx, token, sha256.Sum256([]byte(secret)))
 }
 
+// Levels that a token can have for the API and for the MCP server.
+var Levels = []string{NoAccess, Read, Write}
+
+// IsName says whether a token can have this name.
+func IsName(name string) bool {
+	return name != "" && name == strings.TrimSpace(name) && utf8.ValidString(name) && utf8.RuneCountInString(name) <= MaxName &&
+		!strings.ContainsFunc(name, func(r rune) bool { return !unicode.IsPrint(r) })
+}
+
 func isPossible(name string, rights store.Rights) bool {
-	levels := []string{NoAccess, Read, Write}
-	return name != "" && name == strings.TrimSpace(name) && utf8.ValidString(name) && utf8.RuneCountInString(name) <= maxName &&
-		!strings.ContainsFunc(name, func(r rune) bool { return !unicode.IsPrint(r) }) &&
-		slices.Contains(levels, rights.API) && slices.Contains(levels, rights.MCP) && (rights.API != NoAccess || rights.MCP != NoAccess) &&
-		rights.Budget >= 0 && rights.Budget <= maxBudget && rights.Everywhere == (len(rights.Repositories) == 0)
+	return IsName(name) && slices.Contains(Levels, rights.API) && slices.Contains(Levels, rights.MCP) && (rights.API != NoAccess || rights.MCP != NoAccess) &&
+		rights.Budget >= 0 && rights.Budget <= MaxBudget*money.Dollar && rights.Everywhere == (len(rights.Repositories) == 0)
 }
 
 // Change the name and the rights of a token of this person. The end stays.

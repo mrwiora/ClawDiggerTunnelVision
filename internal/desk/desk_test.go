@@ -183,8 +183,7 @@ func TestAPINeedsAToken(t *testing.T) {
 			}
 		}
 	}
-	if status, text := w.ask(w.api, "GET", "/v1/token", secret, ""); status != 200 || !strings.Contains(text, `"repositories":null,"budget":5,"spent":0`) ||
-		strings.Contains(text, secret[30:]) {
+	if status, text := w.ask(w.api, "GET", "/v1/token", secret, ""); status != 200 || !strings.Contains(text, `"api":"write"`) || strings.Contains(text, secret[30:]) {
 		t.Error(status, text)
 	}
 	// What only the web page can do does not exist on this side, and the other way round.
@@ -219,10 +218,10 @@ func TestRightsOfTokens(t *testing.T) {
 		{reads, `"name":"pause","repository":"a/fixed"`, 403, "", "may only read"},
 		{other, `"name":"pause","repository":"a/fixed"`, 404, "", "does not exist"},
 		{poor, `"name":"pause","repository":"a/fixed"`, 200, "done", "is paused"},
-		{poor, `"name":"resume","repository":"a/fixed"`, 200, "refused", "no budget"},
+		{poor, `"name":"resume","repository":"a/fixed"`, 403, "", "no budget"},
 		{rich, `"name":"resume","repository":"a/fixed"`, 200, "done", "not paused"},
-		{poor, review, 200, "refused", "no budget"},
-		{poor, `"name":"activate","repository":"a/on"`, 200, "refused", "no budget"},
+		{poor, review, 403, "", "no budget"},
+		{poor, `"name":"activate","repository":"a/on"`, 403, "", "no budget"},
 		{some, `"name":"activate","repository":"a/secret"`, 200, "refused", string(missing)},
 		{some, `"name":"activate","repository":"a/nothing"`, 200, "refused", string(missing)}, // the same answer
 		{rich, `"name":"activate","repository":"a/secret"`, 200, "done", "is active"},
@@ -233,7 +232,7 @@ func TestRightsOfTokens(t *testing.T) {
 			t.Errorf("%s: %d %s %s", one.order, status, state, answer)
 		}
 	}
-	if status, text := w.ask(w.api, "GET", "/v1/token", some, ""); status != 200 || !strings.Contains(text, `"repositories":["a/fixed"]`) {
+	if status, text := w.ask(w.api, "GET", "/v1/repositories?way=api", some, ""); status != 200 || strings.Count(text, `"name"`) != 1 || !strings.Contains(text, `"name":"a/fixed"`) {
 		t.Error(status, text)
 	}
 	if status, text := w.ask(w.api, "POST", "/v1/actions", rich, `{"way":"web","name":"search"}`); status != 404 {
@@ -274,7 +273,7 @@ func TestBudgetThatIsUsedUp(t *testing.T) {
 	if err != nil || job == nil || job.Payer == "" {
 		t.Fatal(job, err)
 	}
-	if err := w.store.Spend(t.Context(), job.Lease, "m", store.Dollar, w.now); err != nil {
+	if err := w.store.Spend(t.Context(), job.Lease, store.Used{Model: "m"}, store.Dollar, w.now); err != nil {
 		t.Fatal(err)
 	}
 	w.pull.Head = "def"
@@ -327,7 +326,7 @@ func TestPlatformWithProblems(t *testing.T) {
 		}
 	}
 	w.problem = errors.New("secret detail")
-	if status, text := w.order(`"name":"search"`); status != 500 || strings.Contains(text, "secret") {
+	if status, text := w.order(`"name":"search"`); status != 502 || strings.Contains(text, "secret") {
 		t.Error(status, text)
 	}
 	w.problem = nil
@@ -388,7 +387,7 @@ func (w *world) begun(payer string) *store.Job {
 	if _, err := w.store.Begin(ctx, job.Lease, 5*store.Dollar, store.Limits{FiveHours: wide, Week: wide, Month: wide, MonthStartsOn: 1}, w.now); err != nil {
 		w.Fatal(err)
 	}
-	if err := errors.Join(w.store.Paid(ctx, job.Lease, "", "m", store.Dollar, store.Place{}, []byte("x"), w.now),
+	if err := errors.Join(w.store.Paid(ctx, job.Lease, "", store.Used{Model: "m"}, store.Dollar, store.Place{}, []byte("x"), w.now),
 		w.store.Postpone(ctx, job.Lease, w.now.Add(time.Hour), store.LimitMark+"x")); err != nil {
 		w.Fatal(err)
 	}
@@ -409,7 +408,7 @@ func TestTakingOverAReviewThatHasBegun(t *testing.T) {
 		t.Error(state, answer)
 	}
 	// It only pays for what comes from now on.
-	if _, text := w.ask(w.api, "GET", "/v1/token", rich, ""); !strings.Contains(text, `"spent":0,`) {
+	if _, text := w.ask(w.api, "GET", "/v1/status?way=api", rich, ""); !strings.Contains(text, `"used_dollars_this_month":0}`) {
 		t.Error(text)
 	}
 	// The rest is reserved, so nothing else fits into the budget.
@@ -425,7 +424,7 @@ func TestSpendingStaysWithItsPayer(t *testing.T) {
 	w.begun(id)
 	spent := func() {
 		t.Helper()
-		if _, text := w.ask(w.api, "GET", "/v1/token", secret, ""); !strings.Contains(text, `"spent":1,`) {
+		if _, text := w.ask(w.api, "GET", "/v1/status?way=api", secret, ""); !strings.Contains(text, `"used_dollars_this_month":1}`) {
 			t.Error(text)
 		}
 	}

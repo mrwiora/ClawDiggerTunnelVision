@@ -84,12 +84,14 @@ type Review struct {
 	Usage        Usage       `json:"usage"`
 	Findings     []Finding   `json:"findings"`
 	Fixed        []Fixed     `json:"fixed"`
+	Dropped      []Fixed     `json:"dropped"` // by the counter-check, or because there were too many
 	Reports      []Report    `json:"reports"`
 	Requirements []string    `json:"requirements"`
 	Criteria     []Criterion `json:"criteria"`
 	// Only for whole repositories.
 	Parts   struct{ Done, Total int } `json:"parts"`
 	LeftOut []string                  `json:"left_out"`
+	Ended   string                    `json:"ended"` // why not all parts were reviewed
 }
 
 // Criterion of the OpenSSF.
@@ -119,11 +121,18 @@ func (f Finding) principle() string {
 	}
 	return principles[rule[:id]]
 }
-
 func principlePage(name string, german bool) string {
 	language := ""
 	if german {
 		language = "_de"
 	}
 	return home + "/blob/main/docs/clean-code" + language + ".md#" + strings.ToLower(name)
+}
+
+// PrinciplePage is the principle behind a clean code remark and the page that explains it, or empty.
+func (f Finding) PrinciplePage(german bool) (name, address string) {
+	if name = f.principle(); name != "" {
+		address = principlePage(name, german)
+	}
+	return name, address
 }

@@ -78,7 +78,7 @@ func TestWholeRepositoryInParts(t *testing.T) {
 			t.Error("only what has begun is reserved", part, got)
 		}
 		at := Place{Part: AnswersOf(part), Step: 0}
-		if err := errors.Join(s.Paid(ctx, held.Lease, "", "m", dollars(0.5), at, []byte("{}"), now), s.Keep(ctx, held.Lease, Kept{Model: "m", Marker: "x"}),
+		if err := errors.Join(s.Paid(ctx, held.Lease, "", Used{Model: "m"}, dollars(0.5), at, []byte("{}"), now), s.Keep(ctx, held.Lease, Kept{Model: "m", Marker: "x"}),
 			s.KeepPart(ctx, held.Lease, part, []byte(fmt.Sprintf(`{"n":%d}`, part)), dollars(0.75))); err != nil {
 			t.Fatal(err)
 		}

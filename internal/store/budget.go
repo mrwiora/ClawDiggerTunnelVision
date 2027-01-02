@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/config"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/money"
 )
 
@@ -29,6 +30,25 @@ type Limits struct {
 	FiveHours, Week, Month Limit
 	MonthStartsOn          int // day of the month from 1 to 28, in UTC
 	Also                   []Budget
+}
+
+// LimitsOf the settings, as the database needs them.
+func LimitsOf(from config.Limits) (Limits, error) {
+	to := Limits{FiveHours: Limit{Amount: from.FiveHours}, Week: Limit{Amount: from.Week},
+		Month: Limit{Amount: from.Month}, MonthStartsOn: from.MonthStartsOn}
+	for _, name := range from.Hard {
+		switch name {
+		case "five_hours":
+			to.FiveHours.Hard = true
+		case "week":
+			to.Week.Hard = true
+		case "month":
+			to.Month.Hard = true
+		default: // a limit that was meant to be hard must never become a soft one
+			return Limits{}, fmt.Errorf("unknown hard limit %q", name)
+		}
+	}
+	return to, nil
 }
 
 // Budget per month that holds besides the limits of the server, for the jobs of one repository or of one payer. Other
@@ -277,13 +297,19 @@ func decide(state []Window, needed Money, others []Money, beyond bool, now time.
 	return verdict
 }
 
+// Used is what a request has used, for people.
+type Used struct {
+	Model         string
+	Input, Output int64 // tokens, those from the cache count as well
+}
+
 // Spend records what a request has cost, 0 if it has failed. It also counts if the worker has lost its job, because it is paid anyway.
-func (s *Store) Spend(ctx context.Context, lease Lease, model string, cost Money, now time.Time) error {
+func (s *Store) Spend(ctx context.Context, lease Lease, by Used, cost Money, now time.Time) error {
 	if cost < 0 {
 		return errNegative
 	}
 	return s.write(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		if err := spend(ctx, tx, lease.Job, sql.NullString{}, model, cost, now); err != nil {
+		if err := spend(ctx, tx, lease.Job, sql.NullString{}, by, cost, now); err != nil {
 			return err
 		}
 		return endRequest(ctx, tx, lease)
@@ -291,9 +317,9 @@ func (s *Store) Spend(ctx context.Context, lease Lease, model string, cost Money
 }
 
 // spend records a cost for a payer, or for the present one of the job.
-func spend(ctx context.Context, tx *sql.Tx, job int64, payer sql.NullString, model string, cost Money, now time.Time) error {
-	if _, err := tx.ExecContext(ctx, "INSERT INTO spending (at, job, model, cost, payer) SELECT ?, id, ?, ?, COALESCE(?, payer) FROM jobs WHERE id = ?",
-		millis(now), model, cost, payer, job); err != nil {
+func spend(ctx context.Context, tx *sql.Tx, job int64, payer sql.NullString, by Used, cost Money, now time.Time) error {
+	if _, err := tx.ExecContext(ctx, "INSERT INTO spending (at, job, model, input, output, cost, payer) SELECT ?, id, ?, ?, ?, ?, COALESCE(?, payer) FROM jobs WHERE id = ?",
+		millis(now), by.Model, by.Input, by.Output, cost, payer, job); err != nil {
 		return err
 	}
 	for _, window := range rolling {
