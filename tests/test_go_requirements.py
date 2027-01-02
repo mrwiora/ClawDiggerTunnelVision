@@ -11,12 +11,14 @@ from __future__ import annotations
 
 import hashlib
 import random
+import sys
 from collections.abc import Callable, Iterable
 from dataclasses import astuple
 from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any
 
+import pytest
 import recipe
 from recipe import Recipe, commit, shown
 from test_go_github import INTERNAL, check
@@ -264,6 +266,7 @@ GLOBS = ["A-*", "*", "", "?-1", "[AB]-[0-9]", "[!A]-1", "[]a]", "[!]]*", "[a", "
 NAMES = ["A-1", "A-", "B-9", "a", "ab", "aXb", "-", "^", "]", "[", "\\", "x", "c", "d", "e", "b-1", "C-1", "Ä-1", "a-b-c", "", "!", "z", "[a", "."]
 
 
+@pytest.mark.skipif(sys.version_info >= (3, 15), reason="tomllib also reads TOML 1.1 there, and Go only 1.0")
 def test_parts_are_up_to_date() -> None:
     dice, found = Dice(2), []
     documents = [document(dice) for _ in range(30)] + ["\n".join(dice.choices((*NOISE, "UID: A-1", "[REQUIREMENT]", "[REQUIREMENT]", "- TYPE: Parent", "  VALUE: B-1", ""), k=12)) for _ in range(90)]
