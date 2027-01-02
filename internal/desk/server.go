@@ -72,6 +72,10 @@ func (d *Desk) postAction(w http.ResponseWriter, r *http.Request, token store.To
 		reply(w, nil, missing)
 		return
 	}
+	if spending[given.Name] && token.Budget <= 0 {
+		reply(w, nil, noBudget)
+		return
+	}
 	action, err := d.act(r.Context(), token, given.Way, given.Order)
 	reply(w, show(action), err)
 }

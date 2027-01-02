@@ -26,9 +26,6 @@ import (
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/view"
 )
 
-// costDays are shown with their cost.
-const costDays = 30
-
 // dollars with four digits after the point, which is enough to add them up.
 func dollars(amount money.Money) float64 {
 	return math.Round(float64(amount)/float64(money.Dollar)*1e4) / 1e4
@@ -110,7 +107,7 @@ func (d *Desk) reachable(ctx context.Context) ([]store.Known, map[int64]store.To
 	if err != nil {
 		return nil, nil, err
 	}
-	totals, err := d.store.Totals(ctx, d.firstDay(costDays))
+	totals, err := d.store.Totals(ctx, d.firstDay(view.CostDays))
 	return slices.DeleteFunc(all, func(one store.Known) bool {
 		_, has := totals[one.ID]
 		return !has && !one.Access && !d.isActive(one)
@@ -365,7 +362,7 @@ func (d *Desk) reads(mux *http.ServeMux) {
 		return d.reviewFor(r.Context(), token, number)
 	})
 	add("/v1/usage", func(r *http.Request, token store.Token) (any, error) {
-		asked, err := numbers(r, map[string]limit{"days": {costDays, 1, 366}})
+		asked, err := numbers(r, map[string]limit{"days": {view.CostDays, 1, 366}})
 		if err != nil {
 			return nil, err
 		}

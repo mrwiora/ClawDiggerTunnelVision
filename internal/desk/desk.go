@@ -106,6 +106,8 @@ type Order struct {
 // These cost money, or let automatic reviews begin that do. A token needs a budget for them.
 var spending = map[string]bool{resume: true, activate: true, review: true, start: true}
 
+const noBudget Refusal = "This costs money, or lets reviews begin that do, and this access token has no budget. Its owner can give it one on the web page."
+
 // Refusal is an answer for the one who has asked. It never says more than that one may know.
 type Refusal string
 
@@ -127,9 +129,6 @@ func (c customer) maySee(repository int64) bool {
 
 // carryOut an order. Gives an answer, and the job if there is one.
 func (d *Desk) carryOut(ctx context.Context, from customer, what Order) (answer string, job int64, err error) {
-	if from.token != nil && spending[what.Name] && from.token.Budget <= 0 {
-		return "", 0, Refusal("This costs money, or lets reviews begin that do, and this access token has no budget. Its owner can give it one on the web page.")
-	}
 	var waiting store.Order
 	var whole store.Offered
 	var about store.Known

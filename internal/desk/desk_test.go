@@ -219,10 +219,10 @@ func TestRightsOfTokens(t *testing.T) {
 		{reads, `"name":"pause","repository":"a/fixed"`, 403, "", "may only read"},
 		{other, `"name":"pause","repository":"a/fixed"`, 404, "", "does not exist"},
 		{poor, `"name":"pause","repository":"a/fixed"`, 200, "done", "is paused"},
-		{poor, `"name":"resume","repository":"a/fixed"`, 200, "refused", "no budget"},
+		{poor, `"name":"resume","repository":"a/fixed"`, 403, "", "no budget"},
 		{rich, `"name":"resume","repository":"a/fixed"`, 200, "done", "not paused"},
-		{poor, review, 200, "refused", "no budget"},
-		{poor, `"name":"activate","repository":"a/on"`, 200, "refused", "no budget"},
+		{poor, review, 403, "", "no budget"},
+		{poor, `"name":"activate","repository":"a/on"`, 403, "", "no budget"},
 		{some, `"name":"activate","repository":"a/secret"`, 200, "refused", string(missing)},
 		{some, `"name":"activate","repository":"a/nothing"`, 200, "refused", string(missing)}, // the same answer
 		{rich, `"name":"activate","repository":"a/secret"`, 200, "done", "is active"},

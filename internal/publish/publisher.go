@@ -408,6 +408,9 @@ func (p *Publisher) ShowChecks(ctx context.Context, name string, id int64, ends 
 		return err
 	}
 	for _, job := range jobs {
+		if ends && job.Run == 0 {
+			continue // nothing new appears there
+		}
 		before := entry{Language: "English"}
 		if job.Shown != "" {
 			if err := json.Unmarshal([]byte(job.Shown), &before); err != nil {

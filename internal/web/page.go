@@ -20,7 +20,6 @@ import (
 )
 
 const (
-	costDays  = 30
 	firstOnes = 8 // entries of the list of what needs a person that are always open
 	someNames = 5 // unknown settings that are named there
 )
@@ -49,13 +48,9 @@ var (
 		"lines":  func(lines []string) string { return strings.Join(lines, "\n") },
 		"short":  func(commit string) string { return commit[:min(len(commit), 12)] },
 		"sub":    func(a, b int) int { return a - b },
-		"blocks": blocks,
+		"blocks": publish.Blocks,
 	}).ParseFS(pageFiles, "pages/*.html"))
 )
-
-func blocks(severity string) bool {
-	return severity == "critical" || severity == "high" || severity == "medium"
-}
 
 // nameOf a pull request or a whole repository. Without a number, only the repository.
 func nameOf(repository string, number int) string {
@@ -134,7 +129,7 @@ func (f *frame) Project() project { return theProject }
 func (f *frame) Themes() []theme { return themes }
 
 // CostDays are those with their cost.
-func (f *frame) CostDays() int { return costDays }
+func (f *frame) CostDays() int { return view.CostDays }
 
 type tab struct {
 	Address, Name, About string
@@ -202,6 +197,11 @@ func (f *frame) Number(value any) string { return f.digits(toFloat(value), 0) }
 
 // Money in dollars.
 func (f *frame) Money(value float64) string { return f.digits(value, 2) + " $" }
+
+// Cents are an amount as the coordinator compares it with an estimate: rounded to cents, and never nothing.
+func (f *frame) Cents(value float64) string {
+	return fmt.Sprintf("%.2f", max(1, math.Floor(value*100+0.5+1e-6))/100)
+}
 
 // Exact is a number for a form.
 func (f *frame) Exact(value float64) string { return strconv.FormatFloat(value, 'f', -1, 64) }
@@ -367,15 +367,13 @@ type counted struct {
 
 // Levels of a review, the heaviest first.
 func (f *frame) Levels(levels map[string]int) (found []counted) {
-	for _, name := range append(slices.Clone(severities), cleanCode) {
+	for _, name := range append(slices.Clone(publish.Severities), cleanCode) {
 		if levels[name] > 0 {
 			found = append(found, counted{name, levels[name]})
 		}
 	}
 	return found
 }
-
-var severities = []string{"critical", "high", "medium", "low"}
 
 const cleanCode = "clean_code"
 
@@ -400,7 +398,7 @@ func (f *frame) NeedMark(need view.Need) template.HTML {
 	if _, partly := f.isPartlySettled(need); partly {
 		return marks["alert"]
 	}
-	for _, level := range severities {
+	for _, level := range publish.Severities {
 		if need.Levels[level] > 0 {
 			return layers(level)
 		}
@@ -414,8 +412,8 @@ func (f *frame) NeedCounts(need view.Need) string {
 		return f.Plain("{} of {} findings are still open", *need.Pending, all) + ": "
 	}
 	var counts []string
-	for _, level := range severities {
-		if need.Levels[level] > 0 && blocks(level) {
+	for _, level := range publish.Severities {
+		if need.Levels[level] > 0 && publish.Blocks(level) {
 			counts = append(counts, fmt.Sprintf("%d %s", need.Levels[level], f.translated(level)))
 		}
 	}

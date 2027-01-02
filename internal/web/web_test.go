@@ -430,7 +430,7 @@ func TestOrders(t *testing.T) {
 		t.Fatal(err)
 	}
 	page := w.get("/repositories/a/b")
-	w.has(page, "About 4.00 $", "or 2.00 $ with the Batch API", "2,005 lines in 2 parts, commit newest, Deep", fmt.Sprintf(`value="start-%d"`, held.Job), `name="most" value="4"`, `value="04:00"`)
+	w.has(page, "About 4.00 $", "or 2.00 $ with the Batch API", "2,005 lines in 2 parts, commit newest, Deep", fmt.Sprintf(`value="start-%d"`, held.Job), `name="most" value="4.00"`, `value="04:00"`)
 	post("/repositories/a/b", fmt.Sprintf("action=start-%d&most=3.5&at=04:00&by=", held.Job), 403)
 	post("/repositories/a/b", fmt.Sprintf("action=later-%d&most=4&at=04:00&by=&batch=on", held.Job), 303)
 	row := must(w.store.Row(t.Context(), held.Job))
@@ -596,5 +596,104 @@ func TestShares(t *testing.T) {
 	}
 	if isNewer("1.10.0", "1.9.9") != "yes" || isNewer("1.9.9", "1.9.9") != "no" || isNewer("", "1.0.0") != "" || isNewer("1.0.0", "0.0.0") != "" || isNewer("x", "1.0.0") != "" {
 		t.Error("versions")
+	}
+}
+
+// @relation(REV-950, scope=function)
+func TestEverythingThatNeedsAPerson(t *testing.T) {
+	w := begin(t, "web: {open_to_everyone: true}\n")
+	ctx := t.Context()
+	if err := errors.Join(w.store.Activate(ctx, 2, store.Publish), w.store.KeepInstalled(ctx, "https://github.com", []platform.Installed{{Number: 1, Name: "a/b"}}, w.now),
+		w.store.KeepSetup(ctx, 1, store.Setup{Exists: true, File: ".clawdigger.yml", Overruled: ".clawdigger/settings.yml", Unknown: []config.Unknown{{Line: 3, Name: "odd_entry"}}})); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := w.store.Add(ctx, store.Order{Repository: 1, Number: 21, Head: "f", Title: "Fails", Ready: w.now}, w.now); err != nil {
+		t.Fatal(err)
+	}
+	held := must(w.store.Claim(ctx, w.now, time.Hour))
+	clear := `{"verdict":"clear","findings":[],"usage":{"input":1,"output":34,"calls":2},"reports":[]}`
+	unwritten, refused := w.reviewed(22, clear), w.reviewed(23, clear)
+	if err := errors.Join(w.store.Finish(ctx, held.Lease, "failed", "the model is gone"), w.store.EndPost(ctx, unwritten, "failed", "POST /x: 500 down"),
+		w.store.EndPost(ctx, refused, "failed", `the GitHub App has no permission "Pull requests: Read and write" in a/b`)); err != nil {
+		t.Fatal(err)
+	}
+	page := w.get("/")
+	w.has(page, "things need a person", "a/b#21</a> failed", "the model is gone", "a/b#22</a> could not be written to GitHub", "POST /x: 500 down",
+		"lacks a permission in", "It needs “Pull requests: Read and write”", "The GitHub App is not installed in", "has two settings files", "Only .clawdigger.yml counts, and .clawdigger/settings.yml has no effect", "odd_entry")
+	w.hasNot(page, "Nothing.")
+}
+
+// @relation(REV-951, scope=function)
+func TestProgress(t *testing.T) {
+	w := begin(t, "web: {open_to_everyone: true}\n")
+	ctx := t.Context()
+	if _, _, err := w.store.Add(ctx, store.Order{Repository: 1, Number: 15, Head: "y", Title: "Runs", Ready: w.now}, w.now); err != nil {
+		t.Fatal(err)
+	}
+	held := must(w.store.Claim(ctx, w.now, time.Hour))
+	w.has(w.get("/"), "It has just begun.")
+	if err := w.store.KeepProgress(ctx, held.Lease, []byte(`{"steps":["Static analysers","Search line by line","Counter-check"],"done":1,"found":["a"],"dropped":[],"decided":false}`)); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/", fmt.Sprintf("/jobs/%d", held.Job)} {
+		w.has(w.get(path), `<li class="done"><i></i><span>Static analysers`, `<li class="now" aria-current="step"><i></i><span><strong>Search line by line`, `<li class="todo"><i></i><span>Counter-check`)
+	}
+	if err := w.store.Finish(ctx, held.Lease, "skipped", "x"); err != nil {
+		t.Fatal(err)
+	}
+	whole := w.offer(1, 1, 1)
+	if err := w.store.StartWhole(ctx, whole, store.Start{At: w.now}, func(m store.Money) store.Money { return m / 2 }, w.now); err != nil {
+		t.Fatal(err)
+	}
+	held = must(w.store.Claim(ctx, w.now, time.Hour))
+	if verdict, err := w.store.BeginPart(ctx, held.Lease, 1, store.Dollar, store.Limits{FiveHours: store.Limit{Amount: 99 * store.Dollar}, Week: store.Limit{Amount: 99 * store.Dollar},
+		Month: store.Limit{Amount: 99 * store.Dollar}, MonthStartsOn: 1}, w.now); err != nil || !verdict.Start {
+		t.Fatal(verdict, err)
+	}
+	if err := w.store.KeepPart(ctx, held.Lease, 1, []byte("{}"), 1); err != nil {
+		t.Fatal(err)
+	}
+	w.has(w.get("/"), "1 of 3 parts are finished")
+}
+
+// offer a review of a whole repository with parts of so many dollars.
+func (w *world) offer(dollars ...float64) int64 {
+	w.Helper()
+	job, err := w.store.Estimate(w.Context(), store.Order{Repository: 1, Head: "w", Title: "Whole"}, w.now)
+	if err != nil {
+		w.Fatal(err)
+	}
+	held := must(w.store.Claim(w.Context(), w.now, time.Hour))
+	parts := []store.Part{}
+	for _, one := range dollars {
+		parts = append(parts, store.Part{Lines: 9, Files: []string{"x"}, Estimate: store.Money(one * float64(store.Dollar))})
+	}
+	if err := w.store.Offer(w.Context(), held.Lease, "claude-sonnet-5-6", parts, nil); err != nil {
+		w.Fatal(err)
+	}
+	return job
+}
+
+var mostField = regexp.MustCompile(`name="most" value="([^"]*)"`)
+
+func TestCrookedEstimatesStart(t *testing.T) {
+	for _, dollars := range []float64{3.0071, 3.005, 3.004999, 2.999999, 0.000001, 12.345678} {
+		for _, batch := range []string{"", "on"} {
+			w := begin(t, "web: {open_to_everyone: true}\n")
+			w.offer(dollars)
+			page := w.get("/repositories/a/b")
+			most := mostField.FindStringSubmatch(page)
+			if most == nil {
+				t.Fatal(page)
+			}
+			form := url.Values{"action": {"start-1"}, "most": {most[1]}}
+			if batch != "" {
+				form.Set("batch", batch)
+			}
+			got := w.send("POST", "/repositories/a/b", form.Encode(), nil)
+			if held, err := w.store.Claim(t.Context(), w.now, time.Hour); held == nil || err != nil {
+				t.Errorf("%f %q with most %s does not start: %d %.300s %v", dollars, batch, most[1], got.status, got.text, err)
+			}
+		}
 	}
 }

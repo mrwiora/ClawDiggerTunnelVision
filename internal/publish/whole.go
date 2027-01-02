@@ -184,7 +184,7 @@ func byLevel(findings []Finding) (defects, remarks []Finding) {
 		}
 	}
 	slices.SortStableFunc(defects, func(a, b Finding) int {
-		return slices.Index(severities, a.Severity) - slices.Index(severities, b.Severity)
+		return slices.Index(Severities, a.Severity) - slices.Index(Severities, b.Severity)
 	})
 	return defects, remarks
 }
