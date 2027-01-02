@@ -327,3 +327,65 @@ func TestNothingToCount(t *testing.T) {
 	w.next()
 	w.stands("", "skipped", "only generated or ignored files")
 }
+
+// All parts are paid, but their results could not be combined. Then only that is done again.
+//
+// @relation(REV-103, scope=function)
+func TestResultThatIsMissingIsMadeUpFor(t *testing.T) {
+	w := begin(t, "")
+	good := w.steps(1)
+	w.script, w.answers = func(job map[string]any, say func(string) string) string {
+		if job["whole"] == "combine" {
+			return `{"failed":"SnapshotError: x"}`
+		}
+		return good(job, say)
+	}, answers(2)
+	w.whole(store.Start{})
+	w.next()
+	for _, pause := range retries {
+		w.next()
+		w.now = w.now.Add(pause)
+	}
+	w.next()
+	w.stands("done", "failed", "SnapshotError")
+	w.script = good
+	next, err := w.Store.ContinueWhole(t.Context(), 1, func(string, int) (store.Money, error) { return 1, nil }, w.now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Store.StartWhole(t.Context(), next, store.Start{At: w.now}, model.InBatch, w.now); err != nil {
+		t.Fatal(err)
+	}
+	w.next()
+	w.stands("", "done", "")
+	if len(w.asked) != 2 || len(w.tasks[len(w.tasks)-1]["done"].([]any)) != 1 {
+		t.Error("a part is paid twice", len(w.asked))
+	}
+}
+
+// A budget that only waits for the end of other parts is no reason to leave the rest.
+//
+// @relation(REV-100, scope=function)
+func TestShortBudgetWaitsForTheOtherParts(t *testing.T) {
+	w := begin(t, signIn)
+	w.script, w.ended = w.steps(2), map[string]bool{}
+	token := store.Token{ID: "t1", Name: "x", Creator: "mole", Created: w.now, Until: w.now.Add(48 * time.Hour),
+		Rights: store.Rights{API: "write", MCP: "none", Everywhere: true, Budget: store.Dollar * 6 / 10}}
+	if err := w.Store.AddToken(t.Context(), token, [32]byte{1}); err != nil {
+		t.Fatal(err)
+	}
+	budget := rights.Budget(token, 1)
+	w.whole(store.Start{Batch: true, Payer: "t1", Way: "api", Budget: &budget, FinishBy: w.now.Add(2*partTime + 30*time.Second)})
+	w.next()
+	w.stands("begun open", "waiting", "batch")
+	w.now, w.answers = w.now.Add(30*time.Second), answers(4) // now the second part needs the full price
+	w.next()
+	w.stands("begun open", "waiting", "")
+	for range 6 {
+		w.now = w.now.Add(time.Minute)
+		if _, err := w.Next(t.Context(), w.engine); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w.stands("done begun", "waiting", "") // there is enough time for a batch again
+}

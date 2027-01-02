@@ -53,7 +53,7 @@ func (r *review) whole(ctx context.Context) error {
 	if state, err = w.Store.Whole(ctx, job.Job); err != nil { // why it has ended can be new
 		return err
 	}
-	if r.part == nil && !r.hasDone {
+	if r.part == nil && !r.hasDone && state.Done < state.Total { // without parts of its own, only the result was missing
 		if slices.Contains([]string{store.Stopped, store.Aborted, store.Inactive}, state.Ended) {
 			return skipped(state.Ended)
 		}
@@ -213,7 +213,7 @@ func (r *review) goOn(ctx context.Context, part store.Part, hurry bool, limits s
 		if err != nil {
 			return time.Time{}, err
 		}
-		if hurry, err = r.fits(ctx, part, whole, limits); err != nil {
+		if hurry, err = r.reserve(ctx, part, whole, limits); err != nil {
 			return time.Time{}, err
 		}
 	}
@@ -228,7 +228,8 @@ func (r *review) goOn(ctx context.Context, part store.Part, hurry bool, limits s
 	return time.Time{}, nil
 }
 
-func (r *review) fits(ctx context.Context, part store.Part, dollars money.Money, limits store.Limits) (bool, error) {
+// reserve the full price of a part that has begun in batches. false: there is no room for it.
+func (r *review) reserve(ctx context.Context, part store.Part, dollars money.Money, limits store.Limits) (bool, error) {
 	var decision *notReviewed
 	if err := r.ask(ctx); errors.As(err, &decision) {
 		return false, nil
@@ -285,7 +286,7 @@ func (r *review) begin(ctx context.Context, part store.Part, hurry bool, limits 
 	} else if err != nil {
 		return err
 	}
-	if !verdict.Start && (verdict.Ready.IsZero() || verdict.Window == rights.BudgetName) { // nobody waits for the next month
+	if !verdict.Start && (verdict.Ready.IsZero() || verdict.Window == rights.BudgetName && !verdict.Held) { // nobody waits for the next month
 		return refused(verdict.Reason)
 	}
 	if !verdict.Start {

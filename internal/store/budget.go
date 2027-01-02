@@ -57,6 +57,7 @@ type Verdict struct {
 	Reason string
 	Hard   bool   // no command helps
 	Window string // name of the one that has no room
+	Held   bool   // it has room, but others have reserved that, and may not need it
 }
 
 // The windows that begin with a request, by their names in the database.
@@ -139,6 +140,12 @@ const inScope = "(?2 = 0 OR repository = ?2) AND (?3 = '' OR payer = ?3)"
 // then on it costs the whole price, and nobody knows which part of it is done. So this is rather too much than too little.
 const restOfJob = "MAX(0, estimate * IIF(batched > 0 AND requested, 2, 1) - (SELECT COALESCE(SUM(cost), 0) FROM spending WHERE job = jobs.id))"
 
+// othersRest is what all begun jobs in a scope will probably still cost. A payer has had to be able to pay for all parts of a
+// whole repository at its start. So later jobs must not use up its budget for those that have not begun. ?1 is the job that asks.
+const othersRest = "SELECT COALESCE(SUM(" + restOfJob + " + IIF(?3 <> '' AND queued < (SELECT queued FROM jobs WHERE id = ?1), " +
+	"(SELECT COALESCE(SUM(parts.estimate), 0) FROM parts WHERE job = jobs.id AND parts.state = 'open'), 0)), 0) " +
+	"FROM jobs WHERE state IN ('waiting', 'running') AND " + inScope
+
 // checked fits needed into the windows. For each of them, others gives a query for what is reserved by others within its
 // scope, with job as the first value.
 func checked(ctx context.Context, db querier, state []Window, needed Money, job int64, others string, beyond bool, now time.Time,
@@ -189,7 +196,7 @@ func (s *Store) Begin(ctx context.Context, lease Lease, estimate Money, limits L
 		if err != nil {
 			return err
 		}
-		needed, others := estimate, "SELECT COALESCE(SUM("+restOfJob+"), 0) FROM jobs WHERE id <> ?1 AND estimate > 0 AND state IN ('waiting', 'running') AND "+inScope
+		needed, others := estimate, othersRest+" AND id <> ?1"
 		if hasBegun {
 			needed, others = max(0, estimate-paid), ""
 		}
@@ -253,12 +260,12 @@ func decide(state []Window, needed Money, others []Money, beyond bool, now time.
 			return Verdict{Hard: window.Hard, Window: window.Name, Reason: fmt.Sprintf("%s are needed, and the whole limit is %s (%s)", needed, window.Amount, window.Name)}
 		case needed > left:
 			if verdict.Start || window.Resets.After(verdict.Ready) {
-				verdict.Ready, verdict.Window = window.Resets, window.Name
+				verdict.Ready, verdict.Window, verdict.Held = window.Resets, window.Name, false
 				verdict.Reason = fmt.Sprintf("%s are needed, and %s are left (%s)", needed, max(0, left), window.Name)
 			}
 		case needed > left-others[i]:
 			if ready := now.Add(Poll); verdict.Start || ready.After(verdict.Ready) {
-				verdict.Ready, verdict.Window = ready, window.Name
+				verdict.Ready, verdict.Window, verdict.Held = ready, window.Name, true
 				verdict.Reason = fmt.Sprintf("other reviews may need the rest of a limit (%s)", window.Name)
 			}
 		default:

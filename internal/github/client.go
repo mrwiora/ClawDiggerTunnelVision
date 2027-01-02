@@ -79,6 +79,12 @@ func StatusOf(err error) int {
 	return 0
 }
 
+// IsLasting says whether GitHub refuses something in a way that another try soon does not change.
+func IsLasting(err error) bool {
+	status := StatusOf(err)
+	return status >= 400 && status < 500 && status != http.StatusTooManyRequests
+}
+
 // quote a part of an address. Of other characters than letters, digits and "-._~", only those in safe stay.
 func quote(text, safe string) string {
 	var out strings.Builder

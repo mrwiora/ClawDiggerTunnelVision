@@ -198,7 +198,8 @@ func (s *Store) StartWhole(ctx context.Context, job int64, how Start, inBatch fu
 }
 
 // ContinueWhole offers the parts that the last review has left, of the same commit, so that all findings belong to one state.
-// price says what a part costs with a model. ErrUnknown: nothing is left.
+// price says what a part costs with a model. If all parts are finished, but there is no result, only that is left. ErrUnknown:
+// nothing is left.
 //
 // @relation(REV-103, scope=function)
 func (s *Store) ContinueWhole(ctx context.Context, repository int64, price func(model string, lines int) (Money, error), now time.Time) (job int64, err error) {
@@ -209,9 +210,11 @@ func (s *Store) ContinueWhole(ctx context.Context, repository int64, price func(
 		order := Order{Repository: repository, Requested: true, Ready: now}
 		var before int64
 		var model, leftOut string
-		err := tx.QueryRowContext(ctx, "SELECT id, head, title, deep, model, left_out FROM jobs JOIN wholes ON job = id WHERE repository = ? AND number = 0 "+
+		var hasResult bool
+		err := tx.QueryRowContext(ctx, "SELECT id, head, title, deep, model, left_out, EXISTS (SELECT 1 FROM reviews WHERE job = id "+
+			"OR job IN (SELECT next.job FROM wholes AS next WHERE next.continues = id)) FROM jobs JOIN wholes ON job = id WHERE repository = ? AND number = 0 "+
 			"AND EXISTS (SELECT 1 FROM parts WHERE job = id AND parts.state = 'done') ORDER BY queued DESC LIMIT 1", repository).
-			Scan(&before, &order.Head, &order.Title, &order.Deep, &model, &leftOut)
+			Scan(&before, &order.Head, &order.Title, &order.Deep, &model, &leftOut, &hasResult)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrUnknown
 		} else if err != nil {
@@ -231,7 +234,7 @@ func (s *Store) ContinueWhole(ctx context.Context, repository int64, price func(
 			}
 			rest = append(rest, one)
 		}
-		if len(rest) == 0 {
+		if len(rest) == 0 && hasResult {
 			return ErrUnknown
 		}
 		order.Target = order.Head
@@ -384,8 +387,7 @@ func (s *Store) BeginPart(ctx context.Context, lease Lease, part int, estimate M
 			return err
 		}
 		// The other parts of this job count, too.
-		verdict, err = checked(ctx, tx, windows, needed, lease.Job, "SELECT COALESCE(SUM("+restOfJob+"), 0) FROM jobs WHERE ?1 > 0 AND estimate > 0 "+
-			"AND state IN ('waiting', 'running') AND "+inScope, false, now)
+		verdict, err = checked(ctx, tx, windows, needed, lease.Job, othersRest, false, now)
 		if err != nil || !verdict.Start {
 			return err
 		}

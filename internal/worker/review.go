@@ -444,7 +444,7 @@ func (r *review) agree(ctx context.Context, plan engine.Plan) error {
 	if err != nil {
 		return err
 	}
-	if verdict.Window == rights.BudgetName { // nobody waits for the next month
+	if verdict.Window == rights.BudgetName && !verdict.Held { // nobody waits for the next month
 		return refused(verdict.Reason)
 	}
 	if !verdict.Start && verdict.Ready.IsZero() {
