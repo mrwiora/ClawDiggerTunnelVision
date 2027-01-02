@@ -68,7 +68,13 @@ type Order struct {
 // Lease is the right to work on a job. It ends without signs of life, and then somebody else can have the job.
 type Lease struct {
 	Job    int64
-	number int64
+	number int64 // negative: only for a guide, after the job
+}
+
+// holds says in SQL whether the lease with this number still holds for a row of the jobs.
+func holds(number string) string {
+	return "(" + number + " > 0 AND lease = " + number + " AND state = 'running' OR " + number + " < 0 AND EXISTS (SELECT 1 FROM posts " +
+		"WHERE job = jobs.id AND guide_lease = -" + number + " AND new_guide = 1))"
 }
 
 // Job that a worker has taken.

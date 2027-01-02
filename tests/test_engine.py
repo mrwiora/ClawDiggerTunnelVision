@@ -65,7 +65,7 @@ class Coordinator:
 
     def answer(self, line: dict[str, Any]) -> dict[str, Any] | None:
         if line["ask"] == "plan":
-            return {"answer": {}}
+            return {"answer": {"texts": {}}}
         if line["ask"] == "message":
             message = self.messages.pop(0)
             return message if message is None or "error" in message else {"answer": {"message": message, "batched": False}}
@@ -115,7 +115,7 @@ def _connect() -> Iterator[tuple[Any, Any, Any]]:
 
 def job(base: str, head: str, settings: ReviewSettings | None = None, **more: Any) -> dict[str, Any]:
     return {"base": base, "head": head, "since": "", "settings": json.loads(json.dumps(asdict(settings or ReviewSettings(clean_code=False)))),
-            "earlier": [], "unread": [], "look_again": True, "description": "D", "marker": "m" * 16, "texts": {}, "cache_hour": False} | more
+            "earlier": [], "unread": [], "look_again": True, "description": "D", "marker": "m" * 16, "guide": "", "only_guide": False, "cache_hour": False} | more
 
 
 def test_review_through_the_connection(repo: Path) -> None:  # noqa: F811
@@ -225,3 +225,42 @@ def test_new_data_is_not_the_same_commit(repo: Path) -> None:  # noqa: F811
     settings = ReviewSettings()
     look = plan(Snapshot.open(repo, first.base, head, settings.ignore, first.head), settings, [], False, [])
     assert (look.free, look.skip, look.same) == (True, "", False)
+
+
+HAIKU = "claude-haiku-5-5"
+DESCRIBED = {"summary": "It adds.", "parts": [{"title": "New", "text": "Look.", "files": ["b.py", "gone.py"]}]}
+
+
+def test_guide_comes_with_the_review(repo: Path) -> None:  # noqa: F811
+    """@relation(REV-006, REV-903, scope=function)"""
+    shown = change(repo, {"b.py": "a = 1\n"})
+    world = Coordinator([said(NONE), said(NONE), said(DESCRIBED)])
+    done = world.run(job(shown.base, shown.head, guide=HAIKU), pack(repo, shown.base, shown.head))["result"]
+    asked = [one for one in world.asked if one["ask"] == "message"]
+    assert [one.get("guide", False) for one in asked] == [False, False, True]
+    assert (asked[2]["request"]["model"], asked[2]["request"]["tools"]) == (HAIKU, [])
+    assert "+a = 1" in asked[2]["request"]["messages"][0]["content"][0]["text"]
+    assert (done["guide"]["summary"], done["guide"]["parts"][0]["files"], done["guide"]["model"]) == ("It adds.", ["b.py"], HAIKU)
+    assert done["review"]["usage"]["calls"] == 2  # the guide counts for itself
+
+
+@pytest.mark.parametrize("answer", [{"error": "a limit"}, said(NONE), said([1]), said(DESCRIBED, "max_tokens")])
+def test_review_is_complete_without_a_guide(repo: Path, answer: dict[str, Any]) -> None:  # noqa: F811
+    shown = change(repo, {"b.py": "a = 1\n"})
+    done = Coordinator([said(NONE), said(NONE), answer]).run(job(shown.base, shown.head, guide=HAIKU), pack(repo, shown.base, shown.head))["result"]
+    assert done["guide"] is None and done["review"]["verdict"] == "clear"
+
+
+def test_only_a_guide(repo: Path) -> None:  # noqa: F811
+    shown = change(repo, {"b.py": "a = 1\n"})
+    world = Coordinator([said(DESCRIBED)])
+    done = world.run(job(shown.base, shown.head, guide=HAIKU, only_guide=True), pack(repo, shown.base, shown.head))["result"]
+    assert list(done) == ["guide"] and done["guide"]["summary"] == "It adds."
+    assert [one["ask"] for one in world.asked] == ["message"]
+
+
+def test_no_guide_for_files_that_nobody_reads(repo: Path) -> None:  # noqa: F811
+    shown = change(repo, {"x.lock": "1\n"})
+    world = Coordinator([])
+    done = world.run(job(shown.base, shown.head, guide=HAIKU, only_guide=True), pack(repo, shown.base, shown.head))["result"]
+    assert done == {"guide": None} and world.asked == []

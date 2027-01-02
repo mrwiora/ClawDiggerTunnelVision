@@ -189,7 +189,7 @@ func reports(review *Review, t texts.Texts) string {
 func footer(review *Review, described *Described, t texts.Texts) []string {
 	usage, dollars, models := review.Usage, review.Cost, []string{asCode(review.Model)}
 	if described != nil {
-		usage, dollars = usage.plus(described.Usage), dollars+described.Dollars
+		usage, dollars = usage.Plus(described.Usage), dollars+described.Dollars
 		if name := asCode(described.Model); name != models[0] {
 			models = append(models, name)
 		}

@@ -59,8 +59,6 @@ type Publisher struct {
 	Store        *store.Store
 	Repositories rights.Repositories
 	Now          func() time.Time
-	// Guide asks the small model what the change does, or gives nil without an answer. ordered: a person wants a new one.
-	Guide func(ctx context.Context, post *store.Post, ordered bool) (*Described, error)
 	// Language of a repository now.
 	Language func(ctx context.Context, name string) string
 
@@ -212,24 +210,30 @@ func (w *writing) prepare(ctx context.Context) error {
 	return nil
 }
 
-// described gives the guide of the model, which is asked only once.
+// described gives the guide of the model, or nil if it gave no answer. Without the model, the last description still fits the
+// code.
 func (w *writing) described(ctx context.Context) (*Described, error) {
-	if w.post.Guide == "" || w.post.NewGuide {
-		found, err := w.Guide(ctx, w.post, w.post.NewGuide)
-		if err != nil {
+	text, earlier := w.post.Guide, false
+	if text == "" && w.review.Usage.Calls == 0 {
+		var err error
+		if text, err = w.Store.EarlierGuide(ctx, w.post); err != nil {
 			return nil, err
 		}
-		text, err := json.Marshal(found)
-		if err != nil {
-			return nil, err
-		}
-		w.post.Guide = string(text)
-		if err := w.Store.KeepGuide(ctx, w.post.Job, w.post.Guide); err != nil {
-			return nil, err
-		}
+		earlier = true
 	}
 	var found *Described
-	return found, json.Unmarshal([]byte(w.post.Guide), &found)
+	if text != "" {
+		if err := json.Unmarshal([]byte(text), &found); err != nil {
+			return nil, fmt.Errorf("the guide is not readable: %w", err)
+		}
+	}
+	if earlier {
+		if found == nil {
+			found = &Described{Summary: w.t.Say("Only generated files or data are new. So only the packages were compared, without the model.")}
+		}
+		found.Model, found.Dollars, found.Usage = w.review.Model, 0, Usage{}
+	}
+	return found, nil
 }
 
 // look at what stands in the pull request now.

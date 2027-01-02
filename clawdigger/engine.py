@@ -18,7 +18,7 @@ import os
 import subprocess
 import sys
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass, replace
 from functools import cached_property
 from pathlib import Path
@@ -26,7 +26,7 @@ from typing import IO, Any
 
 from anthropic.types import Message
 
-from clawdigger import analysers, checkers, output, vulnerabilities
+from clawdigger import analysers, checkers, guide, output, vulnerabilities
 from clawdigger.analysers import OutputError
 from clawdigger.lists import ListError
 from clawdigger.provider import (
@@ -137,14 +137,16 @@ class Channel:
 class AskingProvider(AnthropicProvider):
     """Reaches the model through the coordinator, which checks every request and pays for it."""
 
-    def __init__(self, channel: Channel, model: str, effort: str, hour: bool) -> None:
+    def __init__(self, channel: Channel, model: str, effort: str, hour: bool, **more: Any) -> None:
+        """``more`` goes with every question, such as what it is for."""
         super().__init__(model, effort, client=channel)
+        self._more = more
         if hour:  # most batches need longer than the 5 minutes that the cache lasts otherwise
             self._cache = {"type": "ephemeral", "ttl": "1h"}  # type: ignore[misc]
 
     def _send(self, talk: Conversation) -> tuple[Any, bool]:
         try:
-            found = self._client.ask("message", request=talk.request)
+            found = self._client.ask("message", request=talk.request, **self._more)
         except RefusedError as error:
             raise ProviderError(str(error), talk.usage) from error
         return Message.construct(**found["message"]), bool(found["batched"])
@@ -187,29 +189,47 @@ def _shown(path: str) -> str:
     return path.encode("utf-8", "surrogateescape").decode("utf-8", "backslashreplace")
 
 
+def describe(channel: Channel, snapshot: Snapshot, settings: ReviewSettings, job: Mapping[str, Any]) -> dict[str, Any] | None:
+    """The reviewer's guide, or ``None`` if the model gives no answer. The review is complete without it.
+
+    @relation(REV-006, scope=function)
+    """
+    try:
+        return guide.ask(AskingProvider(channel, job["guide"], "medium", hour=False, guide=True), readable(snapshot, settings),
+                         job["description"], settings.language, job["marker"])
+    except (ProviderError, KeyError, TypeError) as error:  # the others: an answer that does not fit the schema
+        print(f"no description of the change: {error!r}", file=sys.stderr)
+        return None
+
+
 def work(channel: Channel, folder: Path) -> dict[str, Any]:
-    """Gives what the coordinator keeps: the review, or why there is none."""
+    """Gives what the coordinator keeps: the review with its guide, or why there is none. With ``only_guide``, just that."""
     job = channel.job()
     _unpack(channel, job["pack"], folder)
     settings = stored_settings(job["settings"])
+    if job["only_guide"]:
+        changed = Snapshot.open(folder, job["base"], job["head"], settings.ignore)
+        return {"guide": describe(channel, changed, settings, job) if changed.touched_files else None}
     snapshot = Snapshot.open(folder, job["base"], job["head"], settings.ignore, job["since"])
     earlier = [Finding.stored(item) for item in job["earlier"]]
     # The names are compared as they were shown.
     unread = [path for path in snapshot.all_files if _shown(path) in set(job["unread"])]
     look = plan(snapshot, settings, earlier, job["look_again"], unread)
-    channel.ask("plan", unread=[_shown(path) for path in look.unread], same=look.same, free=look.free, skip=look.skip,
+    agreed = channel.ask("plan", unread=[_shown(path) for path in look.unread], same=look.same, free=look.free, skip=look.skip,
                 lines=0 if look.skip else look.lines)
     if look.skip:
         return {"skip": look.skip}
     result = review(
         look.snapshot, AskingProvider(channel, settings.model, settings.effort, job["cache_hour"]), job["description"], settings,
         lambda shown: analysers.run(shown, check=_check_through(channel), packs=settings.rules), job["marker"], earlier,
-        look.look_again, Texts(settings.language, job["texts"]), _progress_to(channel),
+        look.look_again, Texts(settings.language, agreed["texts"]), _progress_to(channel),
         vulnerabilities.Vulnerabilities(AskedLists(channel), _check_through(channel)))  # type: ignore[arg-type]
     if skip := look.nothing_to_say(result):
         return {"skip": skip}
+    # Without the model, the description of an earlier review still fits the code.
+    described = {"guide": describe(channel, replace(snapshot, since=""), settings, job)} if job["guide"] and result.usage.calls else {}
     return {"review": output.data(result), "text": output.markdown(result), "lines": result.reviewed_lines,
-            "findings": len(result.findings)}
+            "findings": len(result.findings)} | described
 
 
 def _progress_to(channel: Channel) -> Callable[[Progress], None]:

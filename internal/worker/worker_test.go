@@ -587,3 +587,134 @@ func TestWhatHasBegunIsFinished(t *testing.T) {
 	w.next()
 	w.state("done", "", "")
 }
+
+// haiku answers the small model.
+func (w *world) haiku(text any) string { return said("end_turn", text) }
+
+func guideRequest(text string) string {
+	return fmt.Sprintf(`{"ask":"message","guide":true,"request":{"model":"claude-haiku-5-5","max_tokens":32000,"system":[{"type":"text","text":"S"}],`+
+		`"messages":[{"role":"user","content":[{"type":"text","text":%q}]}],"tools":[],"output_config":{"effort":"medium","format":{"type":"json_schema","schema":{}}}}}`, text)
+}
+
+// described ends a review with a guide, as the engine does.
+func (w *world) described(job map[string]any, say func(string) string) string {
+	guide := "null"
+	if job["only_guide"] == true || strings.HasPrefix(w.reviewed(job, say), `{"result":`) {
+		if answer := say(guideRequest("guide " + job["marker"].(string))); strings.HasPrefix(answer, `{"answer":`) {
+			guide = `{"summary":"It adds.","parts":[]}`
+		}
+	}
+	if job["only_guide"] == true {
+		return `{"result":{"guide":` + guide + `}}`
+	}
+	return fmt.Sprintf(`{"result":{"review":{"head":%q,"base":%q,"findings":[]},"text":"R","lines":2,"findings":0,"guide":%s}}`, job["head"], job["base"], guide)
+}
+
+func (w *world) post() *store.Post {
+	w.Helper()
+	post, err := w.Store.NextPost(w.Context(), "https://github.com", w.now)
+	if err != nil {
+		w.Fatal(err)
+	}
+	return post
+}
+
+// @relation(REV-006, scope=function)
+func TestGuide(t *testing.T) {
+	w := begin(t, "")
+	w.script, w.answers = w.described, []string{`1`, `2`, `3`}
+	job := w.add(nil)
+	w.next()
+	w.state("done", "", "")
+	if post := w.post(); post == nil || post.Guide != `{"summary":"It adds.","parts":[]}` || w.tasks[0]["guide"] != "claude-haiku-5-5" {
+		t.Fatalf("%+v", post)
+	}
+	// Somebody wants a new one: a short run without a review, which is no job.
+	if err := w.Store.WriteAgain(t.Context(), job, 5, true, w.now); err != nil {
+		t.Fatal(err)
+	}
+	if w.post() != nil {
+		t.Error("the result does not wait for the guide")
+	}
+	w.answers = []string{`4`}
+	w.next()
+	if post := w.post(); post == nil || len(w.asked) != 4 || w.asked[3] == w.asked[2] || w.tasks[1]["only_guide"] != true || w.tasks[1]["base"] != w.tasks[0]["base"] {
+		t.Errorf("%+v %d %v", post, len(w.asked), w.tasks[1])
+	}
+	// Without an answer, the earlier one stays in the end.
+	if err := w.Store.WriteAgain(t.Context(), job, 6, true, w.now); err != nil {
+		t.Fatal(err)
+	}
+	w.next()
+	if post := w.post(); post == nil || post.Guide != `{"summary":"It adds.","parts":[]}` {
+		t.Errorf("%+v", post)
+	}
+	w.engine += "x" // no sandbox
+	if err := w.Store.WriteAgain(t.Context(), job, 7, true, w.now); err != nil {
+		t.Fatal(err)
+	}
+	for _, pause := range retries {
+		w.next()
+		if w.post() != nil {
+			t.Error("gives up too early")
+		}
+		w.now = w.now.Add(pause)
+	}
+	w.next()
+	if post := w.post(); post == nil || post.Guide == "" {
+		t.Errorf("%+v", post)
+	}
+}
+
+func TestReviewDoesNotWaitForAGuide(t *testing.T) {
+	w := begin(t, "")
+	w.script, w.answers = w.described, []string{`1`, `2`} // the small model is busy
+	w.add(nil)
+	w.next()
+	w.state("done", "", "")
+	if post := w.post(); post == nil || post.Guide != "null" {
+		t.Errorf("%+v", post)
+	}
+	quiet := begin(t, "")
+	quiet.Settings.Publish = nil
+	quiet.script, quiet.answers = quiet.reviewed, []string{`1`, `2`}
+	quiet.add(nil)
+	quiet.next()
+	if quiet.tasks[0]["guide"] != "" {
+		t.Error("pays for a guide that nobody will see")
+	}
+}
+
+// @relation(REV-047, scope=function)
+func TestTranslatesOnce(t *testing.T) {
+	w := begin(t, "")
+	w.commit("main", map[string]string{".clawdigger.yml": "language: French\n"})
+	var given []string
+	w.script = func(job map[string]any, say func(string) string) string {
+		given = append(given, say(plan))
+		for _, text := range []string{"one", "two"} {
+			say(request(w, job, text))
+		}
+		return `{"result":{"skip":"x"}}`
+	}
+	w.answers = []string{w.haiku(map[string]any{"texts": []any{}}), `1`, `2`}
+	w.add(nil)
+	w.next()
+	if len(w.asked) != 3 || !strings.Contains(w.asked[0], "into French") || !strings.Contains(given[0], `"new":"new"`) {
+		t.Errorf("%d requests, %.200s", len(w.asked), given)
+	}
+	w.pull.Head = w.commit("work", nil)
+	w.answers = []string{`1`, `2`}
+	w.add(nil)
+	w.next()
+	if len(w.asked) != 5 {
+		t.Error("translates again", len(w.asked))
+	}
+	// A problem does not hold up a review.
+	w.commit("main", map[string]string{".clawdigger.yml": "language: Spanish\n"})
+	w.pull.Head = w.commit("work", nil)
+	w.answers = []string{`x`, `1`, `2`}
+	w.add(nil)
+	w.next()
+	w.state("skipped", "x", "")
+}

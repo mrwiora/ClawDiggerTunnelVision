@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/publish"
 )
 
 func said(stop string, content any) string {
@@ -66,21 +68,36 @@ func TestRealEngine(t *testing.T) {
 	w.next()
 	w.state("waiting", "busy", "") // in the middle of the review
 	w.now = w.now.Add(retries[0])
-	w.answers = []string{said("end_turn", none), said("end_turn", kept)}
+	described := said("end_turn", object{"summary": "It adds.", "parts": []any{object{"title": "New", "text": "Look.", "files": []any{"b.py", "gone.py"}}}})
+	w.answers = []string{said("end_turn", none), said("end_turn", kept), described}
 	w.next()
 	w.state("done", "", "")
-	if len(w.asked) != 5 || w.asked[2] != w.asked[3] { // the third was refused once
+	if len(w.asked) != 6 || w.asked[2] != w.asked[3] { // the third was refused once
 		t.Errorf("%d requests", len(w.asked))
 	}
 	if !strings.Contains(w.asked[1], `a = 1`) || !strings.Contains(w.asked[1], `"tool_use_id":"t1"`) {
 		t.Error("the tool has not read the file", w.asked[1])
 	}
-	if cost, err := w.Store.Cost(t.Context(), job); cost != 4*10_000 || err != nil {
+	if cost, err := w.Store.Cost(t.Context(), job); cost != 4*10_000+500 || err != nil { // the small model is cheaper
 		t.Error(cost, err)
 	}
 	// The next push: the finding is fixed, and nothing of the first review is left in the container.
 	w.pull.Head = w.commit("work", map[string]string{"b.py": "a = 2\n"})
-	w.answers = []string{said("end_turn", none), said("end_turn", none), said("end_turn", none)}
+	var guide publish.Described
+	post := w.post()
+	if post == nil || json.Unmarshal([]byte(post.Guide), &guide) != nil || guide.Summary != "It adds." || len(guide.Parts) != 1 || len(guide.Parts[0].Files) != 1 ||
+		guide.Model != "claude-haiku-5-5" || guide.Usage.Output != 1000 {
+		t.Errorf("%+v", post)
+	}
+	if err := w.Store.WriteAgain(t.Context(), job, 5, true, w.now); err != nil {
+		t.Fatal(err)
+	}
+	w.answers = []string{said("end_turn", object{"summary": "Anew.", "parts": []any{}})}
+	w.next()
+	if post := w.post(); post == nil || !strings.Contains(post.Guide, "Anew.") || !strings.Contains(w.asked[6], "+import os") {
+		t.Errorf("%+v", post)
+	}
+	w.answers = []string{said("end_turn", none), said("end_turn", none), described}
 	second, head := w.add(nil), w.pull.Head
 	w.next()
 	var data struct{ Head, Base string }
@@ -97,7 +114,7 @@ func TestRealEngine(t *testing.T) {
 	if err := json.Unmarshal(before.Data, &data); err != nil || before.Job != second || data.Head != head || data.Base == "" {
 		t.Error(before.Job, string(before.Data), err)
 	}
-	if last := w.asked[len(w.asked)-1]; !strings.Contains(fmt.Sprint(w.asked[5:]), "ä \\u003cb\\u003e") {
+	if last := w.asked[len(w.asked)-1]; !strings.Contains(fmt.Sprint(w.asked[7:]), "ä \\u003cb\\u003e") {
 		t.Error("the engine does not know the finding of the first review", last)
 	}
 }

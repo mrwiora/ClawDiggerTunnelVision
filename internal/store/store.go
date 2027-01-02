@@ -106,7 +106,10 @@ CREATE TABLE posts (
     ready INTEGER NOT NULL,
     attempts INTEGER NOT NULL DEFAULT 0,
     guide TEXT NOT NULL DEFAULT '', -- of the model, as JSON. Empty: it was not asked, "null": it gave no answer
-    new_guide INTEGER NOT NULL DEFAULT 0, -- a person wants the model to write the guide again
+    new_guide INTEGER NOT NULL DEFAULT 0, -- the model still has to write one, and the result waits for it
+    -- Who asks for it, as for a job. This has numbers of its own, because the job is over.
+    guide_lease INTEGER NOT NULL DEFAULT 0,
+    guide_until INTEGER NOT NULL DEFAULT 0,
     comment INTEGER NOT NULL DEFAULT 0,
     verdict TEXT NOT NULL DEFAULT '',
     pending INTEGER NOT NULL DEFAULT 0,
