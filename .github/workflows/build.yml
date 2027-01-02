@@ -72,9 +72,11 @@ jobs:
         # All packages have a hash.
         run: pip install --require-hashes -r requirements-dev.txt
       # @relation(DEL-006, scope=range_end)
+      # @relation(DEL-009, scope=range_start)
       - name: Lint
         # The rules are in pyproject.toml.
         run: ruff check --output-format=github .
+      # @relation(DEL-009, scope=range_end)
       - name: Tests
         run: |
           mkdir -p reports

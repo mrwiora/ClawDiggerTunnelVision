@@ -38,8 +38,8 @@ jobs:
       matrix:
         # All of them, TestEveryFuzzTestRuns in internal/run compares the list.
         include:
+          - {package: analysers, target: FuzzCrates}
           - {package: analysers, target: FuzzOutputs}
-          - {package: analysers, target: FuzzReadTOML}
           - {package: analysers, target: FuzzSyntax}
           - {package: command, target: FuzzParse}
           - {package: config, target: FuzzForRepository}
@@ -49,6 +49,7 @@ jobs:
           - {package: python, target: FuzzParse}
           - {package: requirements, target: FuzzRead}
           - {package: review, target: FuzzAnswers}
+          - {package: toml, target: FuzzRead}
           - {package: webhook, target: FuzzRepositoryOf}
     env:
       GOFLAGS: -buildvcs=false

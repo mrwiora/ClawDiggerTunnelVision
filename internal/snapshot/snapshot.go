@@ -12,6 +12,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -165,8 +166,11 @@ func (s *Snapshot) run(in []byte, allowed []int, arguments ...string) ([]byte, e
 		return nil, err
 	}
 	if !slices.Contains(allowed, command.ProcessState.ExitCode()) {
-		// The model reads this, and where the repository lies is none of its business.
-		text := strings.ReplaceAll(strings.TrimSpace(Decode(problem.data.Bytes())), s.Repository, "the repository")
+		text := strings.TrimSpace(Decode(problem.data.Bytes()))
+		// The model reads this, and where the repository lies is none of its business. A short path such as "." tells nothing.
+		if filepath.IsAbs(s.Repository) {
+			text = strings.ReplaceAll(text, s.Repository, "the repository")
+		}
 		return nil, &Error{text[:min(len(text), errorText)]}
 	}
 	return out.data.Bytes(), nil

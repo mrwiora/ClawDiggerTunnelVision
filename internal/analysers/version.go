@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/characters"
 )
 
 // Versions of Rust packages and requirements for them, such as ">= 1.2, < 2".
@@ -111,10 +113,10 @@ func readRequirements(text string) []requirement {
 	var found []requirement
 	for part := range strings.SplitSeq(text, ",") {
 		one := requirement{sign: "^"}
-		part = trim(part)
+		part = characters.Strip(part)
 		for _, sign := range []string{">=", "<=", ">", "<", "=", "^", "~"} {
 			if rest, ok := strings.CutPrefix(part, sign); ok {
-				one.sign, part = sign, strings.TrimLeftFunc(rest, isSpace)
+				one.sign, part = sign, strings.TrimLeftFunc(rest, characters.IsSpace)
 				break
 			}
 		}

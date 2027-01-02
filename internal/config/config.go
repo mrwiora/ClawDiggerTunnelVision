@@ -267,7 +267,8 @@ type Settings struct {
 // @relation(REV-905, scope=line)
 const MaxAtOnce = 4
 
-func reviewDefaults() Review {
+// Defaults of a review, where neither the installation nor the repository says something else.
+func Defaults() Review {
 	return Review{Enabled: true, Language: "English", Model: "claude-sonnet-5-6", Effort: "medium", CleanCode: true,
 		Principles: Principles, Ignore: Generated, Batch: []string{"outside"}, AfterPush: true, Rules: []string{"openssf"},
 		OwnRules: []OwnRules{}, NotApproved: NotApproved, Unknown: []Unknown{}, ScopeLimits: ScopeLimits{3, 5, 40, 5, 80},
@@ -541,7 +542,7 @@ func Parse(text string) (Settings, error) {
 	set(&s.GuideModel, found.in("guide"), "model")
 	set(&s.DeepModel, found.in("deep"), "model")
 	delete(found.in("review"), "language") // older versions had it, only the repository decides
-	s.Review = reviewDefaults().with(found.in("review")).closed(left)
+	s.Review = Defaults().with(found.in("review")).closed(left)
 	s.Models = []string{s.Review.Model}
 	set(&s.Models, found, "models")
 	modelLeft := slices.ContainsFunc(left, func(one Unknown) bool { return strings.HasPrefix(one.Name, "review.model:") })

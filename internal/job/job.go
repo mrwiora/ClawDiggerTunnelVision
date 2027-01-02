@@ -257,7 +257,7 @@ func (j *job) describe(ctx context.Context, s *snapshot.Snapshot) (json.RawMessa
 // wholeRepository does one step in the review of a whole repository: split it into parts, review the files of one part, or
 // combine the results of all parts, without the model.
 //
-// @relation(REV-052, REV-120, scope=function)
+// @relation(REV-120, scope=function)
 func (j *job) wholeRepository(ctx context.Context) (any, error) {
 	s, err := review.Whole(ctx, j.repository, j.Head, &j.Settings, nil)
 	if err != nil {

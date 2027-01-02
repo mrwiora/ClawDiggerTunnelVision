@@ -22,7 +22,7 @@ import (
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/snapshot"
 )
 
-// canonical JSON, as Python writes it down.
+// canonical JSON, as the cases have it.
 func canonical(t *testing.T, raw []byte) string {
 	t.Helper()
 	reader := json.NewDecoder(bytes.NewReader(raw))
@@ -75,7 +75,7 @@ func numbers(value any) any {
 	return value
 }
 
-// same compares with what Python has kept, which is a hash of a long text.
+// same compares with what was kept, which is a hash of a long text.
 func same(text, want string) bool {
 	if size, hash, short := strings.Cut(want, " "); short && len(hash) == 64 && size == strconv.Itoa(utf8.RuneCountInString(text)) {
 		sum := sha256.Sum256([]byte(text))
@@ -84,7 +84,7 @@ func same(text, want string) bool {
 	return text == want
 }
 
-// coordinator gives the answers of Python and compares what it is asked.
+// coordinator gives the recorded answers and compares what it is asked.
 type coordinator struct {
 	*testing.T
 	name    string
@@ -96,7 +96,7 @@ type coordinator struct {
 func (c *coordinator) heard(what []any) {
 	c.Helper()
 	if len(c.said) == 0 {
-		c.Fatalf("%s: more than in Python: %.300v", c.name, what)
+		c.Fatalf("%s: more than was recorded: %.300v", c.name, what)
 	}
 	want := c.said[0]
 	c.said = c.said[1:]
@@ -198,9 +198,10 @@ func (j *job) begin(raw json.RawMessage, all []config.Review) error {
 	return nil
 }
 
-// The cases are from tests/test_go_review.py. With CLAWDIGGER_REVIEWS, they are from another file.
+// The last version in Python wrote down the cases in testdata. They are fixed examples now and must not change. With CLAWDIGGER_REVIEWS,
+// they are from another file.
 //
-// @relation(REV-004, REV-052, REV-903, scope=function)
+// @relation(REV-004, REV-078, scope=function)
 func TestReviewsAsRecorded(t *testing.T) {
 	t.Parallel()
 	for _, one := range recipe.Cases[[]struct {
@@ -219,7 +220,7 @@ func TestReviewsAsRecorded(t *testing.T) {
 			t.Parallel()
 			folder, names := recipe.Build(t, one.Recipe)
 			if !slices.Equal(names, one.Names) {
-				t.Fatal("other commits than in Python")
+				t.Fatal("other commits than were recorded")
 			}
 			for number, played := range one.Played {
 				c := &coordinator{T: t, name: fmt.Sprint("job ", number), answers: played.Answers, said: played.Said}
@@ -229,14 +230,14 @@ func TestReviewsAsRecorded(t *testing.T) {
 					t.Fatal(c.name, err)
 				}
 				if len(c.said) > 0 {
-					t.Errorf("%s: less than in Python: %.300v", c.name, c.said[0])
+					t.Errorf("%s: less than was recorded: %.300v", c.name, c.said[0])
 				}
 				raw, err := json.Marshal(last)
 				if err != nil {
 					t.Fatal(err)
 				}
 				text := canonical(t, raw)
-				if before, _, broken := strings.Cut(text, "ProviderError: no readable answer:"); broken { // Python has other words for a broken answer
+				if before, _, broken := strings.Cut(text, "ProviderError: no readable answer:"); broken { // the last version in Python had other words for a broken answer
 					text = before + `ProviderError: no readable answer:"}`
 				}
 				c.said = [][]any{{"last", played.Last}}

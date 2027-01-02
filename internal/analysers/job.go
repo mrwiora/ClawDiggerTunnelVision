@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/characters"
 )
 
 // A job and its answer on their way between the containers. Names of files that are no text keep their bytes, which
@@ -109,7 +111,7 @@ func readAnswer(text string) ([]Row, error) {
 		if err != nil {
 			return nil, err
 		}
-		return nil, &OutputError{beginning(said, maxReason)}
+		return nil, &OutputError{characters.First(said, maxReason)}
 	}
 	list, ok := answer["rows"].([]any)
 	if !ok {

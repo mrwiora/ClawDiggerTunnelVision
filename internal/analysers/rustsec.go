@@ -13,7 +13,9 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/characters"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/snapshot"
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/toml"
 )
 
 // Compares the packages in Cargo.lock with the published list of vulnerabilities in Rust packages. The list belongs to the
@@ -88,38 +90,38 @@ func readAdvisories(data []byte) (map[string][]*advisory, error) {
 // readAdvisory gives nil for entries that do not count, and for those with an unknown spelling: they must not stop a review.
 func readAdvisory(text string) (name string, found *advisory) {
 	head, rest, _ := strings.Cut(strings.TrimPrefix(text, "```toml"), "\n```")
-	data, err := readTOML(head)
+	data, err := toml.Read(head)
 	if err != nil {
 		return "", nil
 	}
-	about, _ := data.get("advisory").(*tomlTable)
-	versions, _ := data.get("versions").(*tomlTable)
-	affected, _ := data.get("affected").(*tomlTable)
-	kind, isText := about.get("informational").(string)
-	if withdrawn := about.get("withdrawn"); withdrawn != nil && withdrawn != "" && withdrawn != false ||
-		!isText && about.get("informational") != nil || kind != "" && kind != "unsound" {
+	about, _ := data.Get("advisory").(*toml.Table)
+	versions, _ := data.Get("versions").(*toml.Table)
+	affected, _ := data.Get("affected").(*toml.Table)
+	kind, isText := about.Get("informational").(string)
+	if withdrawn := about.Get("withdrawn"); withdrawn != nil && withdrawn != "" && withdrawn != false ||
+		!isText && about.Get("informational") != nil || kind != "" && kind != "unsound" {
 		return "", nil
 	}
 	found = &advisory{unsound: kind == "unsound"}
-	id, hasID := about.get("id").(string)
-	name, hasName := about.get("package").(string)
-	if !hasID || !hasName || versions.get("patched") == nil {
+	id, hasID := about.Get("id").(string)
+	name, hasName := about.Get("package").(string)
+	if !hasID || !hasName || versions.Get("patched") == nil {
 		return "", nil
 	}
 	found.id, found.title = id, name
 	for _, line := range splitLines(rest) {
 		if title, ok := strings.CutPrefix(line, "# "); ok {
-			found.title = trim(title)
+			found.title = characters.Strip(title)
 			break
 		}
 	}
 	for _, one := range []struct {
-		from *tomlTable
+		from *toml.Table
 		name string
 		to   *[]string
 	}{{versions, "patched", &found.patched}, {versions, "unaffected", &found.unaffected}, {affected, "os", &found.systems}, {about, "aliases", &found.aliases}} {
 		var ok bool
-		if *one.to, ok = textsOf(one.from.get(one.name)); !ok {
+		if *one.to, ok = textsOf(one.from.Get(one.name)); !ok {
 			return "", nil
 		}
 	}
@@ -167,21 +169,21 @@ func cratesIn(data []byte) ([]placed, error) {
 		return nil, errors.New("too large")
 	}
 	text := snapshot.Decode(data)
-	lock, err := readTOML(text)
+	lock, err := toml.Read(text)
 	if err != nil {
 		return nil, fmt.Errorf("no lock file: %w", err)
 	}
-	entries, ok := tablesOf(lock.get("package"))
+	entries, ok := tablesOf(lock.Get("package"))
 	if !ok {
 		return nil, errors.New("no lock file: the packages are no tables")
 	}
 	lines := map[crate]int{}
 	for _, entry := range entries {
-		if source, _ := entry.get("source").(string); !slices.Contains(cratesIO, source) {
+		if source, _ := entry.Get("source").(string); !slices.Contains(cratesIO, source) {
 			continue
 		}
-		name, hasName := entry.get("name").(string)
-		version, hasVersion := entry.get("version").(string)
+		name, hasName := entry.Get("name").(string)
+		version, hasVersion := entry.Get("version").(string)
 		if !hasName || !hasVersion {
 			return nil, errors.New("no lock file: a name or a version is missing or no text")
 		}
@@ -197,24 +199,24 @@ func cratesIn(data []byte) ([]placed, error) {
 	return found, nil
 }
 
-func tablesOf(value any) ([]*tomlTable, bool) {
+func tablesOf(value any) ([]*toml.Table, bool) {
 	switch value := value.(type) {
 	case nil:
 		return nil, true
-	case *tomlTables:
-		return value.all, true
+	case *toml.Tables:
+		return value.All, true
 	case []any:
-		var found []*tomlTable
+		var found []*toml.Table
 		for _, one := range value {
-			table, ok := one.(*tomlTable)
+			table, ok := one.(*toml.Table)
 			if !ok {
 				return nil, false
 			}
 			found = append(found, table)
 		}
 		return found, true
-	case *tomlTable:
-		return nil, len(value.values) == 0
+	case *toml.Table:
+		return nil, !value.Has()
 	case string:
 		return nil, value == ""
 	}
@@ -226,7 +228,7 @@ func findLines(text string, lines map[crate]int) {
 	name, number := "", 0
 	for line := range strings.SplitSeq(text, "\n") {
 		number++
-		if strings.HasPrefix(trim(line), "[") {
+		if strings.HasPrefix(characters.Strip(line), "[") {
 			name = ""
 			continue
 		}
@@ -245,7 +247,7 @@ func findLines(text string, lines map[crate]int) {
 // fieldIn a line such as: version = "1.0" # comment
 func fieldIn(line string) (field, value string) {
 	before, after, found := strings.Cut(line, "=")
-	field, after = trim(before), strings.TrimLeftFunc(after, isSpace)
+	field, after = characters.Strip(before), strings.TrimLeftFunc(after, characters.IsSpace)
 	if !found || field != "name" && field != "version" || after == "" || after[0] != '"' && after[0] != '\'' {
 		return "", ""
 	}
@@ -256,7 +258,7 @@ func fieldIn(line string) (field, value string) {
 			return "", ""
 		}
 		at += next
-		if rest := strings.TrimLeftFunc(text[at+1:], isSpace); rest == "" || rest[0] == '#' {
+		if rest := strings.TrimLeftFunc(text[at+1:], characters.IsSpace); rest == "" || rest[0] == '#' {
 			return field, text[:at]
 		}
 	}

@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/characters"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/snapshot"
 )
 
@@ -116,7 +117,7 @@ func WithList(name string) bool {
 func ending(file string) string {
 	name := strings.TrimLeft(path.Base(file), ".")
 	if at := strings.LastIndexByte(name, '.'); at >= 0 {
-		return lower(name[at:])
+		return characters.Lower(name[at:])
 	}
 	return ""
 }
@@ -134,7 +135,7 @@ func isWorkflow(file string) bool {
 }
 
 func isDockerfile(file string) bool {
-	name := lower(path.Base(file))
+	name := characters.Lower(path.Base(file))
 	return name == "dockerfile" || strings.HasPrefix(name, "dockerfile.") || strings.HasSuffix(name, ".dockerfile")
 }
 

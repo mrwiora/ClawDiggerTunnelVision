@@ -5,8 +5,6 @@
 // A whole repository is reviewed in parts, see Split and Combine, and Guide describes a change for people.
 //
 // The content of the repository and every answer of the model are from strangers. Nothing here publishes anything.
-//
-// @relation(REV-004, REV-056, scope=file)
 package review
 
 import (
@@ -156,7 +154,9 @@ func (r *Result) sort() {
 	slices.SortStableFunc(r.Findings, func(a, b Finding) int { return place(a) - place(b) })
 }
 
-// numbered is a list of findings for the model.
+// numbered is a list of findings for the model, which checks them against the code.
+//
+// @relation(REV-004, scope=function)
 func numbered(found []Finding) string {
 	if len(found) == 0 {
 		return "[]"

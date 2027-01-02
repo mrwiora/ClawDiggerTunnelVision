@@ -3,34 +3,18 @@ package analysers
 import (
 	"fmt"
 	"strings"
-	"unicode"
 	"unicode/utf8"
+
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/characters"
 )
 
 // Classes for regular expressions that cover all scripts. The short forms of Go such as \w only know ASCII.
 const (
-	word    = `[\p{L}\p{N}_]`
-	notWord = `[^\p{L}\p{N}_]`
-	space   = `[\s\x0b\x1c-\x1f\x{85}\p{Z}]`
-	noSpace = `[^\s\x0b\x1c-\x1f\x{85}\p{Z}]`
+	word    = characters.Word
+	notWord = `[^` + characters.WordClass + `]`
+	space   = characters.Space
+	noSpace = `[^` + characters.SpaceClass + `]`
 )
-
-func isSpace(r rune) bool { return unicode.IsSpace(r) || r >= 0x1c && r <= 0x1f }
-
-func trim(text string) string { return strings.TrimFunc(text, isSpace) }
-
-// beginning of a text, in characters.
-func beginning(text string, most int) string {
-	for at := range text {
-		if most--; most < 0 {
-			return text[:at]
-		}
-	}
-	return text
-}
-
-// lower is for comparisons. The Turkish capital letter İ does not become a simple i, because its dot stays.
-func lower(text string) string { return strings.ToLower(strings.ReplaceAll(text, "İ", "i̇")) }
 
 // endOfLine is the length of the line break at the start of a text, or 0. Programs disagree about what ends a line, so
 // everything counts that one of them can mean.

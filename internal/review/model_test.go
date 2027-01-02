@@ -12,7 +12,7 @@ import (
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/snapshot"
 )
 
-// What a whole review asks and makes of the answers is compared with Python in the package job. Here is what Python does not
+// What a whole review asks and makes of the answers is compared with recorded cases in the package job. Here is what these do not
 // survive, or does in another way.
 
 // reply of the model.
@@ -135,7 +135,7 @@ func TestRequestThatIsTooLarge(t *testing.T) {
 	}
 }
 
-// Python has written down the results.
+// The last version in Python has written down the results. They are fixed examples.
 func TestTextsAsRecorded(t *testing.T) {
 	cases := recipe.Cases[struct{ Descriptions, Endings [][2]string }](t, "testdata/texts.json")
 	for _, one := range cases.Descriptions {

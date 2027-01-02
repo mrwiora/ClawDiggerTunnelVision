@@ -124,7 +124,7 @@ func unescaped(source string, isBytes bool) (content string, ok bool) {
 			for size < 3 && size < len(rest) && rest[size] >= '0' && rest[size] <= '7' {
 				size++
 			}
-			code, _ := strconv.ParseUint(rest[:size], 8, 32)
+			code, _ := strconv.ParseUint(rest[:size], 8, 16) // three digits at most
 			out.WriteRune(rune(code))
 			source = rest[size:]
 		case size > 0 && (!isBytes || one == 'x'):
