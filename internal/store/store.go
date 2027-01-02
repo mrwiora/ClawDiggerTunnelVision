@@ -61,7 +61,15 @@ CREATE TABLE jobs (
     lease INTEGER NOT NULL DEFAULT 0,
     lease_until INTEGER NOT NULL DEFAULT 0,
     crashes INTEGER NOT NULL DEFAULT 0,
-    estimate INTEGER NOT NULL DEFAULT 0 CHECK (estimate >= 0), -- of the whole review, 0: it has not begun
+    attempts INTEGER NOT NULL DEFAULT 0, -- that have failed one after the other
+    estimate INTEGER NOT NULL DEFAULT 0 CHECK (estimate >= 0), -- of the whole review, 0: nothing is reserved
+    -- What stays the same from the beginning to the end of a review, also if the settings change. Otherwise its answers so
+    -- far would not fit any more. "marker" separates text of strangers in the requests, and "batched" is when it has begun
+    -- with batches, 0: without.
+    model TEXT NOT NULL DEFAULT '',
+    marker TEXT NOT NULL DEFAULT '',
+    batched INTEGER NOT NULL DEFAULT 0,
+    progress TEXT NOT NULL DEFAULT '', -- for people, as JSON
     -- What an approval has to know: from which commit on a review has seen the change of this commit, and which of its
     -- files it does not read, as JSON. NULL: that is not known, and then there is no approval.
     base TEXT NOT NULL DEFAULT '',
@@ -74,7 +82,11 @@ CREATE INDEX jobs_of_a_pull ON jobs (repository, number, state);
 CREATE TABLE reviews (
     job INTEGER PRIMARY KEY REFERENCES jobs (id),
     findings INTEGER NOT NULL CHECK (findings >= 0),
-    data BLOB NOT NULL
+    model TEXT NOT NULL,
+    lines INTEGER NOT NULL CHECK (lines >= 0),
+    at INTEGER NOT NULL,
+    data BLOB NOT NULL,
+    text TEXT NOT NULL -- for people
 ) STRICT;
 -- Reviews that wait to be written to the platform, or stand there. "verdict" and "pending" are as they stand there, and
 -- "conversations" says for every comment with a finding whether its conversation was closed then, as JSON.
@@ -108,6 +120,13 @@ CREATE TABLE notes (
     ready INTEGER NOT NULL,
     attempts INTEGER NOT NULL DEFAULT 0
 ) STRICT;
+-- What a pull request was told about limits. The next push meets the same limit, which is not told again.
+CREATE TABLE told (
+    repository INTEGER NOT NULL REFERENCES repositories (id),
+    number INTEGER NOT NULL,
+    text TEXT NOT NULL,
+    PRIMARY KEY (repository, number, text)
+) STRICT, WITHOUT ROWID;
 -- Fixed texts in languages that are not part of the program. "text" is the English one.
 CREATE TABLE texts (
     language TEXT NOT NULL,

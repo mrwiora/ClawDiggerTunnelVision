@@ -169,11 +169,11 @@ func (s *Store) Begin(ctx context.Context, lease Lease, estimate Money, limits L
 	}
 	var verdict Verdict
 	err := s.write(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		var force bool
-		var before, paid Money
+		var force, hasBegun bool
+		var paid Money
 		var order Order
-		err := tx.QueryRowContext(ctx, "SELECT repository, payer, force, estimate, (SELECT COALESCE(SUM(cost), 0) FROM spending WHERE job = jobs.id) "+
-			"FROM jobs WHERE id = ? AND lease = ? AND state = 'running'", lease.Job, lease.number).Scan(&order.Repository, &order.Payer, &force, &before, &paid)
+		err := tx.QueryRowContext(ctx, "SELECT repository, payer, force, "+begun+", (SELECT COALESCE(SUM(cost), 0) FROM spending WHERE job = jobs.id) "+
+			"FROM jobs WHERE id = ? AND lease = ? AND state = 'running'", lease.Job, lease.number).Scan(&order.Repository, &order.Payer, &force, &hasBegun, &paid)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrLeaseLost
 		} else if err != nil {
@@ -185,15 +185,14 @@ func (s *Store) Begin(ctx context.Context, lease Lease, estimate Money, limits L
 		}
 		needed, others := estimate, "SELECT COALESCE(SUM(MAX(0, estimate - (SELECT COALESCE(SUM(cost), 0) FROM spending "+
 			"WHERE job = jobs.id))), 0) FROM jobs WHERE id <> ?1 AND estimate > 0 AND state IN ('waiting', 'running') AND "+inScope
-		begun := before > 0
-		if begun {
+		if hasBegun {
 			needed, others = max(0, estimate-paid), ""
 		}
-		verdict, err = checked(ctx, tx, state, needed, lease.Job, others, begun || force, now)
+		verdict, err = checked(ctx, tx, state, needed, lease.Job, others, hasBegun || force, now)
 		if err != nil || !verdict.Start {
 			return err
 		}
-		// At least 1, because 0 means that it has not begun.
+		// At least 1, because 0 means that nothing is reserved.
 		_, err = tx.ExecContext(ctx, "UPDATE jobs SET estimate = ? WHERE id = ?", max(1, estimate), lease.Job)
 		return err
 	})

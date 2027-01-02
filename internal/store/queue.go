@@ -18,6 +18,14 @@ const begun = "EXISTS (SELECT 1 FROM answers WHERE job = jobs.id)"
 
 const nextInQueue = "(SELECT COALESCE(MAX(queued), 0) + 1 FROM jobs)"
 
+// Reasons of jobs that end without a review. The intake decides by them whether a job can wait again.
+const (
+	Closed = "the pull request is closed"
+	Paused = "the repository is paused"
+	Draft  = "the pull request is a draft"
+	Moved  = "the pull request has another commit now"
+)
+
 // Order is a wish for a review.
 type Order struct {
 	Repository int64
@@ -46,8 +54,19 @@ type Lease struct {
 type Job struct {
 	Lease
 	Order
-	Created time.Time
-	Crashes int
+	Created  time.Time
+	Crashes  int
+	Attempts int    // that have failed
+	Reason   string // why it has waited
+	Begun    bool   // answers of the model are paid already
+	Kept
+}
+
+// Kept is what stays the same from the beginning to the end of a review. It is empty before Keep.
+type Kept struct {
+	Model   string
+	Marker  string
+	Batched time.Time // zero: without batches
 }
 
 // Add puts a review into the queue. It replaces those of the same pull request that wait. isNew is false if this commit
@@ -140,7 +159,7 @@ func (s *Store) Claim(ctx context.Context, now time.Time, lease time.Duration) (
 			return err
 		}
 		job := &Job{}
-		var created, ready int64
+		var created, ready, batched int64
 		err := tx.QueryRowContext(ctx, `
 UPDATE jobs SET crashes = crashes + (state = 'running'), state = 'running', lease = lease + 1, lease_until = ?
 WHERE id = (
@@ -149,9 +168,10 @@ WHERE id = (
         AND other.id != next.id AND other.state = 'running' AND other.lease_until > ?)
     ORDER BY force DESC, number = 0, queued LIMIT 1)
 RETURNING id, lease, repository, number, head, target, title, body, author_group, comment, requested, force, deep, payer,
-    created, ready, crashes`,
+    created, ready, crashes, attempts, reason, `+begun+`, model, marker, batched`,
 			millis(now.Add(lease)), at, at, at).Scan(&job.Job, &job.number, &job.Repository, &job.Number, &job.Head, &job.Target,
-			&job.Title, &job.Body, &job.Group, &job.Comment, &job.Requested, &job.Force, &job.Deep, &job.Payer, &created, &ready, &job.Crashes)
+			&job.Title, &job.Body, &job.Group, &job.Comment, &job.Requested, &job.Force, &job.Deep, &job.Payer, &created, &ready, &job.Crashes,
+			&job.Attempts, &job.Reason, &job.Begun, &job.Model, &job.Marker, &batched)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
@@ -159,6 +179,9 @@ RETURNING id, lease, repository, number, head, target, title, body, author_group
 			return err
 		}
 		job.Created, job.Ready = time.UnixMilli(created), time.UnixMilli(ready)
+		if batched > 0 {
+			job.Batched = time.UnixMilli(batched)
+		}
 		found = job
 		// An earlier worker of this pull request gave no sign of life. If it was only slow, it has to stop now.
 		_, err = tx.ExecContext(ctx, "UPDATE jobs SET lease = lease + 1, crashes = crashes + 1, (state, reason, estimate) = "+
@@ -178,12 +201,54 @@ func (s *Store) Alive(ctx context.Context, lease Lease, now time.Time, longer ti
 	return s.held(ctx, lease, "lease_until = ?", millis(now.Add(longer)))
 }
 
-// Postpone gives the job back. It goes on with the answers so far, except if a newer job has come in the meantime.
+// Postpone gives the job back. It goes on with the answers so far, except if a newer job has come in the meantime. Without an
+// answer it reserves nothing any more. Otherwise two that wait could hold up each other.
 func (s *Store) Postpone(ctx context.Context, lease Lease, ready time.Time, reason string) error {
-	return s.held(ctx, lease, "crashes = 0, ready = ?, (state, reason, estimate) = (SELECT IIF(newer, 'superseded', 'waiting'), "+
-		"IIF(newer, 'a newer job replaced it', ?), IIF(newer, 0, jobs.estimate) FROM (SELECT EXISTS (SELECT 1 FROM jobs AS other "+
+	return postpone(ctx, s.db, lease, ready, reason)
+}
+
+func postpone(ctx context.Context, db execer, lease Lease, ready time.Time, reason string) error {
+	return held(ctx, db, lease, "crashes = 0, ready = ?, (state, reason, estimate) = (SELECT IIF(newer, 'superseded', 'waiting'), "+
+		"IIF(newer, 'a newer job replaced it', ?), IIF(newer OR NOT "+begun+", 0, jobs.estimate) FROM (SELECT EXISTS (SELECT 1 FROM jobs AS other "+
 		"WHERE other.repository = jobs.repository AND other.number = jobs.number AND other.state = 'waiting' "+
 		"AND other.queued > jobs.queued) AS newer))", millis(ready), reason)
+}
+
+// Retry gives the job back after a failure, which counts.
+func (s *Store) Retry(ctx context.Context, lease Lease, ready time.Time, reason string) error {
+	return s.write(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		result, err := tx.ExecContext(ctx, "UPDATE jobs SET attempts = attempts + 1 WHERE id = ? AND lease = ? AND state = 'running'", lease.Job, lease.number)
+		if err := changed(result, err, ErrLeaseLost); err != nil {
+			return err
+		}
+		return postpone(ctx, tx, lease, ready, reason)
+	})
+}
+
+// Forgive forgets the failures so far, before a wait that can take days. Errors on different days do not add up.
+func (s *Store) Forgive(ctx context.Context, lease Lease) error {
+	return s.held(ctx, lease, "attempts = 0")
+}
+
+// Renew brings a job up to date that has waited.
+func (s *Store) Renew(ctx context.Context, lease Lease, target, title, body string) error {
+	return s.held(ctx, lease, "target = ?, title = ?, body = ?", target, title, body)
+}
+
+// Keep what stays the same from now on, when the review begins.
+func (s *Store) Keep(ctx context.Context, lease Lease, kept Kept) error {
+	batched := int64(0)
+	if !kept.Batched.IsZero() {
+		batched = millis(kept.Batched)
+	}
+	return s.held(ctx, lease, "model = ?, marker = ?, batched = ?", kept.Model, kept.Marker, batched)
+}
+
+// KeepProgress for people, as JSON with the names of the steps and how many are done. A review that goes on after a pause
+// runs through its earlier steps again, and that is no step back.
+func (s *Store) KeepProgress(ctx context.Context, lease Lease, data []byte) error {
+	return s.held(ctx, lease, "progress = CASE WHEN progress <> '' AND json_extract(progress, '$.steps') = json_extract(?1, '$.steps') "+
+		"AND json_extract(progress, '$.done') > json_extract(?1, '$.done') THEN progress ELSE ?1 END", string(data))
 }
 
 // Finish ends the job in one of the states after "running".
@@ -198,8 +263,17 @@ func (s *Store) Finish(ctx context.Context, lease Lease, state, reason string) e
 
 // held changes a job only if the lease still holds.
 func (s *Store) held(ctx context.Context, lease Lease, change string, values ...any) error {
+	return held(ctx, s.db, lease, change, values...)
+}
+
+// execer is a transaction or the database.
+type execer interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}
+
+func held(ctx context.Context, db execer, lease Lease, change string, values ...any) error {
 	// "change" is one of the texts in this package, never something from outside.
-	result, err := s.db.ExecContext(ctx, "UPDATE jobs SET "+change+" WHERE id = ? AND lease = ? AND state = 'running'",
+	result, err := db.ExecContext(ctx, "UPDATE jobs SET "+change+" WHERE id = ? AND lease = ? AND state = 'running'",
 		append(values, lease.Job, lease.number)...)
 	return changed(result, err, ErrLeaseLost)
 }

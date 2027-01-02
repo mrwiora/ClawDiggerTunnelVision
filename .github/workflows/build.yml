@@ -192,7 +192,10 @@ jobs:
           python3 -m venv .venv
           .venv/bin/pip install --quiet --require-hashes -r requirements-dev.txt
           .venv/bin/pip install --quiet --no-build-isolation --no-deps -e .
-          tests/engine.sh clawdigger:test .venv/bin/python
+          go="$(sed -n 's/^    container: \(golang:.*\)$/\1/p' .github/workflows/build.yml)"
+          docker run --rm --volume "$PWD:/source" --workdir /source --env CGO_ENABLED=0 --env GOFLAGS=-buildvcs=false "$go" \
+            go test -c -o worker.test ./internal/worker
+          tests/engine.sh clawdigger:test .venv/bin/python ./worker.test
       - name: Check API in its container
         run: |
           docker run --detach --name api --read-only --tmpfs /tmp --publish 127.0.0.1:8082:8082 \

@@ -38,10 +38,10 @@ var retries = []time.Duration{5 * time.Minute, 30 * time.Minute, 2 * time.Hour, 
 
 // Reasons of jobs without a review.
 const (
-	closed = "the pull request is closed"
-	paused = "the repository is paused"
-	draft  = "the pull request is a draft"
-	moved  = "the pull request has another commit now"
+	closed = store.Closed
+	paused = store.Paused
+	draft  = store.Draft
+	moved  = store.Moved
 )
 
 // Platform is what the intake needs of one.
@@ -575,6 +575,7 @@ func (i *Intake) writeNote(ctx context.Context, note store.Note) error {
 		if note.Attempts < len(retries) {
 			return i.store.PostponeNote(ctx, note.ID, i.now().Add(retries[note.Attempts]))
 		}
+		return i.store.GiveUpNote(ctx, note)
 	}
 	return i.store.RemoveNote(ctx, note.ID)
 }

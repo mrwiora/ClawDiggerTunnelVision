@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"slices"
 	"time"
 )
 
@@ -175,6 +176,16 @@ func (s *session) end(last *line) (*Result, error) {
 		return nil, fmt.Errorf("%w: an unreadable result", ErrBroken)
 	}
 	last.Result.Skip = short(last.Result.Skip)
+	if last.Result.Skip == "" {
+		// The next review reads the findings again, so what is no finding must not get into the database.
+		var review struct {
+			Findings []map[string]json.RawMessage `json:"findings"`
+		}
+		if json.Unmarshal(last.Result.Review, &review) != nil || len(review.Findings) != last.Result.Findings ||
+			slices.ContainsFunc(review.Findings, func(one map[string]json.RawMessage) bool { return one == nil }) {
+			return nil, fmt.Errorf("%w: unreadable findings", ErrBroken)
+		}
+	}
 	return last.Result, nil
 }
 

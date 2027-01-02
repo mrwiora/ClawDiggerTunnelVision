@@ -2,9 +2,12 @@ package model
 
 import (
 	"encoding/json"
+	"math"
 	"os"
 	"slices"
 	"testing"
+
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/money"
 )
 
 // The cases are from tests/test_go_claude.py.
@@ -27,6 +30,37 @@ func TestCostAsInPython(t *testing.T) {
 		// Rounded up to a millionth, and never down.
 		if more := float64(got) - one.Dollars*1e6; err != nil || more < -1e-6 || more > 1+1e-6 {
 			t.Errorf("%+v: %d, %v", one, got, err)
+		}
+	}
+}
+
+func TestEstimateAsInPython(t *testing.T) {
+	data, err := os.ReadFile("testdata/estimates.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []struct {
+		Model   string
+		Lines   int
+		Earlier [][2]float64
+		Dollars float64
+	}
+	if err := json.Unmarshal(data, &cases); err != nil || len(cases) < 20 {
+		t.Fatal(err, len(cases))
+	}
+	for _, one := range cases {
+		var earlier []Done
+		for _, done := range one.Earlier {
+			earlier = append(earlier, Done{int(done[0]), money.Money(math.Round(done[1] * 1e6))})
+		}
+		got, err := Estimate(one.Model, one.Lines, earlier)
+		if more := float64(got) - one.Dollars*1e6; err != nil || more < -1 || more > 2 {
+			t.Errorf("%+v: %d, %v", one, got, err)
+		}
+	}
+	for _, name := range []string{"claude-next-9", Small[0]} {
+		if _, err := Estimate(name, 1, nil); err == nil {
+			t.Error("an estimate for", name)
 		}
 	}
 }

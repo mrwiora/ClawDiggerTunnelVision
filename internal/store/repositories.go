@@ -35,6 +35,16 @@ func (s *Store) See(ctx context.Context, platform string, number int64, name str
 	return id, isNew, err
 }
 
+// Place gives the platform of a repository, its number there and its name. ErrUnknown: somebody else has the name now.
+func (s *Store) Place(ctx context.Context, repository int64) (platform string, number int64, name string, err error) {
+	err = s.db.QueryRowContext(ctx, "SELECT platform, number, name FROM repositories WHERE id = ? AND key IS NOT NULL", repository).
+		Scan(&platform, &number, &name)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = ErrUnknown
+	}
+	return platform, number, name, err
+}
+
 // Repository that has this name on the platform now.
 func (s *Store) Repository(ctx context.Context, platform, name string) (id int64, err error) {
 	err = s.db.QueryRowContext(ctx, "SELECT id FROM repositories WHERE platform = ? AND key = ?", platform, strings.ToLower(name)).Scan(&id)

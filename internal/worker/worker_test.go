@@ -1,0 +1,528 @@
+package worker
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/claude"
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/config"
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/lists"
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/mirror"
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/model"
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/platform"
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/store"
+)
+
+const number = 4711 // of the repository on the platform
+
+// world is a platform with one repository, a database, a model and an engine that follows a script.
+type world struct {
+	*testing.T
+	*Worker
+	folder string
+	pull   platform.Pull
+	now    time.Time
+	engine string
+	script func(job map[string]any, say func(line string) string) string
+	tasks  []map[string]any
+	// What the model answers, and what it was asked.
+	answers []string
+	asked   []string
+	problem error
+	mutex   sync.Mutex
+}
+
+func (w *world) Access(context.Context, string) (platform.Access, error) {
+	return platform.Access{Address: w.folder, User: "x", Token: "t"}, w.problem
+}
+
+func (w *world) Pull(context.Context, string, int) (platform.Pull, error) { return w.pull, nil }
+
+func (w *world) NewestCommit(context.Context, string, string) (string, error) {
+	return w.git("rev-parse", "main"), nil
+}
+
+func (w *world) File(_ context.Context, _, path string) (string, bool, error) {
+	text, err := exec.Command("git", "-C", w.folder, "show", "main:"+path).Output()
+	return string(text), err == nil, nil
+}
+
+func (w *world) OwnName(context.Context) (string, error) { return "digger[bot]", nil }
+
+func (w *world) Send(_ context.Context, request []byte) (*claude.Message, error) {
+	w.mutex.Lock()
+	defer w.mutex.Unlock()
+	w.asked = append(w.asked, string(request))
+	if len(w.answers) == 0 {
+		return nil, &claude.Error{Status: 529, Text: "busy"}
+	}
+	answer := w.answers[0]
+	w.answers = w.answers[1:]
+	return &claude.Message{Data: json.RawMessage(answer), Usage: model.Usage{Output: 1000}}, nil
+}
+
+func (w *world) CreateBatch(context.Context, []byte) (string, error) { return "b1", nil }
+
+func (w *world) Ended(context.Context, string) (bool, error) { return false, nil }
+
+func (w *world) Cancel(context.Context, string) (bool, error) { return false, nil }
+
+func (w *world) Result(context.Context, string) (claude.Result, error) { return claude.Result{}, nil }
+
+func (w *world) git(arguments ...string) string {
+	w.Helper()
+	command := exec.Command("git", append([]string{"-C", w.folder, "-c", "user.name=x", "-c", "user.email=x@example.com"}, arguments...)...)
+	out, err := command.CombinedOutput()
+	if err != nil {
+		w.Fatal(arguments, err, string(out))
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func (w *world) commit(branch string, files map[string]string) string {
+	w.Helper()
+	w.git("switch", "-q", branch)
+	for name, text := range files {
+		path := filepath.Join(w.folder, name)
+		if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o755), os.WriteFile(path, []byte(text), 0o600)); err != nil {
+			w.Fatal(err)
+		}
+	}
+	w.git("add", "-A")
+	w.git("commit", "-qm", "x", "--allow-empty")
+	return w.git("rev-parse", "HEAD")
+}
+
+func begin(t *testing.T, settings string) *world {
+	t.Helper()
+	w := &world{T: t, folder: t.TempDir(), now: time.Now().Truncate(time.Second)}
+	w.git("init", "-q", "-b", "main")
+	w.git("config", "uploadpack.allowAnySHA1InWant", "true")
+	w.git("commit", "-qm", "x", "--allow-empty")
+	w.commit("main", map[string]string{"a.py": "a = 1\n"})
+	w.git("branch", "work")
+	head := w.commit("work", map[string]string{"b.py": "a = 1\nimport os\n"})
+	conflict := false
+	w.pull = platform.Pull{Number: 5, RepositoryNumber: number, Head: head, BaseBranch: "main", Title: "T", Body: "B", Open: true, Conflict: &conflict}
+	found, err := config.Parse("github: {app_id: 1, private_key_file: /k}\nrepositories: [a/b]\npublish: [a/b]\ncontrol: " + t.TempDir() +
+		"\nlimits: {five_hours: 20, week: 20, month: 20}\n" + settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "x.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	w.Worker = &Worker{Settings: found, Platform: w, Store: s, Claude: w, Mirror: mirror.New(t.TempDir()), Lists: &lists.Lists{},
+		Now: func() time.Time { return w.now }}
+	w.engine = filepath.Join(t.TempDir(), "s")
+	listener, err := net.Listen("unix", w.engine)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+	go func() {
+		for {
+			connection, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			w.play(connection)
+		}
+	}()
+	return w
+}
+
+// play the engine for one job.
+func (w *world) play(connection net.Conn) {
+	defer connection.Close()
+	source := bufio.NewReader(connection)
+	first, _ := source.ReadString('\n')
+	var job map[string]any
+	if json.Unmarshal([]byte(first), &job) != nil {
+		return
+	}
+	if _, err := io.CopyN(io.Discard, source, int64(job["pack"].(float64))); err != nil {
+		return
+	}
+	w.mutex.Lock()
+	w.tasks = append(w.tasks, job)
+	script := w.script
+	w.mutex.Unlock()
+	_, _ = io.WriteString(connection, script(job, func(line string) string {
+		_, _ = io.WriteString(connection, line+"\n")
+		answer, _ := source.ReadString('\n')
+		return strings.TrimSpace(answer)
+	})+"\n")
+}
+
+func (w *world) add(more func(*store.Order)) int64 {
+	w.Helper()
+	id, _, err := w.Store.See(w.Context(), "https://github.com", number, "a/b", w.now)
+	if err != nil {
+		w.Fatal(err)
+	}
+	order := store.Order{Repository: id, Number: 5, Head: w.pull.Head, Target: w.git("rev-parse", "main"), Title: "T", Body: "B", Group: "maintainers", Ready: w.now}
+	if more != nil {
+		more(&order)
+	}
+	job, _, err := w.Store.Add(w.Context(), order, w.now)
+	if err != nil {
+		w.Fatal(err)
+	}
+	return job
+}
+
+func (w *world) next() {
+	w.Helper()
+	if worked, err := w.Next(w.Context(), w.engine); !worked || err != nil {
+		w.Fatal(worked, err)
+	}
+}
+
+// state of the newest job, its reason and the note that waits for the pull request.
+func (w *world) state(want, reason, note string) {
+	w.Helper()
+	id, _ := w.Store.Repository(w.Context(), "https://github.com", "a/b")
+	found, err := w.Store.Latest(w.Context(), id, 5)
+	if err != nil || found == nil || found.State != want || !strings.Contains(found.Reason, reason) {
+		w.Errorf("%+v %v instead of %s, %s", found, err, want, reason)
+	}
+	got, err := w.Store.NextNote(w.Context(), "https://github.com", w.now)
+	if err != nil || (got == nil) != (note == "") || got != nil && !strings.Contains(got.Text, note) {
+		w.Errorf("note %+v %v instead of %q", got, err, note)
+	}
+	if got != nil {
+		_ = w.Store.RemoveNote(w.Context(), got.ID)
+	}
+}
+
+const plan = `{"ask":"plan","unread":["x.lock"],"same":false,"free":false,"skip":"","lines":2}`
+
+// request as the real engine writes it, without tools.
+func request(w *world, job map[string]any, text string) string {
+	settings := job["settings"].(map[string]any)
+	cache := `{"type":"ephemeral"}`
+	if job["cache_hour"].(bool) {
+		cache = `{"type":"ephemeral","ttl":"1h"}`
+	}
+	return fmt.Sprintf(`{"ask":"message","request":{"model":%q,"max_tokens":32000,"system":[{"type":"text","text":"S","cache_control":%s}],`+
+		`"messages":[{"role":"user","content":[{"type":"text","text":%q}]}],"output_config":{"effort":%q,"format":{"type":"json_schema","schema":{}}}}}`,
+		settings["model"], cache, text, settings["effort"])
+}
+
+// reviewed plays a review with two requests.
+func (w *world) reviewed(job map[string]any, say func(string) string) string {
+	say(plan)
+	for _, text := range []string{"one " + job["marker"].(string), "two"} {
+		if answer := say(request(w, job, text)); !strings.HasPrefix(answer, `{"answer":`) {
+			return `{"failed":"ProviderError: no answer"}`
+		}
+	}
+	return fmt.Sprintf(`{"result":{"review":{"head":%q,"base":%q,"findings":[{"path":"b.py","line":2}]},"text":"R","lines":2,"findings":1}}`, job["head"], job["base"])
+}
+
+func TestReview(t *testing.T) {
+	w := begin(t, "")
+	w.script, w.answers = w.reviewed, []string{`{"n":1}`, `{"n":2}`, `{"n":3}`, `{"n":4}`}
+	first := w.add(nil)
+	w.next()
+	w.state("done", "", "")
+	task := w.tasks[0]
+	if task["head"] != w.pull.Head || task["base"] != w.git("rev-parse", "main") || task["since"] != "" || task["description"] != "T\n\nB" ||
+		len(task["marker"].(string)) != 16 || task["look_again"] != false || len(task["earlier"].([]any)) != 0 {
+		t.Errorf("%v", task)
+	}
+	if cost, err := w.Store.Cost(t.Context(), first); cost != 2*10_000 || err != nil { // 1000 tokens for 10 $ per million, twice
+		t.Error(cost, err)
+	}
+	// A push: only what is new since then, with the open findings and where they come from.
+	before := w.pull.Head
+	w.pull.Head = w.commit("work", map[string]string{"b.py": "a = 2\n"})
+	w.add(nil)
+	w.next()
+	task = w.tasks[1]
+	want := []any{map[string]any{"path": "b.py", "line": 2.0, "origin": map[string]any{"job": float64(first), "number": 0.0, "path": "b.py", "line": 2.0}}}
+	if task["since"] != before || task["look_again"] != true || !reflect.DeepEqual(task["earlier"], want) || !reflect.DeepEqual(task["unread"], []any{"x.lock"}) {
+		t.Errorf("%v", task)
+	}
+	// A deep review reads everything again, with the other model.
+	w.answers = []string{`{"n":5}`, `{"n":6}`}
+	w.add(func(order *store.Order) { order.Deep, order.Requested = true, true })
+	w.next()
+	if task := w.tasks[2]; task["since"] != "" || task["look_again"] != false || task["settings"].(map[string]any)["model"] != w.Settings.DeepModel {
+		t.Errorf("%v", task)
+	}
+}
+
+func TestGoesOnAfterAProblem(t *testing.T) {
+	w := begin(t, "models: [claude-sonnet-5-6, claude-opus-5-6]\n")
+	w.script, w.answers = w.reviewed, []string{`{"n":1}`}
+	w.add(nil)
+	w.next()
+	w.state("waiting", "busy", "")
+	w.now = w.now.Add(retries[0])
+	w.answers = []string{`{"n":2}`}
+	w.commit("main", map[string]string{".clawdigger.yml": "model: claude-opus-5-6\n"}) // does not change what has begun
+	w.next()
+	w.state("done", "", "")
+	if len(w.asked) != 3 || w.asked[1] != w.asked[2] || w.tasks[0]["marker"] != w.tasks[1]["marker"] {
+		t.Error("an answer is paid twice", len(w.asked))
+	}
+	// Several failures one after the other.
+	w.pull.Head = w.commit("work", nil)
+	w.script = func(map[string]any, func(string) string) string { return `{"failed":"SnapshotError: x"}` }
+	w.add(func(order *store.Order) { order.Requested = true })
+	for _, pause := range retries {
+		w.next()
+		w.state("waiting", "SnapshotError: x", "")
+		w.now = w.now.Add(pause)
+	}
+	w.next()
+	w.state("failed", "SnapshotError: x", "No review: it has failed several times")
+}
+
+func TestReasonsAgainstAReview(t *testing.T) {
+	never := func(map[string]any, func(string) string) string { t.Error("the engine is started"); return "" }
+	yes := true
+	for name, one := range map[string]struct {
+		change        func(*world)
+		state, reason string
+		note          string
+	}{
+		"closed":           {func(w *world) { w.pull.Open = false }, "skipped", store.Closed, ""},
+		"draft":            {func(w *world) { w.pull.Draft = true }, "skipped", store.Draft, ""},
+		"moved":            {func(w *world) { w.pull.Head = strings.Repeat("1", 40) }, "skipped", store.Moved, ""},
+		"other repository": {func(w *world) { w.pull.RepositoryNumber = 1 }, "waiting", "another repository", ""},
+		"unknown number":   {func(w *world) { w.pull.RepositoryNumber = 0 }, "waiting", "another repository", ""},
+		"not active":       {func(w *world) { w.Settings.Repositories = nil }, "skipped", inactive, ""},
+		"no access":        {func(w *world) { w.problem = errors.New("403") }, "waiting", "403", ""},
+		"switched off":     {func(w *world) { w.commit("main", map[string]string{".clawdigger.yml": "enabled: false\n"}) }, "skipped", "switched off in .clawdigger.yml", ""},
+		"settings": {func(w *world) { w.commit("main", map[string]string{".clawdigger/config.yml": "effort: [\n"}) }, "refused", "config.yml",
+			"No review: "},
+		"no rules": {func(w *world) {
+			w.commit("main", map[string]string{".clawdigger.yml": "rules: [{file: .clawdigger/rules/a.md}]\n"})
+		}, "refused", "does not exist", "No review: "},
+		"limit": {func(w *world) { w.Settings.Limits.FiveHours, w.script = 1000, w.reviewed }, "refused", "are needed", "`@digger review force` starts it all the same."},
+		"hard limit": {func(w *world) {
+			w.Settings.Limits.FiveHours, w.Settings.Limits.Hard, w.script = 1000, []string{"five_hours"}, w.reviewed
+		}, "refused", "are needed", "No review: "},
+		"conflict":     {func(w *world) { w.pull.Conflict, w.script = &yes, w.reviewed }, "waiting", conflict, ""},
+		"not known":    {func(w *world) { w.pull.Conflict, w.script = nil, w.reviewed }, "waiting", "", ""},
+		"unknown hard": {func(w *world) { w.Settings.Limits.Hard = []string{"day"} }, "waiting", "unknown hard limit", ""},
+		"no sandbox":   {func(w *world) { w.engine += "x" }, "waiting", "does not answer", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := begin(t, "")
+			w.T, w.script = t, never
+			w.add(nil)
+			one.change(w) // while the job waits
+			w.next()
+			w.state(one.state, one.reason, one.note)
+			if len(w.asked) != 0 {
+				t.Error("the model was asked")
+			}
+		})
+	}
+}
+
+func TestWaitsForALimitAndSaysSoOnce(t *testing.T) {
+	w := begin(t, "")
+	w.script, w.answers = w.reviewed, []string{`1`, `2`}
+	w.Settings.Limits.FiveHours = 720_000 // enough for one
+	w.add(nil)
+	w.next()
+	w.state("done", "", "")
+	for i, note := range []string{"The review waits about 5 h: ", ""} {
+		w.pull.Head = w.commit("work", map[string]string{"b.py": fmt.Sprint("a = ", i)})
+		w.add(nil)
+		w.next()
+		w.state("waiting", limitMark, note)
+	}
+}
+
+func TestNothingNew(t *testing.T) {
+	w := begin(t, "")
+	w.script, w.answers = w.reviewed, []string{`1`, `2`}
+	w.add(nil)
+	w.next()
+	w.pull.Head = w.commit("work", nil)
+	w.script = func(_ map[string]any, say func(string) string) string {
+		say(`{"ask":"plan","unread":["x.lock"],"same":true,"free":false,"skip":"nothing new","lines":0}`)
+		return `{"result":{"skip":"nothing new"}}`
+	}
+	w.add(nil)
+	w.next()
+	w.state("skipped", "nothing new", "")
+	id, _ := w.Store.Repository(t.Context(), "https://github.com", "a/b")
+	if known, err := w.Store.SettleOn(t.Context(), id, 5, w.pull.Head); !known || err != nil {
+		t.Error("the earlier review does not count for the commit", known, err)
+	}
+	// Without the model, no request is possible.
+	w.pull.Head = w.commit("work", nil)
+	w.script = func(job map[string]any, say func(string) string) string {
+		say(strings.Replace(plan, `"free":false`, `"free":true`, 1))
+		say(request(w, job, "x"))
+		return `{"result":{"skip":"x"}}`
+	}
+	w.add(nil)
+	w.next()
+	w.state("waiting", "without the model", "")
+}
+
+func TestBatches(t *testing.T) {
+	w := begin(t, "review: {batch: [maintainers]}\n")
+	w.script = w.reviewed
+	w.add(nil)
+	w.next()
+	w.state("waiting", "batch", "")
+	if w.tasks[0]["cache_hour"] != true || len(w.asked) != 0 {
+		t.Error(w.tasks, w.asked)
+	}
+	w.now = w.now.Add(batchPatience + time.Hour)
+	w.answers = []string{`1`, `2`}
+	w.next() // goes on without them, and asks the same
+	w.state("done", "", "")
+	if w.tasks[1]["cache_hour"] != true || len(w.asked) != 2 {
+		t.Error(w.tasks, w.asked)
+	}
+	w.pull.Head = w.commit("work", nil)
+	w.answers = []string{`1`, `2`}
+	w.add(func(order *store.Order) { order.Requested = true }) // a person waits for it
+	w.next()
+	w.state("done", "", "")
+}
+
+func TestStopsInOrder(t *testing.T) {
+	w := begin(t, "")
+	started, ctx := make(chan struct{}), t.Context()
+	ctx, cancel := context.WithCancel(ctx)
+	w.script = func(_ map[string]any, say func(string) string) string { close(started); return say(`{"tell":"x"`) }
+	w.add(nil)
+	go func() { <-started; cancel() }()
+	if _, err := w.Next(ctx, w.engine); err != nil {
+		t.Error(err)
+	}
+	w.state("waiting", "", "")
+	w.script, w.answers = w.reviewed, []string{`1`, `2`}
+	w.next() // at once, and not as a failure
+	w.state("done", "", "")
+}
+
+func TestSeveralAtOnce(t *testing.T) {
+	w := begin(t, "")
+	var busy, most int
+	w.script = func(_ map[string]any, say func(string) string) string {
+		w.mutex.Lock()
+		busy++
+		most = max(most, busy)
+		w.mutex.Unlock()
+		say(`{"ask":"plan","unread":[],"same":false,"free":true,"skip":"","lines":1}`)
+		time.Sleep(300 * time.Millisecond)
+		w.mutex.Lock()
+		busy--
+		w.mutex.Unlock()
+		return `{"result":{"skip":"x"}}`
+	}
+	other := filepath.Join(t.TempDir(), "s")
+	listener, err := net.Listen("unix", other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	go func() {
+		for {
+			connection, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			w.play(connection)
+		}
+	}()
+	for pull := range 4 {
+		w.add(func(order *store.Order) { order.Number, order.Requested = pull+1, true })
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	w.Worker.Run(ctx, []string{w.engine, other})
+	if most != 2 || len(w.tasks) != 4 {
+		t.Error(most, len(w.tasks))
+	}
+}
+
+func TestWithoutAnAnswerNothingHasBegun(t *testing.T) {
+	w := begin(t, "")
+	w.script = w.reviewed
+	w.add(nil)
+	w.next() // the first request already fails
+	w.state("waiting", "busy", "")
+	w.now = w.now.Add(retries[0])
+	if err := os.WriteFile(filepath.Join(w.Settings.Control, "pause-a%2Fb"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	asked := len(w.asked)
+	w.next()
+	w.state("skipped", store.Paused, "When the pause ends, it looks at this pull request by itself.")
+	if len(w.asked) != asked {
+		t.Error("a paused repository costs money")
+	}
+	w.add(func(order *store.Order) { order.Requested = true })
+	w.next()
+	w.state("skipped", store.Paused, "Write it again when the pause ends.")
+}
+
+func TestNoteInTheLanguageOfTheRepository(t *testing.T) {
+	w := begin(t, "")
+	w.commit("main", map[string]string{".clawdigger.yml": "language: German\n"})
+	w.add(nil)
+	if err := os.WriteFile(filepath.Join(w.Settings.Control, "pause-a%2Fb"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w.next()
+	w.state("skipped", store.Paused, "ClawDigger ist für dieses Repository pausiert")
+}
+
+func TestErrorsOnDifferentDaysDoNotAddUp(t *testing.T) {
+	w := begin(t, "")
+	w.script = w.reviewed
+	w.add(nil)
+	yes, no := true, false
+	for range len(retries) + 2 {
+		w.pull.Conflict = &no
+		w.next()
+		w.state("waiting", "busy", "")
+		w.now = w.now.Add(retries[0])
+		w.pull.Conflict = &yes
+		w.next()
+		w.state("waiting", conflict, "")
+		w.now = w.now.Add(conflictPoll)
+	}
+}
+
+func TestABugEndsOnlyOneReview(t *testing.T) {
+	w := begin(t, "")
+	w.script = w.reviewed
+	w.Lists = nil
+	w.script = func(_ map[string]any, say func(string) string) string {
+		say(plan)
+		say(`{"ask":"list","name":"rustsec"}`)
+		return `{"result":{"skip":"x"}}`
+	}
+	w.add(nil)
+	w.next()
+	w.state("waiting", "a bug in the worker", "")
+}
