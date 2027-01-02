@@ -157,7 +157,6 @@ td button, td .button { white-space: nowrap; }
 .tunnel.closed { border-right: 1px dashed var(--quiet); }
 .dug { position: absolute; inset: -1px auto auto -1px; width: calc(100% + 1px); height: 14px; fill: var(--accent); }
 .wall { position: absolute; top: -5px; bottom: -5px; right: 0; border-right: 2px dashed var(--ink); }
-.wall.hard { border-right: 5px solid var(--ink); }
 .limits { display: grid; gap: 1.375rem; }
 .limits > li { display: grid; gap: .4375rem; }
 .limits .used { color: var(--quiet); }

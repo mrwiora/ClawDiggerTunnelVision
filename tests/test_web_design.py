@@ -547,7 +547,7 @@ def test_drawings() -> None:
     """Dug is solid, still to come is dashed. @relation(REV-951, REV-953, scope=function)"""
     assert [marks.layers(level).count('height="3"') for level in ("low", "medium", "high", "critical", "none")] == [1, 2, 3, 4, 0]
     assert 'width="100.00%"' in marks.tunnel(7) and 'width="0.00%"' in marks.tunnel(-1)
-    assert 'class="wall"' in marks.tunnel(0.5) and 'class="wall hard"' in marks.tunnel(0.5, hard=True)
+    assert 'class="wall"' in marks.tunnel(0.5)
     assert marks.parts(0, 0) == ""
     assert marks.parts(3, 5).count("<rect") == 3
     assert marks.parts(300, 500).count("<rect") == 1

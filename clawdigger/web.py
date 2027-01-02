@@ -619,7 +619,7 @@ class Page(Frame):
         return self._item(marks.FILE, self._t("Unknown settings in {}", "clawdigger.yml"), self._unknown(need.unknown, _OWN_UNKNOWN))
 
     def _running(self, job: Job) -> str:
-        """@relation(REV-040, REV-951, scope=function)"""
+        """@relation(REV-951, scope=function)"""
         so_far = self._t("{} so far.", self._dollars(self._store.cost(job)))
         if job.number:
             return (f'<div class="stack"><div><h3>{self._link(job)}</h3><p class="quiet">{_e(job.title)}</p>'
@@ -835,7 +835,6 @@ class Page(Frame):
         return self._to(address_of(name), "Details", _e(name))
 
     def _offer(self, name: str, total: Mapping[str, Any] | None) -> str:
-        """@relation(REV-086, scope=function)"""
         state = self._t("Not activated")
         if total and (total["reviews"] or total["dollars"]):
             state += f'. {self._t("Reviews")}: {self._number(total["reviews"])}, {self._t("Cost in total")}: {self._dollars(total["dollars"])}'
@@ -877,7 +876,7 @@ class Page(Frame):
                 (self._t("Cost, last {} days", DAYS), self._dollars(recent)), ("Cost in total", self._dollars(dollars))]
 
     def repository(self, name: str, before: int | None) -> str:
-        """@relation(REV-048, REV-049, REV-086, scope=function)"""
+        """@relation(REV-048, scope=function)"""
         active = name in self._repositories.active()
         crumb = f'<p><a href="/repositories">{self._t("Repositories")}</a></p>'
         github = self._to(f"{self._settings.url}/{quote(name)}", "Open on GitHub")
@@ -901,7 +900,6 @@ class Page(Frame):
         return self.html(_e(name), "".join(parts), refresh=5 if soon else 60 if busy else 0, tab="/repositories")
 
     def _inactive(self, name: str, github: str) -> str:
-        """@relation(REV-086, scope=function)"""
         text = self._t("The service does nothing here. Once you activate the repository, it reviews new pull requests within "
                        "your limits, obeys commands and writes both into the pull requests. If {} is missing, it opens a "
                        "pull request for it. Pull requests that are open already are only reviewed after a command.",
@@ -1043,7 +1041,7 @@ class Page(Frame):
                 f'{self._t(job.state)}{reason}</p>')
 
     def _switch(self, name: str, github: str) -> str:
-        """@relation(REV-049, REV-086, scope=function)"""
+        """@relation(REV-086, scope=function)"""
         publishes = self._repositories.publishes(name)
         results = f'<span class="quiet">{self._results(name)}</span>' if publishes else ""
         state = f'<p class="row">{self._state(name)}{results}</p>'

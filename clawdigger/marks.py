@@ -44,10 +44,10 @@ def layers(severity: str) -> str:
                       f'<rect y="{4 * row + 1}" width="14" height="1" opacity=".5"/>' for row in range(4)) + "</svg>")
 
 
-def tunnel(share: float, hard: bool = False) -> str:
-    """A limit: ``share`` from 0 to 1 is used. A soft one ends in a dashed wall, a hard one in a solid one."""
+def tunnel(share: float) -> str:
+    """A limit, of which ``share`` from 0 to 1 is used. It is a soft one, so it ends in a dashed wall."""
     return (f'<div class="tunnel" aria-hidden="true">{_dug([(0, 100 * min(1.0, max(0.0, share)))])}'
-            f'<span class="wall{" hard" if hard else ""}"></span></div>')
+            '<span class="wall"></span></div>')
 
 
 def parts(done: int, total: int) -> str:
