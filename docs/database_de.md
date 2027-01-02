@@ -245,7 +245,7 @@ erDiagram
 
 - **`answers`**: was das Modell geantwortet hat, eine Zeile je Schritt. Nach einem Neustart geht ein Review dort
   weiter. `part` ist 0 für das Review selbst, 1 für den Guide, 2 für Übersetzungen und bei einem ganzen Repository
-  die Nummer des Teils plus 10. Die Antworten eines solchen Teils werden gelöscht, wenn er fertig ist.
+  die Nummer des Teils plus 10. Die Antworten werden gelöscht, wenn der Teil oder das Review fertig ist.
 - **`requests`**: laufende Anfragen an das Modell, und was jede höchstens kostet (`most`). Das zählt für die harten
   Limits, bis die Antwort da ist.
 - **`batches`**: dasselbe für Batches, deren Kosten noch nicht bekannt sind. `taken_back` ist 1, wenn niemand die Antwort mehr

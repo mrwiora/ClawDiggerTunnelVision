@@ -245,7 +245,7 @@ erDiagram
 
 - **`answers`**: what the model has answered, one row per step. After a restart, a review goes on from
   there. `part` is 0 for the review itself, 1 for the guide, 2 for translations, and 10 more than the number of
-  the part for a whole repository. Those of such a part are deleted when it is finished.
+  the part for a whole repository. They are deleted when the part or the review is finished.
 - **`requests`**: requests to the model that are under way, and what each costs at most (`most`). That counts for the hard
   limits until the answer is there.
 - **`batches`**: the same for batches whose cost is not known yet. `taken_back` is 1 if nobody needs the answer any more. If the

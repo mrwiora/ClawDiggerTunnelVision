@@ -1046,7 +1046,7 @@ For an installation [from the source](#from-the-source), note the present commit
 `deploy/install.sh` are enough.
 
 **What is taken over:** at its first start, the service takes over all reviews, the costs and what you have chosen on the web
-page, such as active and paused repositories. So the limits go on where they were. The log says how many jobs and dollars
+page, such as active and paused repositories. The kept numbers of accounts come along, too. The limits go on where they were. The log says how many jobs and dollars
 it was. If GitHub does not answer, the service tries again every minute and begins nothing else before.
 
 - A review of a pull request that waited or ran begins anew.
@@ -1058,9 +1058,6 @@ it was. If GitHub does not answer, the service tries again every minute and begi
 - **Sign-in:** everybody signs in to the web page again. Without `web.sign_in` or `open_to_everyone: true` in `clawdigger.yml`, the
   page does not start, see [Web page](#web-page).
 - **Access tokens:** create them again on the web page, and enter them in your programs.
-- **Names of accounts:** the kept numbers are not taken over. ClawDigger keeps the number of the account that uses a name first
-  after the update, and only from then on. Could somebody else have one of the names by now? Then write the number into
-  `accounts`, `people.allow` and `people.block`, see [Sign-in on the web page](#sign-in-on-the-web-page).
 - **Commands:** in the container `service`, they now begin with `/program` instead of `clawdigger`, and options have one dash, see
   [Start](#3-start).
 

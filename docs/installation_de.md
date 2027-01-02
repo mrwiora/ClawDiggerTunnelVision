@@ -1080,7 +1080,7 @@ Bei einer Installation [aus dem Quelltext](#aus-dem-quelltext) notiere den jetzi
 `git pull` und `deploy/install.sh`.
 
 **Was übernommen wird:** Beim ersten Start übernimmt der Dienst alle Reviews, die Kosten und was du auf der Webseite gewählt
-hast, etwa aktive und pausierte Repositories. Die Limits laufen also weiter, wo sie waren. Das Log nennt die Zahl der Aufträge
+hast, etwa aktive und pausierte Repositories. Auch die gemerkten Nummern von Konten kommen mit. Die Limits laufen weiter, wo sie waren. Das Log nennt die Zahl der Aufträge
 und die Dollar. Antwortet GitHub nicht, versucht der Dienst es jede Minute wieder und beginnt vorher nichts anderes.
 
 - Ein Review eines Pull Requests, das wartete oder lief, beginnt von vorn.
@@ -1092,9 +1092,6 @@ und die Dollar. Antwortet GitHub nicht, versucht der Dienst es jede Minute wiede
 - **Anmeldung:** Alle melden sich auf der Webseite neu an. Ohne `web.sign_in` oder `open_to_everyone: true` in `clawdigger.yml`
   startet die Seite nicht, siehe [Webseite](#webseite).
 - **Token:** Lege sie auf der Webseite neu an und trage sie in deine Programme ein.
-- **Namen von Konten:** Die gemerkten Nummern werden nicht übernommen. ClawDigger merkt sich die Nummer des Kontos, das einen Namen
-  nach dem Update zuerst benutzt, und erst ab dann. Könnte einer der Namen inzwischen jemand anderem gehören? Dann trage in
-  `accounts`, `people.allow` und `people.block` die Nummer ein, siehe [Anmeldung auf der Webseite](#anmeldung-auf-der-webseite).
 - **Befehle:** Im Container `service` beginnen sie jetzt mit `/program` statt `clawdigger`, und Optionen haben nur einen Strich,
   siehe [Starten](#3-starten).
 

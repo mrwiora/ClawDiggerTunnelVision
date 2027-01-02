@@ -151,7 +151,7 @@ func (c *Coordinator) Run(ctx context.Context) error {
 	if err := c.takeOver(ctx); err != nil || ctx.Err() != nil {
 		return err
 	}
-	if count, err := c.store.Interrupted(ctx); err != nil {
+	if count, err := c.store.Interrupted(ctx, c.outside.Now()); err != nil {
 		return err
 	} else if count > 0 {
 		slog.Info("interrupted reviews go on", "count", count)
