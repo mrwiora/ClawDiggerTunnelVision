@@ -5,6 +5,7 @@
 //	show JOB                                   the review of a job
 //	review [-deep] [-force] OWNER/NAME#NUMBER  order a review
 //	publish JOB                                write the result of a job again
+//	check [-quiet]                             whether the keys and the permissions are right, costs nothing
 //	version                                    which release this is
 //
 // @relation(DEL-002, scope=file)
@@ -21,10 +22,12 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/config"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/coordinator"
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/keys"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/life"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/order"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/publish"
@@ -62,9 +65,6 @@ func serve(ctx context.Context, file string) error {
 	for _, one := range settings.Unknown {
 		slog.Warn("left out, because this version does not know it", "file", file, "line", one.Line, "entry", one.Name)
 	}
-	if settings.Checkers == "" { // they would read files of strangers next to the data of the service
-		return errors.New("checkers is missing: the analysers only run in a container of their own, see clawdigger.example.yml")
-	}
 	lock, err := coordinator.Alone(settings)
 	if err != nil {
 		return err
@@ -77,8 +77,28 @@ func serve(ctx context.Context, file string) error {
 	return errors.Join(coordinator.New(settings, s, coordinator.Connect(settings)).Run(ctx), s.Close())
 }
 
+// check the keys. With "-quiet", it only tells by the exit code whether the GitHub App reaches the repositories.
+func check(ctx context.Context, settings config.Settings, arguments []string, out io.Writer) error {
+	flags := flag.NewFlagSet("check", flag.ContinueOnError)
+	flags.SetOutput(out)
+	quiet := flags.Bool("quiet", false, "only tell by the exit code whether the GitHub App reaches the repositories")
+	if err := flags.Parse(arguments); err != nil {
+		return err
+	}
+	within, cancel := context.WithTimeout(ctx, 3*time.Minute)
+	defer cancel()
+	asked := keys.New(settings.Broker)
+	if *quiet {
+		return coordinator.CanRead(within, settings, asked)
+	}
+	return coordinator.Check(within, settings, asked, coordinator.Model(settings), out)
+}
+
 // command for a person. It changes nothing that the service keeps in its memory.
 func command(ctx context.Context, settings config.Settings, outside coordinator.Outside, arguments []string, out io.Writer) error {
+	if arguments[0] == "check" { // works without a database
+		return check(ctx, settings, arguments[1:], out)
+	}
 	path := coordinator.Database(settings)
 	if _, err := os.Stat(path); err != nil {
 		return fmt.Errorf("the service has not run yet: %w", err)
@@ -133,7 +153,7 @@ func command(ctx context.Context, settings config.Settings, outside coordinator.
 		}
 		return review(ctx, s, settings, outside, flags.Args(), store.Order{Deep: *deep, Force: *force}, out)
 	}
-	return fmt.Errorf("unknown command %q, there are status, show, review and publish", arguments[0])
+	return fmt.Errorf("unknown command %q, there are status, show, review, publish, check and version", arguments[0])
 }
 
 // mayWrite says at once why the service would not write a review.

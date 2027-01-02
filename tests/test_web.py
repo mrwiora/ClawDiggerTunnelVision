@@ -15,7 +15,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-import yaml
 from running import Running
 from test_review import finding
 
@@ -266,18 +265,6 @@ def test_database_that_nobody_has_open_or_that_does_not_fit(tmp_path: Path) -> N
         database.execute("PRAGMA user_version = 1")
     with pytest.raises(StoreError, match="schema 1"):
         Store.reading(path)
-
-
-def test_compose_gives_the_page_no_keys() -> None:
-    """@relation(REV-050, REV-117, scope=function)"""
-    compose = yaml.safe_load((Path(__file__).parent.parent / "deploy" / "compose.yml").read_text(encoding="utf-8"))
-    page = compose["services"]["web"]
-    assert page["profiles"] == ["web"]
-    assert page["ports"][0].startswith("${CLAWDIGGER_WEB_ADDRESS:-127.0.0.1}:")
-    assert [mount for mount in page["volumes"] if not mount.endswith(":ro")] == ["control:/control", "tokens:/tokens"]
-    # Not ./secrets, which holds the keys of the service.
-    assert [mount for mount in page["volumes"] if "secrets" in mount] == ["./web-secrets:/run/web-secrets:ro"]
-    assert "control:/control" in compose["services"]["service"]["volumes"]  # it removes finished orders
 
 
 @pytest.mark.parametrize(("header", "german"), [

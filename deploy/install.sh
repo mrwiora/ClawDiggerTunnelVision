@@ -14,7 +14,8 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 umask 077
-image=ghcr.io/the78mole/clawdiggertunnelvision:local
+image=ghcr.io/the78mole/clawdiggertunnelvision-coordinator:local  # has a shell
+web_image=ghcr.io/the78mole/clawdiggertunnelvision-web:local
 setup_image=ghcr.io/the78mole/clawdiggertunnelvision-setup:local
 setup_port=${CLAWDIGGER_SETUP_PORT:-8090}
 
@@ -141,7 +142,7 @@ ask_settings() {
         ask_hidden password "Password for the web page, at least 12 characters (is not shown):"
         # In a pipe, so that no other user of this computer sees it.
         hash=$(printf '%s\n%s\n' "$password" "$password" \
-            | docker run --rm --interactive --network none "$image" password 2>/dev/null) && break
+            | docker run --rm --interactive --network none "$web_image" password 2>/dev/null) && break
         echo "  This does not fit."
     done
     # shellcheck disable=SC2001
@@ -155,106 +156,18 @@ ask_settings() {
         echo "# Dollars. Also set a limit for the key in the Claude Console."
         echo "$amounts"
         echo "web: {sign_in: {password: {name: admin, hash: '$hash'}}}"
-        echo "checkers: /run/clawdigger/checkers.sock"
     } > clawdigger.yml.new
     chmod 644 clawdigger.yml.new  # the containers read it as another user
     mv clawdigger.yml.new clawdigger.yml  # so that an interrupted installation leaves no half of it
 }
 
-check() {  # check [quiet]: quiet only says whether the app may read the repositories
-    docker compose exec -T service python - "${1:-}" <<'PYTHON'
-import sys
-from pathlib import Path
-
-import anthropic
-
-from clawdigger.broker import Broker
-from clawdigger.platform import PlatformError
-from clawdigger.settings import installation
-
-settings = installation(Path("/etc/clawdigger/clawdigger.yml").read_text())
-broker, failed = Broker(settings.broker), set()
-#: Purpose of a token, what it is for, permission of the app, and whether a review needs it.
-RIGHTS = (("read", "read code and pull requests", "Contents: Read-only, Pull requests: Read and write", True),
-          ("comment", "write reviews", "Pull requests: Read and write", True),
-          ("issue", "react to commands, results of whole repositories", "Issues: Read and write", False),
-          ("check", "show the state of a review", "Checks: Read and write", False),
-          ("read-statuses", "read older results of CI, only needed for approvals in private repositories",
-           "Commit statuses: Read-only", False))
-
-
-def claude():
-    try:
-        broker.claude().with_options(max_retries=1).messages.batches.retrieve("msgbatch_check")
-    except (anthropic.NotFoundError, anthropic.BadRequestError):
-        pass  # the key was accepted, and there is no such batch
-
-
-if sys.argv[1] == "quiet":
-    try:
-        for repository in settings.repositories:
-            broker.token(repository, "read")
-    except PlatformError:
-        sys.exit(1)
-    sys.exit(0)
-
-try:
-    name = broker.own_name()
-    print(f"ok:       GitHub App {name}")
-except PlatformError as error:
-    print(f"FAILED:   GitHub App: {error}. ID and key do not fit together: deploy/install.sh app")
-    sys.exit(1)
-slug = name.removesuffix("[bot]")
-missing = {}
-for repository in settings.repositories:
-    for purpose, what, permission, needed in RIGHTS:
-        if purpose == "comment" and repository not in settings.publish:
-            continue
-        try:
-            broker.token(repository, purpose)
-        except PlatformError as error:
-            if error.status == 404:
-                print(f"FAILED:   {repository}: the app is not installed there, or the name is wrong")
-                failed.add("install")
-                break
-            if error.status != 422:
-                print(f"FAILED:   {repository}, {what}: {error}")
-                failed.add("other")
-                continue
-            missing[permission] = needed
-            failed |= {"rights"} if needed else set()
-            print(f"{'FAILED:  ' if needed else 'optional:'} {repository}: cannot {what}, needs {permission}")
-        else:
-            print(f"ok:       {repository}: {what}")
-try:
-    claude()
-    print("ok:       API key for Claude")
-except anthropic.AnthropicError as error:
-    print(f"FAILED:   API key for Claude: {error}")
-    failed.add("claude")
-try:
-    wanted = {repository.lower() for repository in settings.repositories}
-    if more := [repository for repository in broker.installed() if repository.lower() not in wanted]:
-        print(f"note:     the app can also reach {len(more)} other repositories. Better choose \"Only select repositories\": "
-              f"{settings.url}/settings/installations")
-except PlatformError as error:
-    print(f"note:     it is not known where else the app is installed: {error}")
-if missing:
-    print(f"\nPermissions are set at {settings.url}/settings/apps/{slug}/permissions\n"
-          f"and then have to be accepted at {settings.url}/settings/installations")
-if "install" in failed:
-    print(f"\nInstall the app: {settings.url}/apps/{slug}/installations/new")
-if "claude" in failed:
-    print("\nAnother API key: deploy/install.sh keys")
-sys.exit(bool(failed))
-PYTHON
-}
+check() { docker compose exec -T service /program check "$@"; }  # with -quiet only whether the app may read the repositories
 
 wait_for_app() {  # only after the app was created here
     [ -n "$installing" ] || return 0
     echo "Waiting until the app is installed. The page for it is also here: $installing"
     for _ in $(seq 120); do
-        ! check quiet 2>/dev/null || return 0
+        ! check -quiet 2>/dev/null || return 0
         sleep 5
     done
     echo "The app is not installed yet. Do it later, and then run: deploy/install.sh check"
@@ -263,8 +176,10 @@ wait_for_app() {  # only after the app was created here
 start() {
     # Always new containers, because Compose does not notice other keys or settings. Reviews go on where they stopped.
     docker compose up --detach --remove-orphans --force-recreate
-    for _ in $(seq 30); do
-        docker compose exec -T service test -S /run/broker/broker.sock 2>/dev/null && break
+    # The broker only answers for repositories once the service has begun to work. An installation that is updated takes
+    # its earlier reviews over before that.
+    for _ in $(seq 20); do
+        ! check -quiet >/dev/null 2>&1 || break
         sleep 1
     done
     wait_for_app
@@ -296,7 +211,7 @@ case ${1:-install} in
     install)
         # Both folders have to exist, or Docker creates them for root.
         mkdir -p secrets web-secrets
-        docker compose build service broker webhook setup
+        docker compose build service broker web api webhook engine-1 setup
         [ -e clawdigger.yml ] || ask_settings
         has anthropic-api-key || ask_key
         has github-app.pem || create_app

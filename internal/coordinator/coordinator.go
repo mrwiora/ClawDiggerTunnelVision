@@ -5,6 +5,7 @@
 package coordinator
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -66,14 +67,17 @@ type Outside struct {
 func Connect(settings config.Settings) Outside {
 	asked := keys.New(settings.Broker)
 	return Outside{
-		Platform: github.NewClient(settings.URL, settings.AppID, asked), Keys: asked, Now: time.Now,
-		// Without a limit for the time here, because the payer has one for every request.
-		Claude: &claude.Client{URL: "http://broker" + broker.ClaudePath, HTTP: &http.Client{Transport: &http.Transport{
-			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-				return (&net.Dialer{}).DialContext(ctx, "unix", settings.Broker)
-			}}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}},
+		Platform: github.NewClient(settings.URL, settings.AppID, asked), Keys: asked, Now: time.Now, Claude: Model(settings),
 		Lists: &lists.Lists{Folder: settings.Lists, Client: &http.Client{Timeout: 2 * time.Minute}, Sources: lists.Sources},
 	}
+}
+
+// Model is the connection to Claude through the broker. It has no limit for the time, because the payer has one for every request.
+func Model(settings config.Settings) *claude.Client {
+	return &claude.Client{URL: "http://broker" + broker.ClaudePath, HTTP: &http.Client{Transport: &http.Transport{
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, "unix", settings.Broker)
+		}}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 }
 
 // Coordinator of an installation.
@@ -101,6 +105,7 @@ func Database(settings config.Settings) string {
 
 // New coordinator.
 func New(settings config.Settings, s *store.Store, outside Outside) *Coordinator {
+	settings.Checkers = Checkers(settings)
 	c := &Coordinator{settings: settings, store: s, outside: outside, repositories: rights.NewRepositories(settings, s), languages: map[string]language{}}
 	c.intake = intake.New(settings, outside.Platform, s, outside.Now)
 	c.worker = &worker.Worker{Settings: settings, Platform: outside.Platform, Store: s, Claude: outside.Claude, Mirror: mirror.New(settings.Mirrors),
@@ -132,6 +137,11 @@ func Alone(settings config.Settings) (*os.File, error) {
 	return file, nil
 }
 
+// Checkers is the socket of the container with the static analysers.
+func Checkers(settings config.Settings) string {
+	return cmp.Or(settings.Checkers, "/run/clawdigger/checkers.sock")
+}
+
 // Engines are the sockets of the containers for reviews that the settings want.
 //
 // @relation(REV-905, scope=function)
@@ -145,7 +155,10 @@ func Engines(settings config.Settings) []string {
 
 // Run until the context ends, or until a part cannot work at all. Call Alone before.
 func (c *Coordinator) Run(ctx context.Context) error {
-	if count, err := c.store.Interrupted(ctx); err != nil {
+	if err := c.takeOver(ctx); err != nil || ctx.Err() != nil {
+		return err
+	}
+	if count, err := c.store.Interrupted(ctx, c.outside.Now()); err != nil {
 		return err
 	} else if count > 0 {
 		slog.Info("interrupted reviews go on", "count", count)
@@ -181,6 +194,38 @@ func (c *Coordinator) Run(ctx context.Context) error {
 		return nil
 	}
 	return context.Cause(within)
+}
+
+// takeOver what the earlier service in Python has left behind. That needs the numbers of the repositories, so nothing else begins
+// before the platform has given them.
+func (c *Coordinator) takeOver(ctx context.Context) error {
+	path := filepath.Join(c.settings.Data, "clawdigger.sqlite3")
+	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if done, err := c.store.HasTakenOver(ctx); err != nil || done {
+		return err
+	}
+	for {
+		err := c.desk.Search(ctx)
+		if err == nil {
+			break
+		}
+		if ctx.Err() != nil {
+			return nil //nolint:nilerr // the container is stopped
+		}
+		slog.Warn("the reviews of the earlier version are not taken over yet, because GitHub does not say which repositories there are", "error", err)
+		rest(ctx, again)
+	}
+	taken, err := c.store.TakeOver(ctx, path, c.settings.Control, c.settings.URL, c.outside.Now())
+	if err != nil {
+		return err
+	}
+	slog.Info("reviews and costs of the earlier version are taken over. Access tokens have to be created again", "jobs", taken.Jobs, "dollars", fmt.Sprintf("%.2f", taken.Dollars))
+	if len(taken.Gone) > 0 {
+		slog.Warn("the GitHub App does not reach these repositories any more, so their reviews are left out", "repositories", strings.Join(taken.Gone, " "))
+	}
+	return nil
 }
 
 func (c *Coordinator) tell(ctx context.Context) {

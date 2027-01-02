@@ -12,7 +12,6 @@ from typing import Any
 from urllib.parse import urlencode
 
 import pytest
-import yaml
 from running import Running
 from starlette.testclient import TestClient
 from test_review import finding
@@ -533,18 +532,6 @@ def test_no_tokens_without_a_sign_in(place: Place) -> None:
         assert 'href="/tokens"' not in browser.ask("GET", "/")[1]
     finally:
         browser.server.close()
-
-
-def test_compose_lets_the_api_only_ask() -> None:
-    """@relation(REV-130, REV-132, scope=function)"""
-    compose = yaml.safe_load((Path(__file__).parent.parent / "deploy" / "compose.yml").read_text(encoding="utf-8"))
-    service = compose["services"]["api"]
-    assert service["profiles"] == ["api"]
-    assert service["ports"][0].startswith("${CLAWDIGGER_API_ADDRESS:-127.0.0.1}:")
-    assert [mount for mount in service["volumes"] if not mount.endswith(":ro")] == ["actions:/actions"]
-    assert not [mount for mount in service["volumes"] if "secrets" in mount]
-    assert "tokens:/tokens" in compose["services"]["web"]["volumes"]
-    assert {"actions:/actions", "tokens:/tokens:ro"} <= set(compose["services"]["service"]["volumes"])
 
 
 def test_unusable_database_is_only_explained_in_the_log(place: Place, browser: Browser, caplog: pytest.LogCaptureFixture) -> None:

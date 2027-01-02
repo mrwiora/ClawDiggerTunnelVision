@@ -114,7 +114,7 @@ Der Verbrauch auf der Webseite, mit Beispieldaten:
 - **[API und MCP-Server](docs/installation_de.md#api-und-mcp-server):** Programme und Sprachmodelle wie
   Claude lesen in deinem Netz Reviews, Befunde und Verbrauch und fordern Reviews in einem festen Budget an, jeweils mit eigenem Token. In der Vorgabe aus.
 - **Sicher bei fremdem Code:** Code aus Pull Requests wird nie ausgeführt, und
-  das Modell bekommt keine Schlüssel. Die Prüfer laufen in einem Container ohne
+  das Modell bekommt keine Schlüssel. Jedes Review läuft in einem Container ohne
   Netzwerk und Schlüssel.
 - **Selbst gehostet:** Docker Compose auf arm64 und amd64, eine SQLite-Datei.
   Ein offener Port zum Internet ist nicht nötig.
@@ -203,8 +203,8 @@ clawdigger dry-run --language German --repo ../projekt --base "$(git -C ../proje
 
 | Pfad | Inhalt |
 | --- | --- |
-| [`cmd`](cmd), [`internal`](internal) | Die Programme in Go: `clawdigger-broker` hat die Schlüssel, `clawdigger-webhook` empfängt Webhooks. Weitere Teile des Dienstes folgen |
-| [`clawdigger`](clawdigger) | Der Dienst in Python. Er schreibt nur in die Repositories, die du nennst |
+| [`cmd`](cmd), [`internal`](internal) | Die Programme in Go: `clawdigger-coordinator` ist der Dienst und hat die Datenbank, `clawdigger-broker` hat die Schlüssel, `clawdigger-web` ist die Webseite, `clawdigger-api` die API mit dem MCP-Server, `clawdigger-webhook` empfängt Webhooks. `clawdigger-sandbox` startet die Reviews in ihren Containern, und `clawdigger-setup` legt die GitHub App an |
+| [`clawdigger`](clawdigger) | Das Review in Python, mit den Prüfern und dem Trockenlauf. In einer Installation läuft es in den Containern `engine-1` bis `engine-4` und `checkers` |
 | [`deploy`](deploy) | Docker-Compose-Datei, Beispiel der Einstellungen, Liste der Prüfer im Image |
 | [`docs`](docs) | [Installationsanleitung](docs/installation_de.md), [Clean-Code-Prinzipien](docs/clean-code_de.md), [Datenbank](docs/database_de.md) und Logo |
 | [`clawdigger/rules`](clawdigger/rules) | Die Prüfregeln mit ihren Quellen (englisch) |
@@ -249,17 +249,17 @@ veröffentlicht GitHub Pages neu:
   `ClawDiggerTunnelVision-Requirements-v<version>.html` (Anforderungen in einer Datei).
   Die Notizen bestehen aus dem Abschnitt "Summary" jedes enthaltenen Pull Requests.
 - **Signatur:** `ClawDiggerTunnelVision-v<version>.intoto.jsonl` weist nach, aus welchem
-  Commit und welchem Workflow die Dateien stammen. Auch das Image hat einen solchen Nachweis.
-- **Container-Images:** `ghcr.io/the78mole/clawdiggertunnelvision`, und dasselbe mit `-broker` und `-webhook`,
-  für amd64 und arm64, mit den Tags `<version>` und `latest`.
+  Commit und welchem Workflow die Dateien stammen. Auch jedes Image hat einen solchen Nachweis.
+- **Container-Images:** `ghcr.io/the78mole/clawdiggertunnelvision-coordinator`, und dasselbe mit `-broker`, `-engine`, `-web`,
+  `-api` und `-webhook`, für amd64 und arm64, mit den Tags `<version>` und `latest`.
 - **GitHub Pages:** die [Übersichtsseite](https://the78mole.github.io/ClawDiggerTunnelVision/)
   mit Anforderungen, Testbericht und Coverage.
 
-Eine Datei oder das Image prüfst du mit der [GitHub CLI](https://cli.github.com/):
+Eine Datei oder ein Image prüfst du mit der [GitHub CLI](https://cli.github.com/):
 
 ```sh
 gh attestation verify clawdigger-<version>-py3-none-any.whl --repo the78mole/ClawDiggerTunnelVision
-gh attestation verify oci://ghcr.io/the78mole/clawdiggertunnelvision:<version> --repo the78mole/ClawDiggerTunnelVision
+gh attestation verify oci://ghcr.io/the78mole/clawdiggertunnelvision-coordinator:<version> --repo the78mole/ClawDiggerTunnelVision
 ```
 
 Bei einem Pull Request baut der Workflow alles, veröffentlicht aber nichts.

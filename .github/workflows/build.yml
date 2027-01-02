@@ -201,16 +201,6 @@ jobs:
           docker buildx build --file deploy/go.Dockerfile --target coordinator --tag clawdigger-coordinator:test --load .
           if docker run --rm --read-only --network none clawdigger-coordinator:test; then exit 1; fi
           tests/coordinator.sh clawdigger-coordinator:test clawdigger:test ./coordinator.test
-      - name: Check API in its container
-        run: |
-          docker run --detach --name api --read-only --tmpfs /tmp --publish 127.0.0.1:8082:8082 \
-            --volume "${PWD}/deploy/clawdigger.example.yml:/etc/clawdigger/clawdigger.yml:ro" \
-            clawdigger:test api --address 0.0.0.0
-          trap 'docker logs api' EXIT
-          address=http://127.0.0.1:8082/api/v1
-          curl --fail --silent --show-error --retry 15 --retry-delay 1 --retry-all-errors --output /dev/null \
-            "${address}/docs/swagger-ui-bundle.js" "${address}/openapi.json"
-          test "$(curl --silent --output /dev/null --write-out '%{http_code}' "${address}/status")" = 401
       - name: Check web page and API in Go in their containers
         run: |
           build=(docker buildx build --file deploy/go.Dockerfile --build-arg CLAWDIGGER_VERSION --load)
@@ -402,13 +392,12 @@ jobs:
       packages: write
     env:
       CLAWDIGGER_VERSION: ${{ needs.version.outputs.version }}
-      # The image of the service has no ending.
-      IMAGE: &image ghcr.io/the78mole/clawdiggertunnelvision${{ matrix.part != 'service' && format('-{0}', matrix.part) || '' }}
+      IMAGE: &image ghcr.io/the78mole/clawdiggertunnelvision-${{ matrix.part }}
       PART: ${{ matrix.part }}
     strategy:
       matrix:
-        # All images in deploy/compose.yml, tests/test_broker.py compares them.
-        part: &parts [service, broker, webhook]
+        # All images in deploy/compose.yml, tests/test_compose.py compares them.
+        part: &parts [coordinator, broker, engine, web, api, webhook]
         platform: [amd64, arm64]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -422,9 +411,10 @@ jobs:
         # Nobody gets it before both platforms are there. The next job gives the tags.
         run: |
           source=(--build-arg CLAWDIGGER_VERSION)
-          if [ "${PART}" != service ]; then
-            source=(--file deploy/go.Dockerfile --build-arg "PROGRAM=clawdigger-${PART}")
+          if [ "${PART}" != engine ]; then
+            source+=(--file deploy/go.Dockerfile --build-arg "PROGRAM=clawdigger-${PART}")
           fi
+          case "${PART}" in coordinator | api) source+=(--target "${PART}") ;; esac
           docker buildx build "${source[@]}" \
             --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
             --label "org.opencontainers.image.licenses=MIT" \

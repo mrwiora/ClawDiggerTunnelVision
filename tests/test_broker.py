@@ -15,7 +15,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-import yaml
 from app_tokens import RIGHTS
 
 from clawdigger import cli, github, service
@@ -121,26 +120,6 @@ def test_claude_is_only_reached_through_the_broker(fake: Fake, tmp_path: Path, m
     assert all("Authorization: Bearer broker\n" in call[3] and "sk-real" not in call[3] for call in fake.calls)
 
 
-def test_service_has_no_keys() -> None:
-    services = yaml.safe_load((ROOT / "deploy" / "compose.yml").read_text(encoding="utf-8"))["services"]
-    with_keys = {name for name, one in services.items() for mount in one["volumes"]
-                 if "github-app" in str(mount) or "anthropic" in str(mount) or "./secrets:" in str(mount)}
-    assert with_keys == {"broker"}
-    assert "broker:/run/broker:ro" in services["service"]["volumes"]
-    assert "control:/control:ro" in services["broker"]["volumes"]
-    assert "ports" not in services["broker"]
-    assert [name for name, one in services.items() if "broker" in one.get("networks", [])] == ["broker"]
-
-
-def test_checkers_have_no_network_and_no_keys() -> None:
-    """@relation(REV-108, scope=function)"""
-    checkers = yaml.safe_load((ROOT / "deploy" / "compose.yml").read_text(encoding="utf-8"))["services"]["checkers"]
-    assert checkers["network_mode"] == "none"
-    assert "environment" not in checkers and "env_file" not in checkers
-    assert checkers["volumes"] == ["socket:/run/clawdigger", "lists:/lists:ro"]
-    assert checkers["entrypoint"][0] == "clawdigger-sandbox"
-
-
 def test_purposes_are_those_of_the_broker() -> None:
     client = (ROOT / "internal" / "github" / "client.go").read_text(encoding="utf-8")
     purposes = dict(re.findall(r'^\t(\w+)\s+= "([a-z-]+)"', client[client.index("What a token is for"):client.index("// REST does not know")], re.MULTILINE))
@@ -160,14 +139,3 @@ def test_settings_still_name_the_app(tmp_path: Path, capsys: pytest.CaptureFixtu
     (tmp_path / "x.yml").write_text(f"github: {{{text}}}\nrepositories: [a/b]\ncheckers: /s\n")
     assert cli.main(["serve", "--config", str(tmp_path / "x.yml")]) == 2
     assert f"missing: {missing}" in capsys.readouterr().err
-
-
-def test_release_publishes_all_images() -> None:
-    """@relation(DEL-004, scope=function)"""
-    services = yaml.safe_load((ROOT / "deploy" / "compose.yml").read_text(encoding="utf-8"))["services"]
-    jobs = yaml.safe_load((ROOT / ".github" / "workflows" / "build.yml").read_text(encoding="utf-8"))["jobs"]
-    parts = {"" if part == "service" else f"-{part}" for part in jobs["push-image"]["strategy"]["matrix"]["part"]}
-    prefix = "ghcr.io/the78mole/clawdiggertunnelvision"
-    assert {one["image"].partition(":")[0].removeprefix(prefix) for one in services.values()} == parts
-    assert jobs["publish-image"]["strategy"]["matrix"]["part"] == jobs["push-image"]["strategy"]["matrix"]["part"]
-    assert {"test", "go", "image"} <= set(jobs["release"]["needs"])

@@ -13,7 +13,7 @@ ARG PROGRAM=clawdigger-coordinator CLAWDIGGER_VERSION=0.0.0 TARGETOS TARGETARCH
 RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath -o /out/program \
         -ldflags="-s -w -X github.com/the78mole/ClawDiggerTunnelVision/internal/version.Number=${CLAWDIGGER_VERSION}" \
         "./cmd/${PROGRAM:?}" \
-    && mkdir -p /out/folders/wake /out/folders/run/broker /out/folders/run/desk/web /out/folders/run/desk/api \
+    && mkdir -p /out/folders/wake /out/folders/run/broker /out/folders/run/desk/web /out/folders/run/desk/api /out/folders/run/desk/broker \
     && cd /out && mkdir -p of-coordinator/data of-coordinator/mirrors of-coordinator/lists of-coordinator/wake \
         of-coordinator/run/desk/web of-coordinator/run/desk/api of-coordinator/run/desk/broker
 

@@ -133,6 +133,9 @@ func (p *Publisher) write(ctx context.Context, post *store.Post) (*store.Posted,
 	if err := errors.Join(json.Unmarshal(post.Data, &w.review), json.Unmarshal(post.Settings, &w.settings)); err != nil {
 		return nil, fmt.Errorf("the review is not readable: %w", err)
 	}
+	if w.settings.Language == "" { // taken over from an earlier version, which has not kept it
+		w.settings.Language = p.Language(ctx, post.Repository)
+	}
 	number, err := p.Platform.Number(ctx, post.Repository)
 	if err != nil {
 		return nil, err
