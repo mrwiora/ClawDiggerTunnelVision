@@ -101,11 +101,17 @@ func stateOf(job store.Row) string {
 	return job.State
 }
 
-// reachable are the repositories that somebody can know of: active ones, those of the GitHub App, and those with a cost.
+// reachable are the repositories that somebody can know of: active ones, those of the GitHub App, and those with a cost. One of
+// the settings that nobody has ever reached is there, too, or a typing error would never be seen. It has no number.
 func (d *Desk) reachable(ctx context.Context) ([]store.Known, map[int64]store.Total, error) {
 	all, err := d.store.AllKnown(ctx, d.settings.URL)
 	if err != nil {
 		return nil, nil, err
+	}
+	for _, name := range d.settings.Repositories {
+		if !slices.ContainsFunc(all, func(one store.Known) bool { return strings.EqualFold(one.Name, name) }) {
+			all = append(all, store.Known{Name: name})
+		}
 	}
 	totals, err := d.store.Totals(ctx, d.firstDay(view.CostDays))
 	return slices.DeleteFunc(all, func(one store.Known) bool {

@@ -6,6 +6,7 @@
 //	review [-deep] [-force] OWNER/NAME#NUMBER  order a review
 //	publish JOB                                write the result of a job again
 //	check [-quiet]                             whether the keys and the permissions are right, costs nothing
+//	version                                    which release this is
 //
 // @relation(DEL-002, scope=file)
 package main
@@ -29,14 +30,20 @@ import (
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/keys"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/life"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/order"
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/publish"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/rights"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/run"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/store"
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/version"
 )
 
 func main() {
 	file := flag.String("config", "/etc/clawdigger/clawdigger.yml", "settings file")
 	flag.Parse()
+	if flag.Arg(0) == "version" {
+		fmt.Println("clawdigger", version.Number)
+		return
+	}
 	if flag.NArg() == 0 {
 		run.Main(func(ctx context.Context) error { return serve(ctx, *file) })
 		return
@@ -146,7 +153,7 @@ func command(ctx context.Context, settings config.Settings, outside coordinator.
 		}
 		return review(ctx, s, settings, outside, flags.Args(), store.Order{Deep: *deep, Force: *force}, out)
 	}
-	return fmt.Errorf("unknown command %q, there are status, show, review, publish and check", arguments[0])
+	return fmt.Errorf("unknown command %q, there are status, show, review, publish, check and version", arguments[0])
 }
 
 // mayWrite says at once why the service would not write a review.
@@ -156,13 +163,11 @@ func mayWrite(ctx context.Context, s *store.Store, settings config.Settings, job
 		return err
 	}
 	publishes, err := rights.NewRepositories(settings, s).Publishes(ctx, name)
-	switch {
-	case err != nil:
+	if err != nil {
 		return err
-	case !publishes:
-		return fmt.Errorf("the service does not write into %s", name)
-	case hasNewer:
-		return fmt.Errorf("a newer review of the same pull request of %s stands there already", name)
+	}
+	if _, reason := publish.WhyNot(publishes, hasNewer); reason != "" {
+		return fmt.Errorf("%s: %s", name, reason)
 	}
 	return nil
 }
@@ -241,6 +246,11 @@ func review(ctx context.Context, s *store.Store, settings config.Settings, outsi
 	}
 	if pull.RepositoryNumber != about.Number {
 		return errors.New("the platform has another repository under this name")
+	}
+	if active, err := rights.NewRepositories(settings, s).IsActive(ctx, about.Name); err != nil {
+		return err
+	} else if !active {
+		return fmt.Errorf("%s is not active", about.Name)
 	}
 	job, _, err := order.Queue{Platform: outside.Platform, Store: s, Now: outside.Now}.Review(ctx, about.Name, about.ID, pull, wanted, nil)
 	if err != nil {

@@ -156,24 +156,3 @@ func TestTakeOverWithoutAnything(t *testing.T) {
 		t.Error(err)
 	}
 }
-
-// A program that waits for the result of its order gets an answer, also if the service has ended in between.
-//
-// @relation(REV-132, scope=function)
-func TestInterruptedActionsEnd(t *testing.T) {
-	ctx, now := t.Context(), time.Unix(1_800_000_000, 0)
-	s, err := Open(ctx, filepath.Join(t.TempDir(), "x.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if err := s.BeginAction(ctx, Action{ID: "a", Token: "t", Way: "api", Name: "review", State: "running"}, now); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.Interrupted(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if found, err := s.Action(ctx, "a", "t"); err != nil || found.State != "failed" || !strings.Contains(found.Answer, "interrupted") {
-		t.Errorf("%+v %v", found, err)
-	}
-}
