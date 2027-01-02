@@ -126,7 +126,8 @@ def test_unknown_name():
 
 def test_go_modules_need_an_entry(tmp_path: Path) -> None:
     assert check_licenses.main(["go"]) == 0
-    (tmp_path / "go.sum").write_text("example.com/x v1.0.0 h1:a=\nexample.com/x v1.0.0/go.mod h1:b=\n")
-    found = set(check_licenses.go(tmp_path / "go.sum"))
-    assert found == {Component("example.com/x", "v1.0.0", None)}
+    (tmp_path / "go.mod").write_text("module example.com/own\n\ngo 1.27\n\nrequire example.com/x v1.0.0\n\nrequire (\n"
+                                     "\texample.com/y/v2 v2.1.0 // indirect\n)\n")
+    found = set(check_licenses.go(tmp_path / "go.mod"))
+    assert found == {Component("example.com/x", "v1.0.0", None), Component("example.com/y/v2", "v2.1.0", None)}
     assert not any(component.allowed for component in found)

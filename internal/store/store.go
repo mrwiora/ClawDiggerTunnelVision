@@ -1,0 +1,170 @@
+// Package store keeps everything that the coordinator remembers, in one SQLite file.
+//
+// Several workers can use it at the same time, also from several processes. What belongs together happens in one
+// transaction, so two of them never get the same job or the same rest of a limit.
+//
+// @relation(REV-021, scope=file)
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"time"
+
+	_ "modernc.org/sqlite" // the driver "sqlite", in Go alone
+)
+
+// Each entry leads from one version of the database to the next.
+var schemas = []string{`
+-- "number" is that of the repository on its platform, such as https://github.com, and never changes. Two platforms can
+-- use the same one. Somebody else can take over a name that has become free, and must not get what belongs to the
+-- earlier repository. Then that one has no name here any more.
+CREATE TABLE repositories (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    platform TEXT NOT NULL CHECK (platform <> ''),
+    number INTEGER NOT NULL CHECK (number > 0),
+    name TEXT NOT NULL,
+    key TEXT, -- the name in lower case, NULL: another repository has it now
+    first_seen INTEGER NOT NULL,
+    UNIQUE (platform, number),
+    UNIQUE (platform, key)
+) STRICT;
+-- Times are milliseconds since 1970, and money is in millionths of a dollar.
+CREATE TABLE jobs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    repository INTEGER NOT NULL REFERENCES repositories (id),
+    number INTEGER NOT NULL CHECK (number >= 0), -- 0: the whole repository
+    head TEXT NOT NULL,
+    requested INTEGER NOT NULL DEFAULT 0, -- by a person, so the same commit can be reviewed again
+    force INTEGER NOT NULL DEFAULT 0,
+    deep INTEGER NOT NULL DEFAULT 0,
+    payer TEXT NOT NULL DEFAULT '', -- whose own budget pays besides the limits, such as an access token. Empty: nobody's
+    state TEXT NOT NULL CHECK (state IN ('waiting', 'running', 'done', 'skipped', 'refused', 'superseded', 'failed')),
+    reason TEXT NOT NULL DEFAULT '',
+    created INTEGER NOT NULL,
+    queued INTEGER NOT NULL UNIQUE, -- counts up, also if a job waits again because its commit has come back
+    ready INTEGER NOT NULL,
+    -- Who works on it, and until when without a sign of life. "lease" counts up, so that a worker that was given up
+    -- cannot write anything any more.
+    lease INTEGER NOT NULL DEFAULT 0,
+    lease_until INTEGER NOT NULL DEFAULT 0,
+    crashes INTEGER NOT NULL DEFAULT 0,
+    estimate INTEGER NOT NULL DEFAULT 0 CHECK (estimate >= 0) -- of the whole review, 0: it has not begun
+) STRICT;
+-- The same state of a pull request is reviewed twice only on request.
+CREATE UNIQUE INDEX one_job_per_commit ON jobs (repository, number, head) WHERE requested = 0;
+CREATE INDEX open_jobs ON jobs (state, ready) WHERE state IN ('waiting', 'running');
+CREATE INDEX jobs_of_a_pull ON jobs (repository, number, state);
+CREATE TABLE answers (
+    job INTEGER NOT NULL REFERENCES jobs (id),
+    part INTEGER NOT NULL,
+    step INTEGER NOT NULL,
+    data BLOB NOT NULL,
+    PRIMARY KEY (job, part, step)
+) STRICT, WITHOUT ROWID;
+-- What requests to the model cost at most that are under way. Each belongs to a lease, because one of a worker that has
+-- lost its job can still be answered, and then costs money.
+CREATE TABLE requests (
+    job INTEGER NOT NULL REFERENCES jobs (id),
+    lease INTEGER NOT NULL,
+    at INTEGER NOT NULL,
+    most INTEGER NOT NULL CHECK (most > 0),
+    PRIMARY KEY (job, lease)
+) STRICT, WITHOUT ROWID;
+CREATE TABLE spending (
+    at INTEGER NOT NULL,
+    job INTEGER NOT NULL REFERENCES jobs (id),
+    model TEXT NOT NULL,
+    cost INTEGER NOT NULL CHECK (cost >= 0)
+) STRICT;
+CREATE INDEX spending_by_time ON spending (at, cost);
+CREATE INDEX spending_by_job ON spending (job, at, cost);
+CREATE INDEX jobs_of_a_payer ON jobs (payer) WHERE payer <> '';
+-- The windows that begin with the first request after the one before has ended. So nobody has to read all spending.
+CREATE TABLE windows (name TEXT PRIMARY KEY, began INTEGER NOT NULL, used INTEGER NOT NULL) STRICT;
+`}
+
+// Errors that callers can act on.
+var (
+	ErrLeaseLost = errors.New("another worker has this job now")
+	ErrUnknown   = errors.New("this does not exist")
+	ErrNewer     = errors.New("the database was written by a newer version")
+)
+
+// Store is safe for several goroutines.
+type Store struct{ db *sql.DB }
+
+// Open creates the file if there is none. Only its owner can read it.
+func Open(ctx context.Context, path string) (*Store, error) {
+	// First, because SQLite would create it with other rights, and gives its helper files the same ones.
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if err := file.Close(); err != nil {
+		return nil, err
+	}
+	// "immediate": a transaction gets the right to write at its begin, so what it has read stays true until its end.
+	options := url.Values{"_txlock": {"immediate"}, "_pragma": {"busy_timeout(20000)", "journal_mode(WAL)",
+		"foreign_keys(ON)", "synchronous(FULL)"}}
+	db, err := sql.Open("sqlite", (&url.URL{Scheme: "file", Opaque: url.PathEscape(path), RawQuery: options.Encode()}).String())
+	if err != nil {
+		return nil, err
+	}
+	s := &Store{db}
+	if err := s.write(ctx, migrate); err != nil {
+		return nil, errors.Join(fmt.Errorf("%s: %w", path, err), db.Close())
+	}
+	return s, nil
+}
+
+// Close ends all connections.
+func (s *Store) Close() error { return s.db.Close() }
+
+func migrate(ctx context.Context, tx *sql.Tx) error {
+	var version int
+	if err := tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
+		return err
+	}
+	if version > len(schemas) {
+		return ErrNewer
+	}
+	for _, schema := range schemas[version:] {
+		if _, err := tx.ExecContext(ctx, schema); err != nil {
+			return err
+		}
+	}
+	_, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", len(schemas)))
+	return err
+}
+
+// write does everything or nothing.
+func (s *Store) write(ctx context.Context, work func(context.Context, *sql.Tx) error) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	if err := work(ctx, tx); err != nil {
+		return errors.Join(err, tx.Rollback())
+	}
+	return tx.Commit()
+}
+
+// changed is an error if a statement did not change exactly one row.
+func changed(result sql.Result, err, none error) error {
+	if err != nil {
+		return err
+	}
+	if count, err := result.RowsAffected(); err != nil {
+		return err
+	} else if count != 1 {
+		return none
+	}
+	return nil
+}
+
+func millis(at time.Time) int64 { return at.UnixMilli() }
