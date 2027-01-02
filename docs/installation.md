@@ -448,10 +448,25 @@ limits. Switch on the [sign-in](#sign-in-on-the-web-page), and all the same neve
 address that is open to the internet. The page runs in a container of its own without the keys
 of the service, which can only read the database.
 
+The overview begins with one sentence: whether reviews run or wait, and how many things need a person.
+*Needs a person* lists them: blocking findings in the newest review of a pull request, failed reviews, results that could
+not be written to GitHub, missing permissions of the GitHub App, a second settings file without effect, and unknown settings.
+
+- **Only what is stored:** the page asks nobody. It does not know whether a pull request was merged or closed after its
+  review, so an entry about one disappears after 14 days at the latest. It also goes while a newer review is under way,
+  or once the blocking findings are settled on GitHub.
+- **Not in the list:** accounts that were refused at the sign-in only stand in the log of the web page.
+
+*Running now* shows the steps of a review. What is done is solid, what is still to come is dashed. On the page of a
+review, you can choose findings by severity, and read the reviewer's guide if there is one.
+
+The page follows the light or dark setting of your system. *Auto*, *Light* and *Dark* in the menu change that for this
+browser. A cookie without personal data keeps the choice.
+
 The links in the upper right corner lead to ClawDigger's own repository. For the number of stars
 the container asks GitHub at most every six hours; without access to the internet it is left out.
 
-Below the name stands the version that runs, and whether a newer one exists, with a link to its
+At the end of the menu stands the version that runs, and whether a newer one exists, with a link to its
 release notes. The container asks GitHub for that at most once an hour. The page does not install
 anything, see *Update* under [Good to know](#good-to-know). The page for signing in does not show the version.
 
@@ -468,7 +483,7 @@ ordered before this was recorded stand there as *not recorded*.
 for the Batch API. It does the same as `@clawdigger review`:
 the limits still hold, and a review in the Batch API goes on without it, at the full price.
 
-Under *Details* you can also **pause** a repository:
+Under *Repositories* and under *Details* you can also **pause** a repository:
 
 - Nothing new is reviewed. A review that has begun is still finished and written.
 - A new pull request gets a comment that says so once, and so does every command.
@@ -488,9 +503,9 @@ Install the GitHub App in another repository, and it appears under *Repositories
 at the latest after ten minutes or at once with *Update the list*. It is **not activated** at first:
 the service reviews nothing there, writes nothing and costs nothing. On the page you choose:
 
-- **Activate:** as if the repository stood under `repositories` and `publish` in `clawdigger.yml`.
-- **Activate, but write nothing on GitHub** (under *Details*): the results only stand on the page.
-- **Deactivate:** ends both. A review that has begun is still finished, but not written any more.
+- **Activate, write to GitHub:** as if the repository stood under `repositories` and `publish` in `clawdigger.yml`.
+- **Activate quietly:** the results only stand on the page, and nothing is written on GitHub.
+- **Deactivate** (under *Details*): ends both. A review that has begun is still finished, but not written any more.
 
 It takes effect within about a minute, without a restart. Pull requests that are open at that time
 are only reviewed after a command. The repositories in `clawdigger.yml` stay active as before, the

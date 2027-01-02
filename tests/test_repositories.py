@@ -442,7 +442,7 @@ def control(site: Site) -> Control:  # noqa: F811
 def test_activate_and_deactivate_on_the_page(site: Site, control: Control) -> None:  # noqa: F811
     """@relation(REV-086, scope=function)"""
     _, page = site.get("/repositories")
-    assert page.count("not activated") == 1
+    assert page.count("Not activated") == 1
     assert page.index("a/b") < page.index("c/d")
     _, page = site.get("/repositories/c/d")
     assert "The service does nothing here." in page
@@ -450,7 +450,7 @@ def test_activate_and_deactivate_on_the_page(site: Site, control: Control) -> No
     assert [site.send(f"action={name}", "/repositories/c/d") for name in ("pause", "deep", "deactivate")] == [400] * 3
     assert site.send("action=activate", "/repositories/c/d") == 303
     assert control.activated() == {"c/d": PUBLISH}
-    assert "not activated" not in site.get("/repositories")[1]
+    assert "Not activated" not in site.get("/repositories")[1]
     _, page = site.get("/repositories/c/d")
     assert 'value="deactivate"' in page
     assert "Whole repository" in page

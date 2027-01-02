@@ -17,7 +17,7 @@ from http import HTTPStatus
 from importlib.resources import files
 from pathlib import Path
 from typing import Annotated
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, urlsplit
 
 from fastapi import APIRouter, Depends, FastAPI, Request
 from fastapi.responses import (
@@ -49,7 +49,7 @@ from clawdigger.logs import in_one_line
 from clawdigger.settings import Settings
 from clawdigger.signin import SignIn, SignInError
 from clawdigger.store import UNUSABLE, Store, StoreError
-from clawdigger.web import TOKENS, Frame, Page, known_host
+from clawdigger.web import THEME, THEMES, TOKENS, Frame, Page, known_host
 
 log = logging.getLogger("clawdigger")
 
@@ -60,6 +60,8 @@ LOOK = 1.0
 AT_LEAST = 30.0
 MAX_BODY = 50_000  # bytes, a form can name many repositories
 PATIENCE = 20  # seconds for the body of a form
+_THEME_COOKIE = "clawdigger-theme"
+_YEAR = 365 * 24 * 3600
 
 _HEADERS = {
     "Content-Security-Policy": "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; "
@@ -177,7 +179,7 @@ def _sign_in(found: FastAPI, ways: SignIn, stars: Callable[[], int | None]) -> N
     """@relation(REV-057, scope=function)"""
 
     def form(request: Request, error: SignInError | None = None) -> Response:
-        return _html(Frame(_language(request), stars=stars()).sign_in(ways, error),
+        return _html(Frame(_language(request), stars=stars(), theme=_theme(request)).sign_in(ways, error),
                      HTTPStatus.FORBIDDEN if error else HTTPStatus.OK)
 
     @found.get("/sign-in")
@@ -193,9 +195,7 @@ def _sign_in(found: FastAPI, ways: SignIn, stars: Callable[[], int | None]) -> N
                 token = ways.by_password(name, password)
             except SignInError as error:
                 return form(request, error)
-            # The browser says itself how it reaches the page, also behind a reverse proxy.
-            encrypted = request.headers["origin"].lower().startswith("https://")
-            return _go("/", signin.cookie(signin.SESSION, token, signin.LIFETIME, encrypted))
+            return _go("/", signin.cookie(signin.SESSION, token, signin.LIFETIME, _is_encrypted(request)))
 
     if github := ways.github:
         encrypted = ways.address.startswith("https://")
@@ -234,6 +234,7 @@ class _Inside:
         for path, change in (
             ("/sign-out", self.sign_out), ("/repositories", self.search), ("/repositories/{owner}/{name}", self.order),
             ("/jobs/{job}", self.start), (TOKENS, self.create_token), (f"{TOKENS}/{{token}}", self.change_token),
+            (THEME, self.change_theme),
             ("/{path:path}", self.nothing),
         ):
             router.add_api_route(path, change, methods=["POST"])
@@ -245,7 +246,7 @@ class _Inside:
             store = Store.reading(self._database)
             try:
                 page = Page(self._settings, store, _language(request), self._clock(), self._creator(request), self._stars(),
-                            self._newest())
+                            self._newest(), _theme(request))
                 body = content(page)
                 return _html(body, status) if body else _html(page.missing(), HTTPStatus.NOT_FOUND)
             finally:
@@ -268,12 +269,12 @@ class _Inside:
         known = self._known(owner, name)
         return self._show(request, lambda page: page.repository(known, _number(before)) if known else None)
 
-    def consumption(self, request: Request) -> Response:
-        return self._show(request, Page.consumption)
+    def consumption(self, request: Request, by: str = "") -> Response:
+        return self._show(request, lambda page: page.consumption(by))
 
-    def job(self, request: Request, job: str) -> Response:
+    def job(self, request: Request, job: str, show: str = "") -> Response:
         number = _number(job)
-        return self._show(request, lambda page: None if number is None else page.job(number))
+        return self._show(request, lambda page: None if number is None else page.job(number, show))
 
     def tokens(self, request: Request) -> Response:
         return self._show(request, Page.tokens)
@@ -320,6 +321,14 @@ class _Inside:
     def sign_out(self, request: Request) -> Response:
         self._ways.end(_cookie(request, signin.SESSION))
         return _go("/")
+
+    def change_theme(self, request: Request, body: Body) -> Response:
+        """Kept only in the browser, and only as one of three words. @relation(REV-952, scope=function)"""
+        fields = _fields(body)
+        theme = fields.get("theme", [""])[0]
+        if fields != {"theme": [theme]} or theme not in THEMES:
+            return _unknown()
+        return _go(_page_of(request), signin.cookie(_THEME_COOKIE, theme, _YEAR, _is_encrypted(request)))
 
     def nothing(self) -> Response:
         return _plain(HTTPStatus.NOT_FOUND, "This page does not exist.")
@@ -477,6 +486,27 @@ def _person(ways: SignIn, request: Request) -> str:
 
 def _language(request: Request) -> str:
     return "de" if web.is_german(request.headers.get("accept-language", "")) else "en"
+
+
+def _theme(request: Request) -> str:
+    """What the browser sends can be anything, so the page only takes one of its own words."""
+    chosen = _cookie(request, _THEME_COOKIE)
+    return chosen if chosen in THEMES else THEMES[0]
+
+
+def _is_encrypted(request: Request) -> bool:
+    """Of a form. The browser says itself how it reaches the page, also behind a reverse proxy."""
+    return request.headers["origin"].lower().startswith("https://")
+
+
+def _page_of(request: Request) -> str:
+    """The page that a form is from, or the first one. Only its path counts, and never one that leads to another site."""
+    try:
+        where = urlsplit(request.headers.get("referer", ""))
+    except ValueError:
+        return "/"
+    path = where.path + (f"?{where.query}" if where.query else "")
+    return path if re.fullmatch(r"/(?!/)[!-\[\]-~]*", path) else "/"
 
 
 def _html(text: str, status: HTTPStatus) -> Response:

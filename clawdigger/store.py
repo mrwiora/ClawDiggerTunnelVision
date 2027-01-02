@@ -277,6 +277,12 @@ class Run:
     dollars: float
 
 
+#: Reason of a job that ended because its pull request was merged or closed.
+CLOSED = "the pull request is closed"
+
+#: Reason of a job whose batch is not finished yet. Every other reason of a job in batches is a real one.
+IN_BATCH = "waits for the Batch API"
+
 #: Reason of a job that waits until its pull request has no merge conflict any more.
 CONFLICT = "merge conflict with the target branch"
 
@@ -540,6 +546,37 @@ class Store:
             "AND number = COALESCE(:pull, number) ORDER BY jobs.id DESC LIMIT :limit",
             {"before": before or 2**62, "among": None if among is None else json.dumps(list(among)), "pull": pull,
              "limit": limit}).fetchall()
+
+    def newest(self, since: float) -> list[sqlite3.Row]:
+        """The newest job of every pull request and whole repository, with what its newest review says, if one of both
+        is from ``since`` or later. The newest job comes first.
+
+        ``review`` is the job of that review. ``written`` is the result as it stands in the pull request, or empty, and
+        ``pending`` the number of findings that are open there.
+
+        @relation(REV-950, scope=function)
+        """
+        return self._db.execute(
+            "SELECT last.id, last.repository, last.number, last.title, last.state, last.reason, review.job AS review, "
+            "json_extract(review.data, '$.verdict') AS verdict, posts.state AS post, posts.reason AS post_reason, "
+            "posts.verdict AS written, pending, whole_reviews.refused FROM (SELECT MAX(jobs.id) AS job, MAX(reviews.job) AS review "
+            "FROM jobs LEFT JOIN reviews ON reviews.job = jobs.id GROUP BY repository, number) AS newest "
+            "JOIN jobs AS last ON last.id = newest.job LEFT JOIN reviews AS review ON review.job = newest.review "
+            "LEFT JOIN posts ON posts.job = newest.review LEFT JOIN whole_reviews ON whole_reviews.job = newest.review "
+            "WHERE MAX(last.created, COALESCE(review.at, 0)) >= ? ORDER BY last.id DESC", (since,)).fetchall()
+
+    def levels(self, jobs: Collection[int]) -> dict[int, dict[str, int]]:
+        """How many findings of which severity the reviews of these jobs have. Remarks count as ``clean_code``.
+
+        @relation(REV-953, scope=function)
+        """
+        found: dict[int, dict[str, int]] = {}
+        for row in self._db.execute(
+                "SELECT job, IIF(json_extract(finding.value, '$.kind') = 'defect', json_extract(finding.value, '$.severity'), "
+                "'clean_code') AS level, COUNT(*) AS count FROM reviews, json_each(data, '$.findings') AS finding "
+                "WHERE job IN (SELECT value FROM json_each(?)) GROUP BY job, level", (json.dumps(list(jobs)),)):
+            found.setdefault(row["job"], {})[row["level"]] = row["count"]
+        return found
 
     def next_job(self, now: float) -> Job | None:
         """Takes the oldest job that is ready and marks it as running. Whole repositories come after pull requests."""
@@ -1076,6 +1113,11 @@ class Store:
             "INSERT INTO progress VALUES (?, ?) ON CONFLICT (job) DO UPDATE SET data = excluded.data "
             "WHERE json_extract(data, '$.steps') <> json_extract(excluded.data, '$.steps') "
             "OR json_extract(data, '$.done') <= json_extract(excluded.data, '$.done')", (job.id, json.dumps(vars(progress))))
+
+    def progress(self, job: Job) -> Progress | None:
+        """How far the review of this job is, ``None`` if it has not begun. @relation(REV-951, scope=function)"""
+        row = self._db.execute("SELECT data FROM progress WHERE job = ?", (job.id,)).fetchone()
+        return Progress(**json.loads(row["data"])) if row else None
 
     def keep_check(self, job: int, run: int, shown: str) -> None:
         self._db.execute("INSERT OR REPLACE INTO checks VALUES (?, ?, ?)", (job, run, shown))

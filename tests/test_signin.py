@@ -107,7 +107,7 @@ def test_password_and_sign_out(site: Site, caplog: pytest.LogCaptureFixture) -> 
     session = site.cookie.split(";")[0]
     status, page = site.ask("GET", "/", cookie=session)
     assert status == 200
-    assert 'action="/sign-out"><span class="quiet">mole</span>' in page
+    assert 'action="/sign-out"><span>Signed in as mole</span>' in page
     assert site.ask("GET", "/sign-in", cookie=session)[0] == 303
     assert site.ask("POST", "/repositories/a/b", "action=pause", session)[0] == 303
     assert len(list(site.control.iterdir())) == 1

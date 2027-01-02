@@ -356,13 +356,15 @@ def file_remarks(data: Mapping[str, Any], job: int, visible: Mapping[str, set[in
     return remarks
 
 
-_SIGNS = {"Changes recommended": "🔴", "Only small remarks": "🟡", "No open findings": "🟢"}
+#: The result as long as a finding that blocks is open.
+RECOMMENDED = "Changes recommended"
+_SIGNS = {RECOMMENDED: "🔴", "Only small remarks": "🟡", "No open findings": "🟢"}
 
 
 def result(pending: list[Entry]) -> str:
     """The result in one of the texts from ``_SIGNS``."""
     if _blocking(entry.found for entry in pending):
-        return "Changes recommended"
+        return RECOMMENDED
     return "Only small remarks" if pending else "No open findings"
 
 
@@ -444,7 +446,7 @@ def check(row: Mapping[str, Any], t: Texts, now: float, command: str) -> Check |
     if state == "failed":
         return Check("completed", "neutral", t("The review failed"), log)
     if row["verdict"]:
-        conclusion = "neutral" if row["verdict"] == "Changes recommended" else "success"
+        conclusion = "neutral" if row["verdict"] == RECOMMENDED else "success"
         summary = f"{t('Open findings: {}', row['pending'])}. {t('This is only a hint, not an approval.')}"
         return Check("completed", conclusion, t(row["verdict"]), "\n\n".join(filter(None, (summary, _candidates(row, t)))))
     if post == "waiting":

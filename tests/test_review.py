@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 import shutil
 import subprocess
 import sys
@@ -14,6 +13,7 @@ from typing import Self
 
 import anthropic
 import pytest
+from programs import missing
 
 from clawdigger import analysers, cli, output, usages
 from clawdigger.provider import Answer, AnthropicProvider, ProviderError, Tool, Usage
@@ -23,11 +23,8 @@ from clawdigger.snapshot import Snapshot, SnapshotError
 
 
 def needs(program: str) -> None:
-    """Skips the test without the program, but not where all of them have to be there (CI)."""
     if not shutil.which(program):
-        if os.environ.get("CLAWDIGGER_TEST_ALL_ANALYSERS"):
-            pytest.fail(f"{program} is not installed")
-        pytest.skip(f"{program} is not installed")
+        missing(f"{program} is not installed")
 
 
 def git(repo: Path, *args: str) -> str:

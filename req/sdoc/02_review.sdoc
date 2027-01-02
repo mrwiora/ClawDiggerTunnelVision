@@ -2969,3 +2969,95 @@ Kommentar: [Claude] Aus einem Vorschlag von Claude abgeleitet, den the78mole am 
 RELATIONS:
 - TYPE: Parent
   VALUE: REV-052
+
+[REQUIREMENT]
+MID: 20b47dcd8c97ac5a6e605bbe25f0e43c
+UID: REV-950
+STATUS: Verified
+STAGE: Base
+TITLE: What needs a person
+STATEMENT: >>>
+The overview of the web page must say in one sentence whether reviews run or wait and how many things need a person, and must list these things. They are blocking findings in the newest review of a pull request, failed reviews, results that could not be written to GitHub, missing permissions or installations of the GitHub App, second settings files without effect, and unknown settings. The list must only name what the service has stored.
+<<<
+COMMENT: >>>
+[Claude] Derived from a request by mrwiora on 01.01.2027. Nothing stored says whether a pull request was merged or closed after its review, so entries about pull requests end after 14 days.
+<<<
+COMMENT: >>>
+[DE] Was einen Menschen braucht
+
+Aussage: Die Übersicht der Webseite muss in einem Satz sagen, ob Reviews laufen oder warten und wie viele Dinge einen Menschen brauchen, und sie muss diese Dinge auflisten. Das sind blockierende Befunde im neuesten Review eines Pull Requests, fehlgeschlagene Reviews, Ergebnisse, die sich nicht auf GitHub schreiben ließen, fehlende Rechte oder Installationen der GitHub App, zweite Dateien mit Einstellungen ohne Wirkung und unbekannte Einstellungen. Die Liste darf nur nennen, was der Dienst gespeichert hat.
+
+Kommentar: [Claude] Aus einem Wunsch von mrwiora vom 01.01.2027 abgeleitet. Nichts Gespeichertes sagt, ob ein Pull Request nach seinem Review gemergt oder geschlossen wurde, darum enden Einträge zu Pull Requests nach 14 Tagen.
+<<<
+RELATIONS:
+- TYPE: Parent
+  VALUE: REV-040
+
+[REQUIREMENT]
+MID: e975d34ba2ba994773e0d34bd1b0cbb4
+UID: REV-951
+STATUS: Verified
+STAGE: Base
+TITLE: Progress and guide on the web page
+STATEMENT: >>>
+The web page must show the steps of a running review, with which are done and which one runs, and the finished parts of a running review of a whole repository. On the page of a finished review, it must show the reviewer's guide if there is one.
+<<<
+COMMENT: >>>
+[Claude] Derived from a request by mrwiora on 01.01.2027.
+<<<
+COMMENT: >>>
+[DE] Fortschritt und Guide auf der Webseite
+
+Aussage: Die Webseite muss die Schritte eines laufenden Reviews zeigen, mit den erledigten und dem laufenden, und die fertigen Teile eines laufenden Reviews eines ganzen Repositorys. Auf der Seite eines fertigen Reviews muss sie den Reviewer's Guide zeigen, falls es einen gibt.
+
+Kommentar: [Claude] Aus einem Wunsch von mrwiora vom 01.01.2027 abgeleitet.
+<<<
+RELATIONS:
+- TYPE: Parent
+  VALUE: REV-056
+
+[REQUIREMENT]
+MID: 6b3da8d544eb85c8f6f501735ca570b8
+UID: REV-952
+STATUS: Verified
+STAGE: Base
+TITLE: Light and dark web page
+STATEMENT: >>>
+The web page must follow the light or dark setting of the system, and a person must be able to choose one of both instead. The choice must only be kept in the browser and must work without scripts.
+<<<
+COMMENT: >>>
+[Claude] Derived from a request by mrwiora on 01.01.2027.
+<<<
+COMMENT: >>>
+[DE] Helle und dunkle Webseite
+
+Aussage: Die Webseite muss der hellen oder dunklen Einstellung des Systems folgen, und ein Mensch muss stattdessen eine von beiden wählen können. Die Wahl darf nur im Browser gespeichert sein und muss ohne Skripte funktionieren.
+
+Kommentar: [Claude] Aus einem Wunsch von mrwiora vom 01.01.2027 abgeleitet.
+<<<
+RELATIONS:
+- TYPE: Parent
+  VALUE: REV-040
+
+[REQUIREMENT]
+MID: a80d5a275fcf160616cc600c99891bdc
+UID: REV-953
+STATUS: Verified
+STAGE: Base
+TITLE: Severity without colour on the web page
+STATEMENT: >>>
+The web page must show the severity of every finding in words, and no statement may depend on a colour alone. The page of a review must be able to show only the findings of one severity, also without scripts.
+<<<
+COMMENT: >>>
+[Claude] Derived from a request by mrwiora on 01.01.2027.
+<<<
+COMMENT: >>>
+[DE] Schweregrad ohne Farbe auf der Webseite
+
+Aussage: Die Webseite muss den Schweregrad jedes Befunds in Worten zeigen, und keine Aussage darf nur an einer Farbe hängen. Die Seite eines Reviews muss nur die Befunde eines Schweregrads zeigen können, auch ohne Skripte.
+
+Kommentar: [Claude] Aus einem Wunsch von mrwiora vom 01.01.2027 abgeleitet.
+<<<
+RELATIONS:
+- TYPE: Parent
+  VALUE: REV-040
