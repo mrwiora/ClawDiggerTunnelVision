@@ -3,6 +3,7 @@ package run
 import (
 	"bytes"
 	"errors"
+	"os"
 	"strings"
 	"testing"
 )
@@ -15,5 +16,17 @@ func TestNoTextLooksLikeAnEntryOfItsOwn(t *testing.T) {
 		if strings.ContainsAny(text, "\n\r\x1b\u2028") || strings.Contains(text, `x" `) {
 			t.Errorf("%q", text)
 		}
+	}
+}
+
+func TestBugBecomesAnError(t *testing.T) {
+	if err := Safely("x", func() error { panic("secret") }, "job", 5); err == nil || err.Error() != "a bug in the x, the log of the service says where" {
+		t.Error(err)
+	}
+	if err := Safely("x", func() error { return os.ErrNotExist }); !errors.Is(err, os.ErrNotExist) {
+		t.Error(err)
+	}
+	if err := Safely("x", func() error { return nil }); err != nil {
+		t.Error(err)
 	}
 }

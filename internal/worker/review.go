@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net"
 	"slices"
 	"time"
 
@@ -373,13 +372,11 @@ func (r *review) session(ctx context.Context, repository *mirror.Repository, tas
 	task.Pack = size
 	within, cancel := context.WithTimeout(ctx, longest)
 	defer cancel()
-	connection, err := (&net.Dialer{}).DialContext(within, "unix", r.socket)
-	if err != nil {
-		if within.Err() != nil {
-			return nil, err
-		}
-		// Such as during its restart. That is no failure of this review, and another worker can take it.
-		return nil, &engine.Pause{Until: r.worker.Now().Add(time.Minute), Reason: "the sandbox for reviews does not answer: " + err.Error()}
+	connection, err := r.worker.dial(within, r.socket)
+	if errors.Is(err, errDown) { // such as during its restart. That is no failure of this review, and another worker can take it
+		return nil, &engine.Pause{Until: r.worker.Now().Add(idle), Reason: errDown.Error()}
+	} else if err != nil {
+		return nil, err
 	}
 	return engine.Run(within, connection, task, pack, engine.Policy{Model: r.kept.Model, Effort: r.settings.Effort, Hour: task.CacheHour}, r)
 }

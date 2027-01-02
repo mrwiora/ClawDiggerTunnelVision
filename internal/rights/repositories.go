@@ -92,15 +92,15 @@ func (r Repositories) Access(ctx context.Context, name string) (control.Access, 
 	return control.Ending, nil
 }
 
-// Ending are those that somebody has deactivated, and where something that has begun is not finished. Only those where the
-// service could write are of interest.
+// Ending are those that somebody has deactivated, and where something that has begun is not finished. What a person
+// has chosen since then does not matter: entries among the checks can still be open from before.
 func (r Repositories) Ending(ctx context.Context) (found []store.Known, err error) {
 	all, err := r.store.AllKnown(ctx, r.platform)
 	if err != nil {
 		return nil, err
 	}
 	for _, one := range all {
-		if one.Ended.IsZero() || one.Choice != store.Publish || r.IsFixed(one.Name) {
+		if one.Ended.IsZero() || r.IsFixed(one.Name) {
 			continue
 		}
 		if busy, err := r.store.IsBusy(ctx, one.ID); err != nil {

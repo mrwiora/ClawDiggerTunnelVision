@@ -1113,3 +1113,31 @@ func TestReviewOfACommitThatComesBackIsTheNewest(t *testing.T) {
 		t.Errorf("%+v", written)
 	}
 }
+
+func TestWhereAReviewComesFrom(t *testing.T) {
+	s, _ := filled(t)
+	var jobs []int64
+	for _, head := range []string{"one", "two"} {
+		job, _, err := s.Add(ctx, Order{Repository: 1, Number: 77, Head: head, Ready: start}, start)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := s.WhereFrom(ctx, job); !errors.Is(err, ErrUnknown) {
+			t.Error("there is no review yet", err)
+		}
+		for held := claim(t, s, start); ; held = claim(t, s, start) {
+			if held.Job == job {
+				if err := s.KeepReview(ctx, held.Lease, Review{Data: []byte("{}"), Settings: []byte("{}")}, true, start); err != nil {
+					t.Fatal(err)
+				}
+				break
+			}
+		}
+		jobs = append(jobs, job)
+	}
+	for i, job := range jobs {
+		if name, hasNewer, err := s.WhereFrom(ctx, job); name == "" || hasNewer != (i == 0) || err != nil {
+			t.Error(i, name, hasNewer, err)
+		}
+	}
+}
