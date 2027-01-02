@@ -95,6 +95,7 @@ REPOSITORIES = [
     "requirements: {scope: {min_share: 101}}\n", "requirements: {scope: {max_uids: 0}}\n", "requirements: {scope: {depth: 1, min_block: 2}}\n",
     "requirements: {status: {}}\n", "requirements: {status: {enabled: true}}\n", "requirements: {status: {agreed: [draft, Ready]}}\n",
     "requirements: {status: {proposed: [], verified: [Done]}}\n", "requirements: {status: {proposed: [a], agreed: [A]}}\n",
+    "requirements: {status: {proposed: [Groß], agreed: [GROSS]}}\n", "requirements: {status: {agreed: [Veriﬁed]}}\n",
     "requirements: {status: {proposed: [a, A]}}\n", "requirements: {status: {later: [x], enabled: true}}\n", "requirements: {status: true}\n",
 ]
 

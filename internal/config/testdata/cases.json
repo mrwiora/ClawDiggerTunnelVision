@@ -15705,6 +15705,102 @@
    "text": "requirements: {status: {proposed: [a], agreed: [A]}}\n"
   },
   {
+   "error": ".clawdigger.yml, line 1: the status 'gross' is listed twice",
+   "text": "requirements: {status: {proposed: [Groß], agreed: [GROSS]}}\n"
+  },
+  {
+   "settings": {
+    "after_push": true,
+    "approve": false,
+    "batch": [
+     "outside"
+    ],
+    "check_scope": false,
+    "check_status": false,
+    "clean_code": true,
+    "effort": "medium",
+    "enabled": true,
+    "ignore": [
+     "**/*.lock",
+     "**/package-lock.json",
+     "**/npm-shrinkwrap.json",
+     "**/pnpm-lock.yaml",
+     "**/go.sum",
+     "**/gradle.lockfile",
+     "**/.terraform.lock.hcl",
+     "**/packages.lock.json",
+     "**/Package.resolved",
+     "**/*.min.js",
+     "**/*.min.css",
+     "**/*.map"
+    ],
+    "language": "English",
+    "model": "claude-sonnet-5-6",
+    "need_parent": null,
+    "not_approved": [
+     ".github/**",
+     "CODEOWNERS",
+     "docs/CODEOWNERS",
+     ".clawdigger.yml",
+     ".clawdigger/**",
+     "**/migrations/**",
+     "**/*.sql",
+     "**/*.tf"
+    ],
+    "only_people_approve": false,
+    "overruled": "",
+    "own_rules": [],
+    "principles": [
+     "DRY",
+     "KISS",
+     "BOO",
+     "FCOI",
+     "IOSP",
+     "RCA",
+     "SLA",
+     "SRP",
+     "SOC",
+     "SCC",
+     "ISP",
+     "DIP",
+     "LSP",
+     "POLA",
+     "IHP",
+     "OCP",
+     "TDA",
+     "LOD",
+     "IRD",
+     "YAGNI",
+     "COMP"
+    ],
+    "rules": [
+     "openssf"
+    ],
+    "scope_limits": {
+     "long_function": 40,
+     "max_places": 5,
+     "max_uids": 3,
+     "min_block": 5,
+     "min_share": 80
+    },
+    "status_names": {
+     "agreed": [
+      "Veriﬁed"
+     ],
+     "implemented": [
+      "Implemented"
+     ],
+     "proposed": [
+      "Proposed",
+      "Draft"
+     ],
+     "verified": []
+    },
+    "unknown": []
+   },
+   "text": "requirements: {status: {agreed: [Veriﬁed]}}\n"
+  },
+  {
    "error": ".clawdigger.yml, line 1: the status 'a' is listed twice",
    "text": "requirements: {status: {proposed: [a, A]}}\n"
   },
