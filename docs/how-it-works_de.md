@@ -29,6 +29,7 @@ deploy/install.sh
    - Sollen Reviews in die Pull Requests geschrieben werden oder nur auf der Webseite stehen?
    - Welches Passwort soll die Webseite haben? Der Benutzername ist `admin`.
    - Wie lautet dein API-Schlüssel für Claude? Beim Tippen siehst du ihn nicht.
+   - Soll es auch für andere Konten arbeiten, etwa deine Organisationen? Wenn nicht, drücke nur Enter.
    - Soll es die GitHub App jetzt anlegen, oder hast du schon eine? Bei einer neuen: Darf ClawDigger auch seine eigenen
      Unterhaltungen schließen, sobald ein Befund behoben ist? Im Zweifel sag Nein.
 3. **Es legt mit dir die GitHub App an.** Der nächste Abschnitt zeigt die Klicks.
@@ -50,8 +51,10 @@ Pull Requests geschrieben werden, startet der Kommentar `@clawdigger review` tro
 
 Auf diesen Schritt wartet das Skript etwa zehn Minuten. Brauchst du länger, rufe danach `deploy/install.sh check` auf.
 
-Hast du schon eine App, gibst du stattdessen ihre App ID und den Pfad ihrer Schlüsseldatei ein. Das brauchst du auch, wenn
-deine Repositorys zu mehreren Konten gehören, denn die neue App funktioniert nur für eines.
+Hast du schon eine App, gibst du stattdessen ihre App ID und den Pfad ihrer Schlüsseldatei ein.
+
+**Mehrere Konten:** Dann ist die neue App öffentlich, denn sonst lässt GitHub andere Konten sie nicht installieren. Installiere
+sie in jedem davon. Auch Fremde können sie installieren, aber ClawDigger [tut für sie nichts](installation_de.md#mehrere-konten).
 
 ## Warum eine GitHub App?
 
@@ -169,6 +172,7 @@ deploy/install.sh          # nach einer Änderung noch einmal, baut und startet 
 deploy/install.sh check    # prüft Schlüssel und Rechte, kostet nichts
 deploy/install.sh keys     # einen anderen API-Schlüssel für Claude eingeben
 deploy/install.sh limits   # die Limits für die Kosten ändern
+deploy/install.sh accounts # auch für andere Konten arbeiten, etwa eine Organisation
 deploy/install.sh app      # die GitHub App neu anlegen oder eine andere nutzen
 ```
 

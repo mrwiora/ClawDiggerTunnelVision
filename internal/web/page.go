@@ -49,6 +49,7 @@ var (
 	all    = template.Must(template.New("").Funcs(template.FuncMap{
 		"mark": mark, "layers": layers, "partsBar": partsBar, "name": nameOf, "address": addressOf, "code": code, "words": words,
 		"lines":  func(lines []string) string { return strings.Join(lines, "\n") },
+		"list":   func(names []string) string { return strings.Join(names, ", ") },
 		"short":  func(commit string) string { return commit[:min(len(commit), 12)] },
 		"sub":    func(a, b int) int { return a - b },
 		"blocks": publish.Blocks,

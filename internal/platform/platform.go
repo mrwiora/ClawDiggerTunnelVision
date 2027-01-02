@@ -33,6 +33,13 @@ type Installed struct {
 	Branch string // the default one
 }
 
+// Listing of the repositories to which this service has access.
+type Listing struct {
+	Found  []Installed
+	Failed []string // accounts of which some may be missing in Found
+	Others []string // accounts that gave access, but that the settings do not name
+}
+
 // Access is how git reads a repository.
 type Access struct {
 	Address string `json:"address"`

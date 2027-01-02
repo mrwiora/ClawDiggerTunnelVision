@@ -44,7 +44,7 @@ type App struct {
 type Form struct {
 	url, api, owner, self string
 	organization          bool
-	closes                bool
+	closes, public        bool
 	state                 string
 	client                *http.Client
 	done                  chan App
@@ -57,12 +57,12 @@ var (
 )
 
 // New prepares the form. url is the address of GitHub, self that of this form in the browser. With closes, the app
-// may also close its conversations.
-func New(ctx context.Context, url, api, owner, self string, closes bool) (*Form, error) {
+// may also close its conversations. Only a public one can be installed by other accounts than owner.
+func New(ctx context.Context, url, api, owner, self string, closes, public bool) (*Form, error) {
 	if !validOwner.MatchString(owner) {
 		return nil, fmt.Errorf("%q is no account of GitHub", owner)
 	}
-	f := &Form{url: url, api: api, owner: owner, self: self, closes: closes, state: rand.Text(), done: make(chan App, 1),
+	f := &Form{url: url, api: api, owner: owner, self: self, closes: closes, public: public, state: rand.Text(), done: make(chan App, 1),
 		client: &http.Client{Timeout: 30 * time.Second,
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 	var account struct{ Type string }
@@ -98,7 +98,7 @@ func (f *Form) Handler() http.Handler {
 func (f *Form) manifest() (string, error) {
 	name := "clawdigger-" + strings.ToLower(f.owner)
 	text, err := json.Marshal(map[string]any{
-		"name": name[:min(len(name), maxName)], "url": homepage, "redirect_url": f.self + created, "public": false,
+		"name": name[:min(len(name), maxName)], "url": homepage, "redirect_url": f.self + created, "public": f.public,
 		"description": "Reviews pull requests. Self-hosted.", "default_permissions": broker.Rights(f.closes), "default_events": []string{},
 	})
 	return string(text), err
@@ -109,6 +109,8 @@ var page = template.Must(template.New("").Parse(`<!DOCTYPE html><html lang="en">
 <h1>Create the GitHub App</h1>
 <p>GitHub asks for a name, and everything else is filled in. The app belongs to <b>{{.Owner}}</b> and gets these rights:</p>
 <ul>{{range $name, $level := .Rights}}<li>{{$name}}: {{$level}}</li>{{end}}</ul>
+{{if .Public}}<p>It is public, because it should also work for other accounts. So everybody can install it, but ClawDigger only works for
+the accounts in your settings.</p>{{end}}
 <p>After that, GitHub asks where to install it. Choose <b>Only select repositories</b>.</p>
 <form action="{{.Action}}" method="post"><input type="hidden" name="manifest" value="{{.Manifest}}">
 <button>Continue to GitHub</button></form></html>`))
@@ -124,7 +126,7 @@ func (f *Form) show(w http.ResponseWriter, _ *http.Request) {
 		action = f.url + "/organizations/" + f.owner + "/settings/apps/new?state=" + f.state
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_ = page.Execute(w, map[string]any{"Owner": f.owner, "Rights": broker.Rights(f.closes), "Action": action, "Manifest": manifest})
+	_ = page.Execute(w, map[string]any{"Owner": f.owner, "Rights": broker.Rights(f.closes), "Action": action, "Manifest": manifest, "Public": f.public})
 }
 
 func (f *Form) finish(w http.ResponseWriter, r *http.Request) {
@@ -161,7 +163,7 @@ func (f *Form) take(ctx context.Context, code string) (App, error) {
 	if answer.ID <= 0 || !validSlug.MatchString(answer.Slug) {
 		return App{}, errors.New("GitHub gave no usable answer")
 	}
-	if _, err := github.New(f.url, answer.ID, answer.PEM); err != nil {
+	if _, err := github.New(f.url, answer.ID, answer.PEM, nil); err != nil {
 		return App{}, err
 	}
 	for right, level := range broker.Rights(f.closes) {

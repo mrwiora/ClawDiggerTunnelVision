@@ -22,7 +22,7 @@ import (
 type Keyring interface {
 	Token(ctx context.Context, repository, purpose string) (string, error)
 	Name(ctx context.Context) (string, error)
-	Repositories(ctx context.Context) ([]platform.Installed, error)
+	Repositories(ctx context.Context) (platform.Listing, error)
 }
 
 // needs of the service, and which permission of the GitHub App each has.
@@ -131,13 +131,28 @@ func Check(ctx context.Context, settings config.Settings, keys Keyring, model *c
 		say("note:     it is not known where else the app is installed: %v", err)
 	} else {
 		more := 0
-		for _, one := range found {
+		reached := map[string]bool{}
+		for _, one := range found.Found {
+			owner, _, _ := strings.Cut(strings.ToLower(one.Name), "/")
+			reached[owner] = true
 			if !slices.ContainsFunc(settings.Repositories, func(name string) bool { return strings.EqualFold(name, one.Name) }) {
 				more++
 			}
 		}
 		if more > 0 {
 			say("note:     the app can also reach %d other repositories. Better choose \"Only select repositories\": %s/settings/installations", more, settings.URL)
+		}
+		if len(found.Failed) > 0 {
+			say("note:     GitHub gave no complete answer about these accounts, see the log of the broker: %s", strings.Join(found.Failed, ", "))
+		}
+		if len(found.Others) > 0 {
+			say("note:     these accounts have installed the app, but are left out: %s. To allow them: deploy/install.sh accounts, or github.accounts in clawdigger.yml", strings.Join(found.Others, ", "))
+		}
+		for _, account := range settings.Accounts {
+			if !reached[account] && !slices.ContainsFunc(found.Failed, func(one string) bool { return strings.EqualFold(one, account) }) {
+				say("note:     the app reaches no repository of %s. Install it there. For accounts other than its owner, first make it public, under \"Advanced\" in its settings", account)
+				notInstalled = true
+			}
 		}
 	}
 	if silent := Containers(ctx, settings); len(silent) > 0 {

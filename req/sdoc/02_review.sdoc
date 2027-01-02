@@ -3091,6 +3091,29 @@ RELATIONS:
   VALUE: REV-903
 
 [REQUIREMENT]
+MID: c0610e0c092a4fbfada2e7fc560cc2ef
+UID: REV-906
+STATUS: Verified
+STAGE: Base
+TITLE: Several accounts
+STATEMENT: >>>
+One installation must be able to work for repositories of several accounts on the platform, such as a person and their organisations. It must only work for the accounts that its settings name and for the owners of the repositories there, whoever else installs the GitHub App. A problem with one account must not hide the repositories of the others or end their reviews.
+<<<
+COMMENT: >>>
+[Claude] Requested by mrwiora on 02.01.2027. GitHub only lets other accounts install an app that is public, and then everybody can install it.
+<<<
+COMMENT: >>>
+[DE] Mehrere Konten
+
+Aussage: Eine Installation muss für Repositories mehrerer Konten der Plattform arbeiten können, etwa einer Person und ihrer Organisationen. Sie darf nur für die Konten arbeiten, die ihre Einstellungen nennen, und für die Besitzer der Repositories dort, egal wer die GitHub App sonst noch installiert. Ein Problem mit einem Konto darf weder die Repositories der anderen verbergen noch ihre Reviews beenden.
+
+Kommentar: [Claude] Von mrwiora am 02.01.2027 gewünscht. GitHub lässt andere Konten nur eine öffentliche App installieren, und dann kann sie jeder installieren.
+<<<
+RELATIONS:
+- TYPE: Parent
+  VALUE: REV-085
+
+[REQUIREMENT]
 MID: 20b47dcd8c97ac5a6e605bbe25f0e43c
 UID: REV-950
 STATUS: Verified

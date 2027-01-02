@@ -34,15 +34,22 @@ type Known struct {
 // IsActive because of the choice of a person.
 func (k Known) IsActive() bool { return k.Choice != "" && k.Ended.IsZero() }
 
-// KeepInstalled replaces the list of the repositories to which this service has access. url is that of the platform.
-func (s *Store) KeepInstalled(ctx context.Context, url string, found []platform.Installed, now time.Time) error {
+// KeepInstalled replaces the list of the repositories to which this service has access. url is that of the platform. Of the
+// accounts that are unclear now, those that are not in found stay as they were.
+func (s *Store) KeepInstalled(ctx context.Context, url string, found []platform.Installed, now time.Time, unclear ...string) error {
 	for _, one := range found {
 		if url == "" || one.Number <= 0 || !repository.Valid(one.Name) {
 			return fmt.Errorf("no repository: %+v", one)
 		}
 	}
 	return s.write(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, "UPDATE repositories SET installed = 0 WHERE platform = ?", url); err != nil {
+		others, values := "", []any{url}
+		for _, account := range unclear {
+			start := strings.ToLower(account) + "/"
+			others += " AND (key IS NULL OR substr(key, 1, ?) <> ?)"
+			values = append(values, len(start), start)
+		}
+		if _, err := tx.ExecContext(ctx, "UPDATE repositories SET installed = 0 WHERE platform = ?"+others, values...); err != nil {
 			return err
 		}
 		for _, one := range found {

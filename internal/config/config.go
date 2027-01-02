@@ -220,6 +220,7 @@ type Settings struct {
 	AppID        int64    `json:"app_id"`
 	AppKeyFile   string   `json:"-"` // only the broker reads the keys
 	ModelKeyFile string   `json:"-"`
+	Accounts     []string `json:"accounts"` // whose repositories the GitHub App may reach, in lower case
 	Repositories []string `json:"repositories"`
 	Publish      []string `json:"publish"` // repositories in which the service writes comments
 	GuideModel   string   `json:"guide_model"`
@@ -300,6 +301,7 @@ var (
 		{"github", mapping([]setting{
 			{"app_id", integer(1, 1e12)}, {"private_key_file", text},
 			{"url", pattern(`https://[A-Za-z0-9.-]+(:[0-9]+)?`, "an address such as https://github.example.com, without a path")},
+			{"accounts", list[string](pattern(`[A-Za-z0-9-]{1,100}`, "the name of an account"), 0)},
 		}, "app_id", "private_key_file")},
 		{"anthropic", mapping([]setting{{"api_key_file", text}}, "api_key_file")},
 		{"repositories", list[string](repository, 1)},
@@ -508,6 +510,8 @@ func Parse(text string) (Settings, error) {
 	set(&s.URL, github, "url")
 	set(&s.ModelKeyFile, found.in("anthropic"), "api_key_file")
 	set(&s.Repositories, found, "repositories")
+	set(&s.Accounts, github, "accounts")
+	s.Accounts = accounts(s.Accounts, s.Repositories)
 	set(&s.Publish, found, "publish")
 	for _, name := range s.Publish {
 		if !slices.Contains(s.Repositories, name) {
@@ -554,6 +558,19 @@ func Parse(text string) (Settings, error) {
 	}
 	set(&s.APINames, found.in("api"), "names")
 	return s, s.web(found.in("web"))
+}
+
+// accounts are those that the settings name, and the owners of the repositories there.
+//
+// @relation(REV-906, scope=function)
+func accounts(named, repositories []string) []string {
+	all := []string{}
+	for _, one := range slices.Concat(named, repositories) {
+		owner, _, _ := strings.Cut(strings.ToLower(one), "/")
+		all = append(all, owner)
+	}
+	slices.Sort(all)
+	return slices.Compact(all)
 }
 
 func (s *Settings) web(found block) error {

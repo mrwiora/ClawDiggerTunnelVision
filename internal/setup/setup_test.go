@@ -29,7 +29,7 @@ type world struct {
 	kind   string
 }
 
-func start(t *testing.T, kind string, closes bool) *world {
+func start(t *testing.T, kind string, closes bool, public ...bool) *world {
 	t.Helper()
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
@@ -52,7 +52,7 @@ func start(t *testing.T, kind string, closes bool) *world {
 	t.Cleanup(api.Close)
 	w.here = httptest.NewUnstartedServer(nil)
 	self := "http://" + w.here.Listener.Addr().String()
-	if w.form, err = New(context.Background(), "https://github.com", api.URL, "Mole", self, closes); err != nil {
+	if w.form, err = New(context.Background(), "https://github.com", api.URL, "Mole", self, closes, len(public) > 0); err != nil {
 		t.Fatal(err)
 	}
 	w.here.Config.Handler = w.form.Handler()
@@ -93,6 +93,17 @@ func TestManifestHasTheRights(t *testing.T) {
 		if found.Permissions["contents"] != contents || found.Permissions["pull_requests"] != "write" || len(found.Permissions) != 6 ||
 			found.Public == nil || *found.Public || found.RedirectURL != w.here.URL+"/created" || found.Name != "clawdigger-mole" {
 			t.Error(text)
+		}
+	}
+}
+
+// @relation(REV-906, scope=function)
+func TestPublicOnlyForOtherAccounts(t *testing.T) {
+	for _, public := range [][]bool{nil, {true}} {
+		w := start(t, "User", false, public...)
+		_, text := w.get(t, "/", "")
+		if manifest, _ := w.form.manifest(); strings.Contains(manifest, `"public":true`) != (public != nil) || strings.Contains(text, "everybody can install it") != (public != nil) {
+			t.Error(public, manifest, text)
 		}
 	}
 }
@@ -160,7 +171,7 @@ func TestUnusableApps(t *testing.T) {
 			t.Error(name, answer.Status, text)
 		}
 	}
-	if _, err := New(context.Background(), "https://github.com", "http://127.0.0.1:1", "a/b", "", false); err == nil {
+	if _, err := New(context.Background(), "https://github.com", "http://127.0.0.1:1", "a/b", "", false, false); err == nil {
 		t.Error("a wrong account is accepted")
 	}
 }

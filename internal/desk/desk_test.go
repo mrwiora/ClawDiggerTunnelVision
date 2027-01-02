@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -27,11 +28,13 @@ type world struct {
 	pull      platform.Pull
 	problem   error
 	installed []platform.Installed
+	unclear   []string
+	others    []string
 	api, web  http.Handler
 }
 
-func (w *world) Repositories(context.Context) ([]platform.Installed, error) {
-	return w.installed, w.problem
+func (w *world) Repositories(context.Context) (platform.Listing, error) {
+	return platform.Listing{Found: w.installed, Failed: w.unclear, Others: w.others}, w.problem
 }
 
 func (w *world) NewestCommit(context.Context, string, string) (string, error) { return "base", nil }
@@ -450,4 +453,35 @@ func TestOrdersItsOwnReviewAgain(t *testing.T) {
 	if _, state, answer := w.act(secret, `"name":"review","repository":"a/fixed","number":5`); state != "done" {
 		t.Error(answer)
 	}
+}
+
+// What is not known now must not end reviews, and strangers only appear by name.
+//
+// @relation(REV-085, REV-906, scope=function)
+func TestUnclearAccountsStayAsTheyWere(t *testing.T) {
+	w := begin(t)
+	w.installed, w.unclear, w.others = []platform.Installed{{Number: 9, Name: "b/new"}}, []string{"A"}, []string{"evil"}
+	if err := w.Search(t.Context()); err == nil || !strings.Contains(err.Error(), "about A,") {
+		t.Error(err)
+	}
+	has := func(name string, want bool) {
+		t.Helper()
+		if one, err := w.store.Known(t.Context(), url, name); err != nil || one.Access != want {
+			t.Error(name, one, err)
+		}
+	}
+	has("a/on", true)
+	has("b/new", true)
+	if shown, err := w.allRepositories(t.Context()); err != nil || fmt.Sprint(shown.Others) != "[evil]" || !strings.Contains(shown.Error, "about A,") || shown.Searched == nil {
+		t.Errorf("%+v %v", shown, err)
+	}
+	w.installed, w.unclear, w.others = []platform.Installed{}, []string{"b"}, nil
+	_ = w.Search(t.Context())
+	has("a/on", false)
+	has("b/new", true)
+	w.unclear = nil
+	if err := w.Search(t.Context()); err != nil {
+		t.Error(err)
+	}
+	has("b/new", false)
 }

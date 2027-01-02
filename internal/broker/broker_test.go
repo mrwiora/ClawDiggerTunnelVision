@@ -35,7 +35,7 @@ func start(t *testing.T, granted string, claude http.Handler) (*httptest.Server,
 	fake := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/installation"):
-			fmt.Fprintf(w, `{"id": 5, "permissions": %s}`, granted)
+			fmt.Fprintf(w, `{"id": 5, "account": {"login": "a"}, "permissions": %s}`, granted)
 		case strings.HasSuffix(r.URL.Path, "/access_tokens"):
 			var body struct {
 				Repositories []string
@@ -64,14 +64,14 @@ func start(t *testing.T, granted string, claude http.Handler) (*httptest.Server,
 	if err != nil {
 		t.Fatal(err)
 	}
-	app, err := github.New(fake.URL, 7, string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})))
+	app, err := github.New(fake.URL, 7, string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})), []string{"a"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if claude == nil {
 		claude = http.NotFoundHandler()
 	}
-	server := httptest.NewServer(Handler(app, access{"a/b": control.Full, "a/ending": control.Ending}, claude))
+	server := httptest.NewServer(Handler(app, access{"a/b": control.Full, "a/ending": control.Ending, "x/active": control.Full}, claude))
 	t.Cleanup(server.Close)
 	return server, asked
 }
@@ -108,6 +108,23 @@ func TestTokensByPurpose(t *testing.T) {
 	// The service must see the status of GitHub, because some rights are optional.
 	if status, text := ask(t, server, `{"repository": "a/b", "purpose": "read-statuses"}`); status != 502 || !strings.Contains(text, `"status":422`) {
 		t.Error(status, text)
+	}
+}
+
+// @relation(REV-906, scope=function)
+func TestOnlyForNamedAccounts(t *testing.T) {
+	server, asked := start(t, `{}`, nil)
+	if status, text := ask(t, server, `{"repository": "x/active", "purpose": "read"}`); status != 502 || !strings.Contains(text, `"status":403`) || !strings.Contains(text, "github.accounts") || len(*asked) != 0 {
+		t.Error(status, text, *asked)
+	}
+}
+
+func TestOnlyAPersonAsksAgainForAMissingRight(t *testing.T) {
+	server, asked := start(t, `{}`, nil)
+	for fresh, requests := range []int{1, 1, 2} {
+		if status, text := ask(t, server, fmt.Sprintf(`{"repository": "a/b", "purpose": "read-statuses", "fresh": %v}`, fresh == 2)); status != 502 || !strings.Contains(text, `"status":422`) || len(*asked) != requests {
+			t.Error(status, text, *asked)
+		}
 	}
 }
 

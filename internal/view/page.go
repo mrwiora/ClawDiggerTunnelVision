@@ -165,6 +165,7 @@ type Repositories struct {
 	Menu     Menu         `json:"menu"`
 	Searched *time.Time   `json:"searched"`
 	Error    string       `json:"error"`
+	Others   []string     `json:"others"` // accounts that are left out, because the settings do not name them
 	Active   []Repository `json:"active"`
 	Offered  []Repository `json:"offered"`
 }

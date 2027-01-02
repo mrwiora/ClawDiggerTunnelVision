@@ -322,5 +322,6 @@
  "access token": "Token",
  "The coordinator of the service does not answer. See the log.": "Der Koordinator des Dienstes antwortet nicht. Siehe Log.",
  "deleted files": "gelöschte Dateien",
- "content not read, because the change is very large": "Inhalt nicht gelesen, weil die Änderung sehr groß ist"
+ "content not read, because the change is very large": "Inhalt nicht gelesen, weil die Änderung sehr groß ist",
+ "The GitHub App is also installed by: {}. Their repositories are left out until github.accounts names them in the settings of the service.": "Die GitHub App ist auch hier installiert: {}. Die Repositories dort bleiben außen vor, bis github.accounts in den Einstellungen des Dienstes sie nennt."
 }

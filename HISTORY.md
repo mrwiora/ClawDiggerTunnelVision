@@ -16,12 +16,14 @@ ClawDigger is written in Go now and consists of small programs, each in a contai
 | Requests to the model | The coordinator checks every request of a review and pays for it. Limits are checked before every request |
 | Decisions | Only the coordinator has the database and decides about rights and orders. Web page, API and broker ask it, each over a socket of its own |
 | Access tokens | They belong to the number of a repository, not to its name, and end when their creator may no longer sign in |
+| GitHub App | It only works for the accounts in the settings and the owners of the repositories there, even if it is public and others install it |
 | Web page | It only starts with a sign-in, or if the settings say that it is open to everyone |
 | Limits | The checks of a review have limits for time, memory and output |
 
 **Update:** [Update from an earlier version](docs/installation.md#update-from-an-earlier-version) says what to do.
 
-- **Needed:** the new `compose.yml`, a sign-in for the web page, and new access tokens.
+- **Needed:** the new `compose.yml`, a sign-in for the web page, and new access tokens. If the app is installed in several
+  accounts, also [`github.accounts`](docs/installation.md#several-accounts).
 - **Taken over:** reviews, costs, limits, and what you have chosen on the web page. Only from version 0.43.0 on.
 - **Way back:** possible at any time, because the earlier database is never changed.
 

@@ -48,7 +48,7 @@ func build(file, coordinator string) (http.Handler, error) {
 	if err != nil {
 		return nil, err
 	}
-	app, err := github.New(settings.URL, settings.AppID, appKey)
+	app, err := github.New(settings.URL, settings.AppID, appKey, settings.Accounts)
 	if err != nil {
 		return nil, err
 	}

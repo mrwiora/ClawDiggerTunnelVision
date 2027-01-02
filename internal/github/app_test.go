@@ -56,7 +56,7 @@ func start(t *testing.T) *server {
 		}
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/installation"):
-			fmt.Fprint(w, `{"id": 5, "permissions": {"contents": "write"}}`)
+			fmt.Fprint(w, `{"id": 5, "account": {"login": "A"}, "permissions": {"contents": "write"}}`)
 		case strings.HasSuffix(r.URL.Path, "/access_tokens"):
 			var body map[string]any
 			_ = json.NewDecoder(r.Body).Decode(&body)
@@ -72,7 +72,7 @@ func start(t *testing.T) *server {
 		}
 	}))
 	t.Cleanup(s.Close)
-	app, err := New("https://github.com", 7, text)
+	app, err := New("https://github.com", 7, text, []string{"a", "C"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -219,7 +219,7 @@ func TestRepositoriesOfAllInstallations(t *testing.T) {
 		page := r.URL.Query().Get("page")
 		switch r.URL.Path {
 		case "/app/installations":
-			fmt.Fprint(w, `[{"id": 1}, {"id": 2, "suspended_at": "2026-01-01T00:00:00Z"}, {"id": 3}]`)
+			fmt.Fprint(w, `[{"id": 1, "account": {"login": "a"}}, {"id": 2, "account": {"login": "a"}, "suspended_at": "2026-01-01T00:00:00Z"}, {"id": 3, "account": {"login": "c"}}]`)
 		case "/installation/repositories":
 			if r.Header.Get("Authorization") == "Bearer t2" {
 				fmt.Fprint(w, `{"repositories": [{"id": 7, "full_name": "c/d", "default_branch": "trunk"}, {"full_name": "c/.."}]}`)
@@ -235,7 +235,11 @@ func TestRepositoriesOfAllInstallations(t *testing.T) {
 		}
 		return true
 	}
-	found, err := s.app.Repositories(context.Background())
+	all, err := s.app.Repositories(context.Background())
+	found := all.Repositories
+	if len(all.Failed)+len(all.Others) != 0 {
+		t.Error(all.Failed, all.Others)
+	}
 	if err != nil || len(found) != 102 || found["c/d"] != (Installed{7, "trunk"}) || found["a/r2-0"].Branch != "main" {
 		t.Error(len(found), err)
 	}
@@ -254,16 +258,129 @@ func TestKeys(t *testing.T) {
 		return string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: data}))
 	}
 	for _, text := range []string{good, pkcs8(other)} {
-		if _, err := New("https://github.com", 7, text); err != nil {
+		if _, err := New("https://github.com", 7, text, []string{"a", "C"}); err != nil {
 			t.Error(err)
 		}
 	}
 	for name, text := range map[string]string{"short": short, "no PEM": "nonsense", "curve": pkcs8(wrong), "damaged": pkcs8([]byte("x"))} {
-		if _, err := New("https://github.com", 7, text); err == nil {
+		if _, err := New("https://github.com", 7, text, []string{"a", "C"}); err == nil {
 			t.Error(name, "is accepted")
 		}
 	}
-	if app, _ := New("https://git.example.com", 7, good); app.api != "https://git.example.com/api/v3" {
+	if app, _ := New("https://git.example.com", 7, good, nil); app.api != "https://git.example.com/api/v3" {
 		t.Error(app.api)
+	}
+}
+
+// Everybody can install a public app. Nothing of that may reach the service, cost many requests, or hide the accounts that count.
+//
+// @relation(REV-906, scope=function)
+func TestStrangersWithTheApp(t *testing.T) {
+	s := start(t)
+	s.rights = `{"metadata": "read"}`
+	var pages func(page string) string
+	broken := ""
+	s.answer = func(w http.ResponseWriter, r *http.Request) bool {
+		switch r.URL.Path {
+		case "/app/installations":
+			fmt.Fprint(w, pages(r.URL.Query().Get("page")))
+		case "/installation/repositories":
+			fmt.Fprint(w, `{"repositories": [{"id": 7, "full_name": "c/d", "default_branch": "trunk"}]}`)
+		case broken:
+			w.WriteHeader(500)
+		default:
+			return false
+		}
+		return true
+	}
+	strangers := func(number int) string { return strings.Repeat(`{"id": 9, "account": {"login": "evil"}},`, number) }
+	pages = func(string) string {
+		return `[` + strangers(20) + `{"id": 8}, {"id": 8, "account": {"login": "<b>"}}, {"id": 1, "account": {"login": "A"}}, {"id": 3, "account": {"login": "c"}}]`
+	}
+	found, err := s.app.Repositories(t.Context())
+	if err != nil || len(found.Repositories) != 1 || len(found.Failed) != 0 || len(found.Others) != maxOthers || found.Others[0] != "evil" || len(s.bodies) != 2 {
+		t.Error(found, err, s.bodies)
+	}
+	broken = "/app/installations/1/access_tokens"
+	if found, err = s.app.Repositories(t.Context()); err != nil || fmt.Sprint(found.Failed) != "[A]" || found.Repositories["c/d"].Number != 7 {
+		t.Error(found, err)
+	}
+	broken, s.asked = "", nil
+	pages = func(page string) string {
+		first := map[bool]string{true: `{"id": 3, "account": {"login": "c"}}`, false: `{"id": 9, "account": {"login": "evil"}}`}[page == "1"]
+		return `[` + strangers(99) + first + `]`
+	}
+	if found, err = s.app.Repositories(t.Context()); err != nil || fmt.Sprint(found.Failed) != "[a]" || len(found.Repositories) != 1 || len(s.asked) != maxPages+2 {
+		t.Error(found, err, len(s.asked))
+	}
+	s.asked = nil
+	pages = func(string) string {
+		return `[` + strangers(98) + `{"id": 3, "account": {"login": "c"}}, {"id": 1, "account": {"login": "a"}}]`
+	}
+	if found, err = s.app.Repositories(t.Context()); err != nil || len(found.Failed) != 0 || len(s.asked) != 5 {
+		t.Error("it goes on although all accounts are found:", found, err, s.asked)
+	}
+}
+
+// @relation(REV-906, scope=function)
+func TestNoTokenForOtherAccounts(t *testing.T) {
+	s := start(t)
+	for _, name := range []string{"evil/b", "a-/b", "ac/b"} {
+		_, _, err := s.app.Token(t.Context(), name, readingCode)
+		_, other := s.app.Granted(t.Context(), name)
+		if StatusOf(err) != 403 || StatusOf(other) != 403 || len(s.asked) != 0 {
+			t.Error(name, err, other, s.asked)
+		}
+	}
+	for account, status := range map[string]int{`{"login": "evil"}`: 403, `{}`: 0, `null`: 0} { // has moved, or is unclear
+		s.answer = func(w http.ResponseWriter, r *http.Request) bool {
+			if strings.HasSuffix(r.URL.Path, "/installation") {
+				fmt.Fprintf(w, `{"id": 5, "account": %s}`, account)
+				return true
+			}
+			return false
+		}
+		if token, _, err := s.app.Token(t.Context(), "a/b", readingCode); err == nil || StatusOf(err) != status || token.Secret != "" || len(s.bodies) != 0 {
+			t.Error(account, err, s.bodies)
+		}
+	}
+	s.app.accounts = nil
+	if _, _, err := s.app.Token(t.Context(), "a/b", readingCode); err == nil {
+		t.Error("without accounts, everybody is allowed")
+	}
+}
+
+func TestMissingRightIsNotAskedForAgainAndAgain(t *testing.T) {
+	s := start(t)
+	now, refuses := time.Now(), true
+	s.app.now = func() time.Time { return now }
+	s.answer = func(w http.ResponseWriter, r *http.Request) bool {
+		if refuses && strings.HasSuffix(r.URL.Path, "/access_tokens") {
+			w.WriteHeader(422)
+			fmt.Fprint(w, `{"message": "no right"}`)
+			return true
+		}
+		return false
+	}
+	ask := func(requests int, repeated bool) {
+		t.Helper()
+		s.asked = nil
+		_, _, err := s.app.Token(t.Context(), "A/b", readingCode)
+		var before *Repeated
+		if StatusOf(err) != 422 || errors.As(err, &before) != repeated || len(s.asked) != requests {
+			t.Error(err, s.asked)
+		}
+	}
+	ask(2, false)
+	ask(0, true)
+	now = now.Add(patience)
+	ask(2, true)
+	s.app.Forget("a/other")
+	ask(0, true)
+	s.app.Forget("a/B")
+	ask(2, false)
+	now, refuses = now.Add(patience), false
+	if token, _, err := s.app.Token(t.Context(), "a/b", readingCode); err != nil || token.Secret == "" || len(s.app.refused) != 0 {
+		t.Error(err, s.app.refused)
 	}
 }

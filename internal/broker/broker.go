@@ -83,7 +83,10 @@ func Handler(app *github.App, active Repositories, claude http.Handler) http.Han
 }
 
 func (b *broker) token(w http.ResponseWriter, r *http.Request) {
-	var question struct{ Repository, Purpose string }
+	var question struct {
+		Repository, Purpose string
+		Fresh               bool // a person is asking, who may have changed the rights
+	}
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxQuestion))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&question); err != nil {
@@ -115,6 +118,9 @@ func (b *broker) token(w http.ResponseWriter, r *http.Request) {
 			answer(w, nil, err)
 			return
 		}
+	}
+	if question.Fresh {
+		b.app.Forget(question.Repository)
 	}
 	token, isNew, err := b.app.Token(r.Context(), question.Repository, rights)
 	if err != nil {
@@ -149,10 +155,10 @@ func (b *broker) name(w http.ResponseWriter, r *http.Request) {
 func (b *broker) repositories(w http.ResponseWriter, r *http.Request) {
 	found, err := b.app.Repositories(r.Context())
 	branches, numbers := map[string]string{}, map[string]int64{}
-	for name, one := range found {
+	for name, one := range found.Repositories {
 		branches[name], numbers[name] = one.Branch, one.Number
 	}
-	answer(w, map[string]any{"repositories": branches, "numbers": numbers}, err)
+	answer(w, map[string]any{"repositories": branches, "numbers": numbers, "failed": found.Failed, "others": found.Others}, err)
 }
 
 // answer gives an error of GitHub with its status, so that the service can tell what helps.
@@ -165,7 +171,9 @@ func answer(w http.ResponseWriter, found any, err error) {
 	if of := (*github.Error)(nil); errors.As(err, &of) {
 		status, text = of.Status, of.Text
 	}
-	slog.Error("no answer for the service", "error", err)
+	if before := (*github.Repeated)(nil); !errors.As(err, &before) {
+		slog.Error("no answer for the service", "error", err)
+	}
 	write(w, http.StatusBadGateway, map[string]any{"error": text, "status": status})
 }
 
