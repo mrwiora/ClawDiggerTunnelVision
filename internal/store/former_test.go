@@ -68,7 +68,7 @@ func TestTakeOver(t *testing.T) {
 	}
 	folder, path := t.TempDir(), formerFile(t, `UPDATE posts SET state = 'off' WHERE job = 6;
 UPDATE reviews SET data = json_set(data, '$.base', 'b4') WHERE job = 4; UPDATE jobs SET unread = '["x"]', base = 'never' WHERE id = 4; UPDATE jobs SET base = 'b7', unread = '[]' WHERE id = 7;
-INSERT INTO jobs (id, repository, number, head, target, title, description, state, created, ready_at) VALUES (8, 'c/off', 9, 'h', 'b', 'T', '', 'done', 1800000000.0, 0);
+INSERT INTO jobs (id, repository, number, head, target, title, description, state, created, ready_at) VALUES (8, 'c/off', 9, 'h', 'b', 'T', '', 'done', 1800000000.0, 0), (9, 'A/B', 1, 'h1', 'b', 'T', '', 'done', 1800000000.0, 0);
 INSERT INTO spending (at, job, model, input, output, cache_write, cache_read, dollars) VALUES (1800020000.0, 8, 'm', 1, 1, 1, 1, 2.5);
 INSERT INTO cancelled_batches (id, job) VALUES ('one', 4); UPDATE jobs SET model = 'm', estimate = 1.5 WHERE id IN (2, 4);
 INSERT INTO conversations (job, part, data) VALUES (2, 0, '{"batch": "two"}'), (4, 0, '{"batch": ""}');`)
@@ -83,7 +83,7 @@ INSERT INTO conversations (job, part, data) VALUES (2, 0, '{"batch": "two"}'), (
 		t.Fatal(err)
 	}
 	taken, err := s.TakeOver(ctx, path, folder, github, now)
-	if err != nil || !taken.Done || taken.Jobs != 7 || !reflect.DeepEqual(taken.Gone, []string{"x/gone"}) || taken.Dollars < 7.1 || taken.Dollars > 7.11 {
+	if err != nil || !taken.Done || taken.Jobs != 8 || !reflect.DeepEqual(taken.Gone, []string{"x/gone"}) || taken.Dollars < 7.1 || taken.Dollars > 7.11 {
 		t.Fatalf("%+v %v", taken, err)
 	}
 	if after, err := os.ReadFile(path); err != nil || string(after) != string(before) {
@@ -91,7 +91,7 @@ INSERT INTO conversations (job, part, data) VALUES (2, 0, '{"batch": "two"}'), (
 	}
 	for query, want := range map[string][]string{
 		"SELECT id || ' ' || number || ' ' || head || ' ' || state || ' ' || reason || ' ' || queued || ' ' || created FROM jobs": {"1 1 h1 before  1 1800000001000", "2 2 h2 waiting  2 1800000002000", "4 4 h4 done  4 1800000004000",
-			"5 0 h5 skipped " + notFinished + " 5 1800000000000", "6 0 h6 done  6 1800000000000", "7 7 h7 skipped because 7 1800000007000", "8 9 h done  8 1800000000000"},
+			"5 0 h5 skipped " + notFinished + " 5 1800000000000", "6 0 h6 done  6 1800000000000", "7 7 h7 skipped because 7 1800000007000", "8 9 h done  8 1800000000000", "9 1 h1 done  9 1800000000000"},
 		"SELECT requested || deep || force || author_group || comment || model || payer || title || body FROM jobs WHERE id = 4":           {"110maintainers77mTitle äBody"},
 		"SELECT job || ' ' || findings || ' ' || lines || ' ' || at || ' ' || text || ' ' || json_extract(data, '$.verdict') FROM reviews": {"4 1 12 1800000050000 text ä open", "6 1 12 1800000050000 text ä open"},
 		"SELECT job || state || attempts || guide || comment || verdict || pending || COALESCE(conversations, 'unknown') FROM posts":       {`4done1{"summary":"s"}77open1{"5": true}`, "6skipped000unknown"},
@@ -116,7 +116,7 @@ INSERT INTO conversations (job, part, data) VALUES (2, 0, '{"batch": "two"}'), (
 		t.Errorf("%+v %v", again, err)
 	}
 	// New numbers begin after the old ones.
-	if id, _, err := s.Add(ctx, Order{Repository: 1, Number: 1, Head: "n", Ready: now}, now); err != nil || id != 9 {
+	if id, _, err := s.Add(ctx, Order{Repository: 1, Number: 1, Head: "n", Ready: now}, now); err != nil || id != 10 {
 		t.Error(id, err)
 	}
 }

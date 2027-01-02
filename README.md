@@ -201,7 +201,7 @@ clawdigger dry-run --repo ../project --base "$(git -C ../project merge-base main
 | Path | Content |
 | --- | --- |
 | [`cmd`](cmd), [`internal`](internal) | The programs in Go: `clawdigger-coordinator` is the service and has the database, `clawdigger-broker` has the keys, `clawdigger-web` is the web page, `clawdigger-api` the API with the MCP server, `clawdigger-webhook` receives webhooks. `clawdigger-sandbox` starts the reviews in their containers, and `clawdigger-setup` creates the GitHub App |
-| [`clawdigger`](clawdigger) | The review in Python, with the analysers and the dry run. In an installation, it runs in the containers `engine-1` to `engine-4` |
+| [`clawdigger`](clawdigger) | The review in Python, with the analysers and the dry run. In an installation, it runs in the containers `engine-1` to `engine-4` and `checkers` |
 | [`deploy`](deploy) | Docker Compose file, example of the settings, list of the analysers in the image |
 | [`docs`](docs) | [Installation guide](docs/installation.md), [clean code principles](docs/clean-code.md), [database](docs/database.md) and logo |
 | [`clawdigger/rules`](clawdigger/rules) | The review rules with their sources |
