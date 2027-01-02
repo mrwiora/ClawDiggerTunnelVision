@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/github"
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/openssf"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/texts"
 )
 
@@ -106,27 +107,8 @@ func whereSecretsAre(advisories []string, t texts.Texts) string {
 	return t.Say("There are also findings that could be security holes. They stand in private drafts of security advisories: {}.", strings.Join(links, ", "))
 }
 
-var (
-	criterionNames = map[string]string{
-		"security-policy": "Security policy", "license": "License", "contributing": "Guide for contributors",
-		"updates": "Automatic updates of dependencies", "sast": "Security analysis of the code (SAST)", "fuzzing": "Fuzzing",
-		"signing": "Signed releases", "binaries": "No compiled programs in the repository", "branches": "Protection of the main branch",
-	}
-	criterionStates = map[string]string{"met": "✅ met", "missing": "❌ missing", "unknown": "❔ cannot be seen in the files"}
-	criterionNotes  = map[string]string{
-		"security-policy": "A file SECURITY.md says how to report a vulnerability in private. GitHub also takes one from " +
-			"the repository .github of the account.",
-		"license":      "A file LICENSE belongs in the top folder.",
-		"contributing": "A file CONTRIBUTING.md explains how to contribute.",
-		"updates":      "There are no settings of Dependabot or Renovate.",
-		"sast":         "No workflow runs a known tool. CodeQL can also be switched on in the settings on GitHub.",
-		"fuzzing":      "There is no known fuzzing tool in the code. OSS-Fuzz keeps its settings elsewhere.",
-		"signing":      "The workflows publish releases, but do not sign them.",
-		"no-releases":  "No workflow publishes releases.",
-		"binaries":     "Nobody can review compiled programs.",
-		"branches":     "This stands in the settings on GitHub, under Rules.",
-	}
-)
+// stateSigns stand in front of the state of a criterion.
+var stateSigns = map[string]string{"met": "✅", "missing": "❌", "unknown": "❔"}
 
 // criteria is the table with those of the OpenSSF.
 //
@@ -136,24 +118,23 @@ func criteria(all []Criterion, t texts.Texts) string {
 		t.Say("Only the files of the repository were compared. This is not the score of the OpenSSF Scorecard."), "",
 		fmt.Sprintf("| %s | %s | %s |", t.Say("Criterion"), t.Say("State"), t.Say("Note")), "| --- | --- | --- |"}
 	for _, one := range all {
-		name, state := criterionNames[one.Name], criterionStates[one.State]
+		name, state := openssf.Names[one.Name], openssf.States[one.State]
 		if name == "" || state == "" { // only these words come from the engine
 			continue
 		}
-		const most = 10
-		files := make([]string, 0, most+1)
-		for _, path := range one.Files[:min(len(one.Files), most)] {
+		shown, more := openssf.FirstFiles(one.Files)
+		files := make([]string, 0, len(shown)+1)
+		for _, path := range shown {
 			files = append(files, strings.ReplaceAll(asCode(path), "|", `\|`))
 		}
-		if more := len(one.Files) - most; more > 0 {
+		if more > 0 {
 			files = append(files, t.Say("{} more", more))
 		}
 		note := strings.Join(files, ", ")
-		if text := criterionNotes[one.Note]; text != "" {
+		if text := openssf.Notes[one.Note]; text != "" {
 			note = strings.TrimSpace(t.Say(text) + " " + note)
 		}
-		sign, word, _ := strings.Cut(state, " ")
-		lines = append(lines, fmt.Sprintf("| %s | %s %s | %s |", t.Say(name), sign, t.Say(word), note))
+		lines = append(lines, fmt.Sprintf("| %s | %s %s | %s |", t.Say(name), stateSigns[one.State], t.Say(state), note))
 	}
 	return strings.Join(lines, "\n")
 }
