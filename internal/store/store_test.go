@@ -12,6 +12,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/approval"
 )
 
 var (
@@ -961,9 +963,8 @@ func TestSizesAndTold(t *testing.T) {
 	if sizes, err := s.Sizes(ctx, "other"); err != nil || len(sizes) != 0 {
 		t.Error(sizes, err)
 	}
-	next := *job
-	next.Job++
-	if before, err := s.Before(ctx, &next); err != nil || before == nil || before.Job != job.Job || len(before.Unread) != 1 {
+	add(t, s, Order{Repository: job.Repository, Number: job.Number, Head: "next", Ready: start})
+	if before, err := s.Before(ctx, claim(t, s, start)); err != nil || before == nil || before.Job != job.Job || len(before.Unread) != 1 {
 		t.Error(before, err)
 	}
 	if _, number, name, err := s.Place(ctx, job.Repository); number == 0 || name == "" || err != nil {
@@ -1025,11 +1026,11 @@ func TestTakingOverABatch(t *testing.T) {
 	if going, err := take(begunJobs[0]); !going || err != nil {
 		t.Fatal(going, err)
 	}
-	if rest := must[Money](t)(s.Left(ctx, budget, start)); rest != 2*Dollar { // the rest costs 8 $ without batches
+	if rest := must[Money](t)(s.Left(ctx, budget, start, 0)); rest != Dollar { // the rest costs up to 9 $ without batches
 		t.Error(rest)
 	}
 	var over *OverBudget
-	if going, err := take(begunJobs[1]); going || !errors.As(err, &over) || over.Needed != 8*Dollar || over.Left != 2*Dollar {
+	if going, err := take(begunJobs[1]); going || !errors.As(err, &over) || over.Needed != 9*Dollar || over.Left != Dollar {
 		t.Error(going, err)
 	}
 	if latest := must[*Seen](t)(s.Latest(ctx, id, 2)); latest.Requested {
@@ -1065,5 +1066,45 @@ func TestBatchStaysWithItsPayer(t *testing.T) {
 	windows := must[[]Window](t)(s.Windows(ctx, limits, start))
 	if one, two := windows[len(windows)-2].Used, windows[len(windows)-1].Used; one != 5 || two != 3 {
 		t.Error(one, two)
+	}
+}
+
+// A is pushed, and B replaces it before its review. Then somebody pushes A again, so the job with the lower number is newer.
+func TestReviewOfACommitThatComesBackIsTheNewest(t *testing.T) {
+	s, _ := filled(t)
+	id, _ := see(t, s, "https://github.com", 77, "a/back")
+	first := add(t, s, Order{Repository: id, Number: 1, Head: "A", Ready: start})
+	second := add(t, s, Order{Repository: id, Number: 1, Head: "B", Ready: start})
+	review := func(want int64) *Job {
+		t.Helper()
+		job := claim(t, s, start)
+		if job == nil || job.Job != want {
+			t.Fatalf("%+v instead of %d", job, want)
+		}
+		before := must[*Earlier](t)(s.Before(ctx, job))
+		if (want == first) != (before != nil) || before != nil && before.Job != second {
+			t.Errorf("before %d: %+v", want, before)
+		}
+		if err := s.KeepReview(ctx, job.Lease, Review{Base: "b", Findings: 1, Model: "m", Data: []byte(`{"findings":[{}]}`)}, true, start); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.FinishPost(ctx, job.Job, Posted{State: "done", Verdict: job.Head, Pending: 1}); err != nil {
+			t.Fatal(err)
+		}
+		return job
+	}
+	review(second)
+	if again := add(t, s, Order{Repository: id, Number: 1, Head: "A", Ready: start}); again != first {
+		t.Fatal("another job for the same commit", again)
+	}
+	review(first)
+	if last := must[int64](t)(s.LastReview(ctx, id, 1)); last != first {
+		t.Error(last)
+	}
+	if list, _, err := s.LastList(ctx, id, 1); err != nil || list == nil || list.Job != first {
+		t.Error(list, err)
+	}
+	if written := must[*approval.Review](t)(s.Written(ctx, id, 1, "A")); written == nil || written.Verdict != "A" || written.Base == "" {
+		t.Errorf("%+v", written)
 	}
 }

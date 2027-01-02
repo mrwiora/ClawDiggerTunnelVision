@@ -351,8 +351,12 @@ func (r *review) lead(ctx context.Context, repository *mirror.Repository, task e
 	if result.Skip != "" {
 		return skipped(result.Skip)
 	}
+	publishes, err := w.repositories().Publishes(ctx, r.repository)
+	if err != nil {
+		return err
+	}
 	if err := w.Store.KeepReview(ctx, job.Lease, store.Review{Base: r.base, Unread: r.plan.Unread, Findings: result.Findings, Model: r.kept.Model,
-		Lines: result.Lines, Data: result.Review, Text: result.Text}, w.repositories().Publishes(ctx, r.repository), w.Now()); err != nil {
+		Lines: result.Lines, Data: result.Review, Text: result.Text}, publishes, w.Now()); err != nil {
 		return err
 	}
 	slog.Info("reviewed", "job", job.Job, "name", r.label, "findings", result.Findings)
