@@ -29,6 +29,9 @@ import (
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/vulnerabilities"
 )
 
+// requestTime ends a request whose answer does not come or stops in the middle.
+const requestTime = 15 * time.Minute
+
 // names is an option with some of several words, such as "-rules kicad vhdl". Without a word, it is empty.
 type names struct {
 	chosen *[]string
@@ -78,7 +81,7 @@ type wanted struct {
 }
 
 func read(arguments []string, problem io.Writer) (*wanted, error) {
-	w := &wanted{settings: config.Review{Ignore: config.Generated, Principles: config.Principles, Rules: []string{"openssf"}}}
+	w := &wanted{settings: config.Defaults()}
 	options := flag.NewFlagSet("clawdigger-engine dry-run", flag.ContinueOnError)
 	options.SetOutput(problem)
 	options.Usage = func() {
@@ -89,10 +92,10 @@ func read(arguments []string, problem io.Writer) (*wanted, error) {
 	options.StringVar(&w.base, "base", "", "merge base with the target branch (needed)")
 	options.StringVar(&w.head, "head", "", "commit to review (needed)")
 	options.StringVar(&w.description, "description", "", "file with title and description of the pull request")
-	options.StringVar(&w.settings.Model, "model", model.Names[0], "one of "+strings.Join(model.Names, ", "))
-	options.StringVar(&w.settings.Effort, "effort", "medium", "one of "+strings.Join(model.Efforts, ", "))
+	options.StringVar(&w.settings.Model, "model", w.settings.Model, "one of "+strings.Join(model.Names, ", "))
+	options.StringVar(&w.settings.Effort, "effort", w.settings.Effort, "one of "+strings.Join(model.Efforts, ", "))
 	limit := options.Float64("max-cost", 0, "start no further call once this many dollars are spent (default: no limit)")
-	options.StringVar(&w.settings.Language, "language", "English", "language of the findings")
+	options.StringVar(&w.settings.Language, "language", w.settings.Language, "language of the findings")
 	options.Var(names{&w.settings.Principles, config.Principles}, "principles", "clean code principles to check, such as DRY KISS. Without a code: none")
 	options.Var(names{&w.settings.Rules, config.Packs}, "rules", "additional rules: "+strings.Join(config.Packs, ", "))
 	options.StringVar(&w.output, "output", "clawdigger-review", "folder for the result")
@@ -135,8 +138,7 @@ func dryRun(ctx context.Context, arguments []string, out, problem io.Writer) int
 	result, err := w.review(ctx)
 	var failed *review.ModelError
 	if errors.As(err, &failed) {
-		fmt.Fprintf(problem, "clawdigger: %v. It cost %.2f $.\n", err, model.Dollars(w.settings.Model, model.Usage{Input: result.Usage.Input,
-			Output: result.Usage.Output, Write: result.Usage.CacheWrite, Read: result.Usage.CacheRead}, result.Usage.Calls))
+		fmt.Fprintf(problem, "clawdigger: %v. It cost %.2f $.\n", err, result.Usage.Cost(w.settings.Model))
 		return 1
 	} else if err != nil {
 		fmt.Fprintln(problem, "clawdigger:", err)
@@ -223,7 +225,9 @@ func claudeWithKey(key, address string) (func(context.Context, json.RawMessage) 
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }, // nobody else gets the key
 	}}
 	return func(ctx context.Context, request json.RawMessage) (*review.Answer, error) {
-		message, err := client.Send(ctx, request)
+		within, cancel := context.WithTimeout(ctx, requestTime)
+		defer cancel()
+		message, err := client.Send(within, request)
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}

@@ -166,7 +166,7 @@ func (r *running) run(ctx context.Context) error {
 		return err
 	}
 	r.result.sort()
-	r.result.Cost = r.result.Usage.cost(r.Model.Name)
+	r.result.Cost = r.result.Usage.Cost(r.Model.Name)
 	return nil
 }
 

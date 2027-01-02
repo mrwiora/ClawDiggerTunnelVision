@@ -60,7 +60,7 @@ func Guide(ctx context.Context, m *Model, change *kicad.Change, description, lan
 	for i, one := range guide.Parts {
 		guide.Parts[i].Files = slices.DeleteFunc(one.Files, func(path string) bool { return !slices.Contains(files, path) })
 	}
-	guide.Dollars, guide.Usage = used.cost(m.Name), used
+	guide.Dollars, guide.Usage = used.Cost(m.Name), used
 	return guide, nil
 }
 

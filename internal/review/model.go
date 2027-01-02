@@ -42,8 +42,8 @@ func (u *Usage) add(other Usage) {
 	u.Saved += other.Saved
 }
 
-// cost in dollars. The coordinator does not trust it, and counts for itself what it has paid.
-func (u *Usage) cost(name string) float64 {
+// Cost in dollars. The coordinator does not trust it, and counts for itself what it has paid.
+func (u *Usage) Cost(name string) float64 {
 	return model.Dollars(name, model.Usage{Input: u.Input, Output: u.Output, Write: u.CacheWrite, WriteHour: u.CacheWriteHour, Read: u.CacheRead},
 		u.Calls) - u.Saved
 }
@@ -203,10 +203,10 @@ func (m *Model) once(ctx context.Context, asked *request, used *Usage) (*said, e
 	one := Usage{Input: found.Usage.Input, Output: found.Usage.Output, CacheWrite: found.Usage.Write, CacheRead: found.Usage.Read, Calls: 1,
 		CacheWriteHour: found.Usage.Kinds.Hour}
 	if answer.Batched {
-		one.Saved = one.cost(m.Name) / 2
+		one.Saved = one.Cost(m.Name) / 2
 	}
 	used.add(one)
-	m.spent += one.cost(m.Name)
+	m.spent += one.Cost(m.Name)
 	return found, nil
 }
 
