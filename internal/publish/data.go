@@ -121,11 +121,18 @@ func (f Finding) principle() string {
 	}
 	return principles[rule[:id]]
 }
-
 func principlePage(name string, german bool) string {
 	language := ""
 	if german {
 		language = "_de"
 	}
 	return home + "/blob/main/docs/clean-code" + language + ".md#" + strings.ToLower(name)
+}
+
+// PrinciplePage is the principle behind a clean code remark and the page that explains it, or empty.
+func (f Finding) PrinciplePage(german bool) (name, address string) {
+	if name = f.principle(); name != "" {
+		address = principlePage(name, german)
+	}
+	return name, address
 }

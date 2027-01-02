@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -69,4 +70,47 @@ func ListenPrivate(path string) (net.Listener, error) {
 	before := syscall.Umask(0o177) // counts from the first moment, unlike a later chmod
 	defer syscall.Umask(before)
 	return net.Listen("unix", path)
+}
+
+// Limit how many connections a listener has at the same time. Others wait.
+func Limit(listener net.Listener, most int) net.Listener {
+	return &limited{Listener: listener, free: make(chan struct{}, most), closed: make(chan struct{})}
+}
+
+type limited struct {
+	net.Listener
+	free   chan struct{}
+	closed chan struct{}
+	once   sync.Once
+}
+
+func (l *limited) Accept() (net.Conn, error) {
+	select {
+	case l.free <- struct{}{}:
+	case <-l.closed:
+		return nil, net.ErrClosed
+	}
+	connection, err := l.Listener.Accept()
+	if err != nil {
+		<-l.free
+		return nil, err
+	}
+	return &counted{Conn: connection, end: func() { <-l.free }}, nil
+}
+
+func (l *limited) Close() error {
+	l.once.Do(func() { close(l.closed) })
+	return l.Listener.Close()
+}
+
+type counted struct {
+	net.Conn
+	once sync.Once
+	end  func()
+}
+
+func (c *counted) Close() error {
+	err := c.Conn.Close()
+	c.once.Do(c.end)
+	return err
 }

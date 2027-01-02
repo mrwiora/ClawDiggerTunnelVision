@@ -216,7 +216,7 @@ const (
 // @relation(REV-048, scope=function)
 func (s *Store) Runs(ctx context.Context, repository int64) (found []Run, err error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT IIF(number = 0, 'whole', IIF(requested, 'review', '')) || IIF(requested AND deep, ' deep', '') || IIF(requested AND force, ' force', ''),
-    CASE WHEN payer <> '' THEN ?2 WHEN author IS NOT NULL THEN author WHEN requested THEN ?3 ELSE '' END, jobs.id, spending.model, SUM(cost)
+    CASE WHEN jobs.payer <> '' THEN ?2 WHEN author IS NOT NULL THEN author WHEN requested THEN ?3 ELSE '' END, jobs.id, spending.model, SUM(cost)
 FROM spending JOIN jobs ON jobs.id = job LEFT JOIN commands ON jobs.comment <> 0 AND commands.repository = jobs.repository AND commands.comment = jobs.comment
 WHERE jobs.repository = ?1 GROUP BY jobs.id, spending.model
 UNION ALL SELECT command, author, -comment, '', 0 FROM commands WHERE repository = ?1 AND command <> ''
