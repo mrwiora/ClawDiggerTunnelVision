@@ -24,17 +24,17 @@ type Queue struct {
 }
 
 // Review that a person has asked for, also of a pull request that was already reviewed or merged. order has what they want.
-// Gives the job, and whether it is a new one: a review of the same commit that waits goes on at once instead.
+// With a budget, its payer pays for the rest of a review that it takes over. Gives the job, and whether it is a new one: a review of the same commit that waits goes on at once instead.
 //
 // @relation(REV-009, REV-027, scope=function)
-func (q Queue) Review(ctx context.Context, name string, id int64, pull platform.Pull, order store.Order) (job int64, isNew bool, err error) {
+func (q Queue) Review(ctx context.Context, name string, id int64, pull platform.Pull, order store.Order, budget *store.Budget) (job int64, isNew bool, err error) {
 	latest, err := q.Store.Latest(ctx, id, pull.Number)
 	if err != nil {
 		return 0, false, err
 	}
 	if latest != nil && latest.Head == pull.Head && latest.Deep == order.Deep {
 		// It goes on with what it has found so far.
-		if going, err := q.Store.Hurry(ctx, latest.ID, order.Comment, order.Payer, order.Way, order.Force, q.Now()); going || err != nil {
+		if going, err := q.Store.Hurry(ctx, latest.ID, order, budget, q.Now()); going || err != nil {
 			return latest.ID, false, err
 		}
 		if latest.State == "running" || latest.State == "waiting" && latest.Requested && (latest.Force || !order.Force) {

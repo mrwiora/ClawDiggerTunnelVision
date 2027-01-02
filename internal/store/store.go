@@ -220,7 +220,6 @@ CREATE TABLE spending (
 ) STRICT;
 CREATE INDEX spending_by_time ON spending (at, cost);
 CREATE INDEX spending_by_job ON spending (job, at, cost);
-CREATE INDEX spending_by_payer ON spending (payer, at, cost) WHERE payer <> '';
 CREATE INDEX jobs_of_a_payer ON jobs (payer) WHERE payer <> '';
 -- The windows that begin with the first request after the one before has ended. So nobody has to read all spending.
 CREATE TABLE windows (name TEXT PRIMARY KEY, began INTEGER NOT NULL, used INTEGER NOT NULL) STRICT;

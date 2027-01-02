@@ -185,52 +185,26 @@ func (d *Desk) review(ctx context.Context, from customer, about store.Known, num
 	if head != "" && pull.Head != head {
 		return "", 0, Refusal("The pull request has another commit now, which gets a review of its own.")
 	}
-	payer := ""
+	payer, budget := "", (*store.Budget)(nil)
 	if from.token != nil {
 		payer = from.token.ID
-		if err := d.checkBudget(ctx, *from.token, about.ID, pull, deep); err != nil {
+		own := rights.Budget(*from.token, d.settings.Limits.MonthStartsOn)
+		budget = &own
+		if left, err := d.store.Left(ctx, own, d.now()); err != nil {
 			return "", 0, err
+		} else if left <= 0 {
+			return "", 0, Refusal("The budget of this access token is used up for this month.")
 		}
 	}
-	job, _, err := d.queue.Review(ctx, about.Name, about.ID, pull, store.Order{Deep: deep, Payer: payer, Way: from.way})
+	job, _, err := d.queue.Review(ctx, about.Name, about.ID, pull, store.Order{Deep: deep, Payer: payer, Way: from.way}, budget)
+	var over *store.OverBudget
+	if errors.As(err, &over) {
+		return "", 0, Refusal(fmt.Sprintf("The rest of this review will cost about %s, and %s are left in the budget of the access token.", over.Needed, over.Left))
+	}
 	if err != nil {
 		return "", 0, err
 	}
 	return fmt.Sprintf("The review of commit %.12s is ordered.", pull.Head), job, nil
-}
-
-// checkBudget before a token pays for something. It can take over a review that has begun, and then pays for the rest. A new
-// one gets its estimate later, and the worker compares that.
-//
-// @relation(REV-100, scope=function)
-func (d *Desk) checkBudget(ctx context.Context, token store.Token, repository int64, pull platform.Pull, deep bool) error {
-	spent, err := d.spent(ctx, token)
-	if err != nil {
-		return err
-	}
-	latest, err := d.store.Latest(ctx, repository, pull.Number)
-	if err != nil {
-		return err
-	}
-	job, rest := int64(0), money.Money(0)
-	if latest != nil && latest.Head == pull.Head && latest.Deep == deep {
-		job = latest.ID
-		if rest, err = d.store.Rest(ctx, job); err != nil {
-			return err
-		}
-	}
-	reserved, err := d.store.Reserved(ctx, token.ID, job)
-	if err != nil {
-		return err
-	}
-	left := token.Budget - spent - reserved
-	if left <= 0 {
-		return Refusal("The budget of this access token is used up for this month.")
-	}
-	if rest > left {
-		return Refusal(fmt.Sprintf("The rest of this review will cost about %s, and %s are left in the budget of the access token.", rest, left))
-	}
-	return nil
 }
 
 // spent by a token in this month.
