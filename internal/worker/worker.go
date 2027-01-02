@@ -277,6 +277,8 @@ func (r *review) tell(ctx context.Context, limit, hard bool, text string, values
 
 // languageOf a repository, by the settings file of its default branch.
 func (w *Worker) languageOf(ctx context.Context, name string) string {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second) // the note itself still needs some time
+	defer cancel()
 	for _, path := range config.Files {
 		content, exists, err := w.Platform.File(ctx, name, path)
 		if err == nil && !exists {
