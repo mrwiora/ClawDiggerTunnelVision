@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 from typing import Any
@@ -115,3 +116,19 @@ def test_checkout_builds_every_image() -> None:
     assert all(one["pull_policy"] == "never" for one in builds.values())
     without = {name for name, one in builds.items() if "build" not in one}
     assert without == {*ENGINES, "checkers"} - {"engine-1"}
+
+
+def test_rules_of_main_ask_for_jobs_that_exist() -> None:
+    """Otherwise every pull request would wait for a check that never comes, or could be merged with failed tests."""
+    found = set()
+    for path in (ROOT / ".github" / "workflows").glob("*.yml"):
+        for job in yaml.safe_load(path.read_text(encoding="utf-8"))["jobs"].values():
+            matrix = job.get("strategy", {}).get("matrix", {})
+            names = [str(one) for key in ("platform", "language") for one in matrix.get(key, [])]
+            names += [str(one["language"]) for one in matrix.get("include", []) if "language" in one]
+            plain = job["name"].partition(" (${{")[0]
+            found |= {f"{plain} ({name})" for name in names} if names else {job["name"]}
+    rules = json.loads((ROOT / ".github" / "rulesets" / "main.json").read_text(encoding="utf-8"))["rules"]
+    wanted = {one["context"] for rule in rules if rule["type"] == "required_status_checks" for one in rule["parameters"]["required_status_checks"]}
+    assert wanted <= found
+    assert {"Go", "Tests of tools and installation"} <= wanted

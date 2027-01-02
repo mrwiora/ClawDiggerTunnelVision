@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -251,4 +252,24 @@ func TestCriteriaStandInTheIssue(t *testing.T) {
 	if _, pending := result(entries(review, 1, nil, nil, nil, nil)); pending != 0 || !strings.Contains(text, "Findings: 0. Clean code remarks: 0.") {
 		t.Error("a criterion counts as a finding", text)
 	}
+}
+
+// effects are signs with an effect on GitHub: HTML, links, mentions and references.
+var effects = regexp.MustCompile(`[<>\[\]\\]|@\w|(?:^|[^&])#\w`)
+
+// @relation(DEL-007, scope=function)
+func FuzzSafe(f *testing.F) {
+	for _, text := range []string{"@mole fixes #12 <img src=x onerror=y> [a](http://b) ![c](d)", "a ``` b\n``` <b>", "`@a` @b\r\n\\# x", "\u200b@\u200bx &#64;y"} {
+		f.Add(text)
+	}
+	f.Fuzz(func(t *testing.T, text string) {
+		found := safe(text)
+		// Code keeps its signs, so this only holds without it. "&#91;" is a sign without an effect.
+		if !strings.Contains(text, "`") && effects.MatchString(found) {
+			t.Errorf("%q has an effect in %q", effects.FindString(found), found)
+		}
+		if !utf8.ValidString(found) {
+			t.Error("no text")
+		}
+	})
 }

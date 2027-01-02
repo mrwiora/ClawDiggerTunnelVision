@@ -69,6 +69,8 @@ def test_first_installation(installer: Installer) -> None:
     assert (settings["github"]["app_id"], settings["repositories"], settings["publish"]) == (4711, ["a/b", "a/c"], ["a/b", "a/c"])
     assert settings["limits"] == {"five_hours": 5, "week": 20.5, "month": 80, "hard": ["month"]}
     assert settings["web"]["sign_in"]["password"] == {"name": "admin", "hash": HASH}
+    # internal/config/files_test.go reads this file as the programs do.
+    assert installer.text == (DEPLOY.parent / "internal/config/testdata/installed.yml").read_text(encoding="utf-8")
     assert (installer.keys / "order").read_text().split() == ["stop", "up"]
     assert (installer.keys / "checked").read_text().splitlines() == [
         "compose exec -T service /program check -quiet", "compose exec -T service /program check -quiet",

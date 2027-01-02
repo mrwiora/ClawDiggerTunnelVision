@@ -173,13 +173,13 @@ the browser.
 These are the commands the workflow runs as well. If they pass locally, the
 workflow should be green:
 
+- `gofmt -l cmd internal` names no file, and `go vet ./...` and `go test -race ./...` pass
 - `ruff check .` and `pytest` pass
 - for changes to the requirements or to `@relation` markers:
   `strictdoc export . --output-dir output`
 
 For changes to the dependencies: `python tools/check_licenses.py` passes. It
-needs the packages of `requirements-dev.txt`, `req/requirements.txt` and the
-service itself (`-e .`).
+needs the packages of `requirements-dev.txt` and `req/requirements.txt`.
 
 Also:
 

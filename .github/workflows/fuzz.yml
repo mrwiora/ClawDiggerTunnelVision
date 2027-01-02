@@ -46,6 +46,7 @@ jobs:
           - {package: config, target: FuzzParse}
           - {package: kicad, target: FuzzDescribe}
           - {package: openssf, target: FuzzCommands}
+          - {package: publish, target: FuzzSafe}
           - {package: python, target: FuzzParse}
           - {package: requirements, target: FuzzRead}
           - {package: review, target: FuzzAnswers}

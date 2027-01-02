@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -17,6 +18,7 @@ import (
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/config"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/engine"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/recipe"
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/snapshot"
 )
 
 // TestMain is also the program for our own small analysers, as clawdigger-engine is.
@@ -239,6 +241,56 @@ func TestBrokenOrders(t *testing.T) {
 		var out bytes.Buffer
 		if err := Do(t.Context(), strings.NewReader(given), &out); err == nil || out.Len() > 0 {
 			t.Error(given, err, out.String())
+		}
+	}
+}
+
+// Nobody may approve by itself what the model has not seen, also after the next push.
+//
+// @relation(REV-018, scope=function)
+func TestDeletedFilesOfAVeryLargeChangeAreNotRead(t *testing.T) {
+	folder, names := recipe.Build(t, []recipe.Commit{
+		{Files: []recipe.File{{Path: "large.py", Data: text("a line that is gone\n"), Times: 100_000}, {Path: "a.py", Data: text("a\n")}}},
+		{Files: []recipe.File{{Path: "large.py"}, {Path: "a.py", Data: text("b\n")}}, Parents: []int{0}},
+		{Files: []recipe.File{{Path: "a.py", Data: text("c\n")}}, Parents: []int{1}},
+	})
+	settings := config.Defaults()
+	for _, one := range []struct {
+		since  string
+		before []string
+		head   int
+	}{{"", nil, 1}, {names[1], []string{"large.py"}, 2}} {
+		s, err := snapshot.Open(t.Context(), folder, names[0], names[one.head], snapshot.Options{Since: one.since})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p, err := planned(s, &settings, nil, true, one.before); err != nil || !reflect.DeepEqual(p.Unread, []string{"large.py"}) {
+			t.Errorf("%+v %v", p, err)
+		}
+	}
+	h := &host{answers: []string{nothing, nothing, nothing}}
+	result, err := play(t, folder, names[:2], engine.Job{LookAgain: true}, nil, h)
+	if err != nil || !strings.Contains(result.Text, "| deleted files | 1 | content not read, because the change is very large | 0 |") ||
+		!strings.Contains(h.asked[0], `because the change is very large\nlarge.py\n`) || strings.Contains(h.asked[0], "a line that is gone") {
+		t.Errorf("%+v %v", result, err)
+	}
+}
+
+// @relation(REV-015, scope=function)
+func TestPureUpdatesAreSkipped(t *testing.T) {
+	folder, names := recipe.Build(t, []recipe.Commit{
+		{Files: []recipe.File{{Path: "a.py", Data: text("a\n")}}},
+		{Files: []recipe.File{{Path: "uv.lock", Data: text("x\n")}, {Path: "data/a.csv", Data: text("1\n")}}, Parents: []int{0}},
+		{Files: []recipe.File{{Path: "b.py", Data: text("b\n")}}, Parents: []int{1}},
+	})
+	settings := config.Defaults()
+	for head, skip := range map[int]string{1: onlyIgnored, 2: ""} {
+		s, err := snapshot.Open(t.Context(), folder, names[0], names[head], snapshot.Options{Ignore: settings.Ignore})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p, err := planned(s, &settings, nil, true, nil); err != nil || p.Skip != skip {
+			t.Errorf("%d: %+v %v", head, p, err)
 		}
 	}
 }

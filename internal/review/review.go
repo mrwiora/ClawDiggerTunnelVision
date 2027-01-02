@@ -83,6 +83,7 @@ type running struct {
 	checked   *requirements.Result
 	standing  []Finding // the earlier ones that the model has found
 	touched   bool      // whether there is anything to search in
+	omitted   []string  // deleted files whose content the model does not get
 	steps     []string
 	system    string
 	material  string
@@ -133,6 +134,12 @@ func (r *running) run(ctx context.Context) error {
 	}
 	for _, one := range reports {
 		r.result.Reports = append(r.result.Reports, shown(one))
+	}
+	if r.omitted, err = r.Change.Snapshot.OmittedFiles(Context); err != nil {
+		return err
+	}
+	if len(r.omitted) > 0 {
+		r.result.Reports = append(r.result.Reports, report.Report{Tool: report.Deleted, Files: len(r.omitted), State: report.LeftOut, Messages: []report.Message{}})
 	}
 	if r.checked, err = check(s, &r.Settings); err != nil {
 		return err
@@ -242,6 +249,7 @@ func (r *running) change() (string, error) {
 		{"scopes of @relation markers", r.checked.Scopes, false},
 		{"findings of earlier reviews", earlier, false},
 		{"changed files of KiCad, described by a program and left out in the diff", r.Change.Lines, false},
+		{"deleted files whose content is left out in the diff, because the change is very large", shownAll(r.omitted), false},
 		{"diff", []string{diff}, true},
 		{"end", nil, true},
 	} {
@@ -250,6 +258,14 @@ func (r *running) change() (string, error) {
 		}
 	}
 	return strings.Join(parts, "\n"), nil
+}
+
+func shownAll(paths []string) []string {
+	found := make([]string, len(paths))
+	for i, path := range paths {
+		found[i] = snapshot.Shown(path)
+	}
+	return found
 }
 
 // shown is a report with names of files that every program can read.

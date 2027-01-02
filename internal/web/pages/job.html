@@ -12,7 +12,7 @@
 {{- if .Parts}}<ol class="order">{{range .Parts}}<li><div><strong>{{code .Title}}</strong> <span class="quiet">{{code .Text}}</span>{{range .Files}}<br><code>{{.}}</code>{{end}}</div></li>{{end}}</ol>{{end}}</section>{{end}}
 {{- ""}}<section aria-labelledby="cost"><h2 id="cost">{{.T "Cost"}}</h2>{{template "facts" .With .X.Facts}}</section>
 {{- ""}}<section aria-labelledby="analysers"><h2 id="analysers">{{.T "Static analysers"}}</h2>{{if .X.Review.Reports}}<div class="wide"><table class="narrow"><thead><tr><th scope="col">{{.T "Analyser"}}</th><th scope="col" class="right">{{.T "Files"}}</th>
-{{- ""}}<th scope="col" class="right">{{.T "Messages"}}</th></tr></thead><tbody>{{range .X.Review.Reports}}<tr><th scope="row">{{.Tool}}{{if ne .State "ran"}}<br><span class="quiet small">{{$.Known .State}}</span>{{end}}</th>
+{{- ""}}<th scope="col" class="right">{{.T "Messages"}}</th></tr></thead><tbody>{{range .X.Review.Reports}}<tr><th scope="row">{{$.Known .Tool}}{{if ne .State "ran"}}<br><span class="quiet small">{{$.Known .State}}</span>{{end}}</th>
 {{- ""}}<td class="right" data-label="{{$.Plain "Files"}}:">{{$.Number .Files}}</td><td class="right" data-label="{{$.Plain "Messages"}}:">{{$.Number (len .Messages)}}</td></tr>{{end}}</tbody></table></div>{{else}}<p class="quiet">{{.T "None."}}</p>{{end}}</section></div></div>{{end}}{{end}}
 
 {{define "job-link"}}{{with .X.Job}}{{if .Number}}<a class="button main" href="{{$.URL}}/{{.Repository}}/pull/{{.Number}}" target="_blank" rel="noopener">{{$.T "Open on GitHub"}}{{mark "out"}}</a>

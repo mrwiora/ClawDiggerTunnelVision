@@ -180,13 +180,14 @@ Browser.
 Das sind die Befehle, die auch der Workflow ausführt. Laufen sie lokal durch,
 sollte der Workflow grün sein:
 
+- `gofmt -l cmd internal` nennt keine Datei, und `go vet ./...` und `go test -race ./...` laufen durch
 - `ruff check .` und `pytest` laufen durch
 - bei Änderungen an den Anforderungen oder an `@relation`-Markern:
   `strictdoc export . --output-dir output`
 
 Bei geänderten Abhängigkeiten: `python tools/check_licenses.py` läuft durch.
-Dafür müssen die Pakete aus `requirements-dev.txt`, `req/requirements.txt` und
-der Dienst selbst (`-e .`) installiert sein.
+Dafür müssen die Pakete aus `requirements-dev.txt` und `req/requirements.txt`
+installiert sein.
 
 Außerdem:
 
