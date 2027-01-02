@@ -53,9 +53,6 @@ func main() {
 		if err != nil {
 			return err
 		}
-		if flag.Arg(0) == "check" { // works without a database
-			return check(ctx, settings, flag.Args()[1:], os.Stdout)
-		}
 		return command(ctx, settings, coordinator.Connect(settings), flag.Args(), os.Stdout)
 	})
 }
@@ -99,6 +96,9 @@ func check(ctx context.Context, settings config.Settings, arguments []string, ou
 
 // command for a person. It changes nothing that the service keeps in its memory.
 func command(ctx context.Context, settings config.Settings, outside coordinator.Outside, arguments []string, out io.Writer) error {
+	if arguments[0] == "check" { // works without a database
+		return check(ctx, settings, arguments[1:], out)
+	}
 	path := coordinator.Database(settings)
 	if _, err := os.Stat(path); err != nil {
 		return fmt.Errorf("the service has not run yet: %w", err)

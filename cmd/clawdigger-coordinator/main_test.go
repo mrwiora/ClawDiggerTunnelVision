@@ -417,10 +417,6 @@ func (w *world) command(arguments ...string) (string, error) {
 		w.Fatal(err)
 	}
 	var out bytes.Buffer
-	if arguments[0] == "check" {
-		err = check(w.Context(), settings, arguments[1:], &out)
-		return out.String(), err
-	}
 	err = command(w.Context(), settings, coordinator.Connect(settings), arguments, &out)
 	return out.String(), err
 }
@@ -463,7 +459,7 @@ func TestService(t *testing.T) {
 	}
 	w.mutex.Unlock()
 
-	if out, err := w.command("check"); err != nil || !strings.Contains(out, "ok:       a/b: write reviews") || !strings.Contains(out, "ok:       API key for Claude") {
+	if out, err := w.command("check"); err != nil || !strings.Contains(out, "ok:       a/b: write reviews") || !strings.Contains(out, "ok:       API key for Claude") || !strings.Contains(out, "ok:       containers for reviews") {
 		t.Error(out, err)
 	}
 	if out, err := w.command("check", "-quiet"); err != nil || out != "" {

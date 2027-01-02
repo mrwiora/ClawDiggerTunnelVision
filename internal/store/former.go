@@ -105,9 +105,10 @@ func (f *former) all(ctx context.Context, platform string) error {
 		{"jobs", `SELECT repository, id, number, head, target, title, description, requested, force, deep, author_group, COALESCE(comment, 0),
     CASE WHEN state NOT IN ('offered', 'waiting', 'running', 'batch') THEN state WHEN number = 0 THEN 'skipped' ELSE 'waiting' END,
     IIF(number = 0 AND state IN ('offered', 'waiting', 'running', 'batch'), ?1, reason),
-    CAST(created * 1000 AS INTEGER), id, CAST(ready_at * 1000 AS INTEGER), model FROM jobs ORDER BY id`,
-			"INSERT INTO jobs (repository, id, number, head, target, title, body, requested, force, deep, author_group, comment, state, reason, created, queued, ready, model) " +
-				"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", nil},
+    CAST(created * 1000 AS INTEGER), id, CAST(ready_at * 1000 AS INTEGER), model,
+    COALESCE((SELECT json_extract(data, '$.base') FROM reviews WHERE job = jobs.id), base), unread FROM jobs ORDER BY id`,
+			"INSERT INTO jobs (repository, id, number, head, target, title, body, requested, force, deep, author_group, comment, state, reason, created, queued, ready, model, base, unread) " +
+				"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", nil},
 		{"reviews", "SELECT repository, job, json_array_length(data, '$.findings'), reviews.model, lines, CAST(at * 1000 AS INTEGER), CAST(data AS BLOB), text FROM reviews JOIN jobs ON jobs.id = job",
 			"INSERT INTO reviews (job, findings, model, lines, at, data, text, settings) VALUES (?, ?, ?, ?, ?, ?, ?, '{}')", noRepository},
 		{"posts", `SELECT repository, posts.job, IIF(posts.state IN ('waiting', 'done', 'superseded', 'failed'), posts.state, 'skipped'), posts.reason, CAST(posts.ready_at * 1000 AS INTEGER), posts.attempts, COALESCE(guide, ''), COALESCE(posts.comment, 0),
@@ -119,6 +120,10 @@ func (f *former) all(ctx context.Context, platform string) error {
 		{"whole repositories", `SELECT repository, job, left_out, mark, batch, CAST(COALESCE(finish_by, 0) * 1000 AS INTEGER),
     IIF(ended = '' AND state <> 'done', ?1, ended), continues, issue, advisory, refused FROM whole_reviews JOIN jobs ON jobs.id = job ORDER BY job`,
 			"INSERT INTO wholes (job, left_out, mark, batch, finish_by, ended, continues, issue, advisory, refused) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", noRepository},
+		// Nobody waits for their answers any more, but they cost money all the same.
+		{"batches", `SELECT repository, batch, job, model, MAX(10000, CAST(estimate * 1000000 AS INTEGER)) FROM (
+    SELECT id AS batch, job FROM cancelled_batches UNION SELECT json_extract(data, '$.batch'), job FROM conversations) JOIN jobs ON jobs.id = job
+    WHERE batch <> '' AND model <> ''`, "INSERT INTO batches (batch, job, model, most, payer, taken_back) VALUES (?, ?, ?, ?, '', 1)", noRepository},
 		{"parts", "SELECT repository, job, parts.number, lines, files, IIF(data IS NULL, 'left', 'done'), 0, CAST(data AS BLOB) FROM parts JOIN jobs ON jobs.id = job",
 			"INSERT INTO parts (job, number, lines, files, state, estimate, data) VALUES (?, ?, ?, ?, ?, ?, ?)", noRepository},
 	} {
@@ -139,9 +144,11 @@ func (f *former) all(ctx context.Context, platform string) error {
 func noRepository(row []any) []any { return row[1:] }
 
 // repositories get their numbers here by their names, which the platform has just confirmed. What is known of them stays, so that
-// open pull requests are not taken for new ones, and no comment is read twice.
+// open pull requests are not taken for new ones, and no comment is read twice. The earlier service has forgotten those that were
+// deactivated, but not their jobs and costs.
 func (f *former) repositories(ctx context.Context, platform string) error {
-	rows, err := f.old.QueryContext(ctx, "SELECT name, CAST(first_seen * 1000 AS INTEGER), comments_until FROM repositories ORDER BY name")
+	rows, err := f.old.QueryContext(ctx, "SELECT name, CAST(first_seen * 1000 AS INTEGER), comments_until, 1 FROM repositories "+
+		"UNION ALL SELECT repository, CAST(MIN(created) * 1000 AS INTEGER), '', 0 FROM jobs WHERE repository NOT IN (SELECT name FROM repositories) GROUP BY repository ORDER BY name")
 	if err != nil {
 		return err
 	}
@@ -149,11 +156,12 @@ func (f *former) repositories(ctx context.Context, platform string) error {
 	for rows.Next() {
 		var name, until string
 		var seen, id int64
-		if err := rows.Scan(&name, &seen, &until); err != nil {
+		var looked bool
+		if err := rows.Scan(&name, &seen, &until, &looked); err != nil {
 			return err
 		}
-		err := f.tx.QueryRowContext(ctx, "UPDATE repositories SET first_seen = ?, comments_until = ?, looked = 1 WHERE platform = ? AND key = ? AND installed = 1 RETURNING id",
-			seen, until, platform, strings.ToLower(name)).Scan(&id)
+		err := f.tx.QueryRowContext(ctx, "UPDATE repositories SET first_seen = ?, comments_until = ?, looked = ? WHERE platform = ? AND key = ? AND installed = 1 RETURNING id",
+			seen, until, looked, platform, strings.ToLower(name)).Scan(&id)
 		if errors.Is(err, sql.ErrNoRows) {
 			f.taken.Gone = append(f.taken.Gone, name)
 			continue

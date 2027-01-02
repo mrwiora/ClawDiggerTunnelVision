@@ -5,9 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
+	"net"
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/claude"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/config"
@@ -45,6 +48,32 @@ func CanRead(ctx context.Context, settings config.Settings, keys Keyring) error 
 		}
 	}
 	return nil
+}
+
+// Containers says which of the containers that read files of strangers do not answer. Without the one for the analysers, reviews
+// go on and only note it, so somebody has to be told.
+func Containers(ctx context.Context, settings config.Settings) (silent []string) {
+	for name, socket := range containers(settings) {
+		within, cancel := context.WithTimeout(ctx, 10*time.Second)
+		connection, err := (&net.Dialer{}).DialContext(within, "unix", socket)
+		cancel()
+		if err != nil {
+			slog.Error("a container does not answer", "container", name, "error", err)
+			silent = append(silent, name)
+			continue
+		}
+		_ = connection.Close()
+	}
+	slices.Sort(silent)
+	return silent
+}
+
+func containers(settings config.Settings) map[string]string {
+	all := map[string]string{"checkers": Checkers(settings)}
+	for i, socket := range Engines(settings) {
+		all[fmt.Sprintf("engine-%d", i+1)] = socket
+	}
+	return all
 }
 
 // Check tells a person whether the keys and the permissions are right, and what to do. It costs nothing.
@@ -110,6 +139,12 @@ func Check(ctx context.Context, settings config.Settings, keys Keyring, model *c
 		if more > 0 {
 			say("note:     the app can also reach %d other repositories. Better choose \"Only select repositories\": %s/settings/installations", more, settings.URL)
 		}
+	}
+	if silent := Containers(ctx, settings); len(silent) > 0 {
+		say("FAILED:   these containers do not answer: %s. See: docker compose logs %s", strings.Join(silent, ", "), strings.Join(silent, " "))
+		fails = true
+	} else {
+		say("ok:       containers for reviews and static analysers")
 	}
 	slug := strings.TrimSuffix(name, "[bot]")
 	if lacks {

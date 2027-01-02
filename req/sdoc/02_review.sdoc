@@ -2904,7 +2904,7 @@ RELATIONS:
 [REQUIREMENT]
 MID: 0214cbabead24692b1ac7688cb5b1b0b
 UID: REV-132
-STATUS: Verified
+STATUS: Agreed
 STAGE: Base
 TITLE: The service decides, the API only asks
 STATEMENT: >>>

@@ -5,6 +5,7 @@
 package coordinator
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -104,6 +105,7 @@ func Database(settings config.Settings) string {
 
 // New coordinator.
 func New(settings config.Settings, s *store.Store, outside Outside) *Coordinator {
+	settings.Checkers = Checkers(settings)
 	c := &Coordinator{settings: settings, store: s, outside: outside, repositories: rights.NewRepositories(settings, s), languages: map[string]language{}}
 	c.intake = intake.New(settings, outside.Platform, s, outside.Now)
 	c.worker = &worker.Worker{Settings: settings, Platform: outside.Platform, Store: s, Claude: outside.Claude, Mirror: mirror.New(settings.Mirrors),
@@ -133,6 +135,11 @@ func Alone(settings config.Settings) (*os.File, error) {
 		return nil, errors.Join(errors.New("another coordinator works with the same data"), file.Close())
 	}
 	return file, nil
+}
+
+// Checkers is the socket of the container with the static analysers.
+func Checkers(settings config.Settings) string {
+	return cmp.Or(settings.Checkers, "/run/clawdigger/checkers.sock")
 }
 
 // Engines are the sockets of the containers for reviews that the settings want.
