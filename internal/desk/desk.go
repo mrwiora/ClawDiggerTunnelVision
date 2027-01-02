@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/config"
@@ -24,6 +25,7 @@ import (
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/platform"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/rights"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/store"
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/view"
 )
 
 // Platform is what the desk needs of one.
@@ -50,6 +52,14 @@ type Desk struct {
 	people       rights.People
 	tokens       rights.Tokens
 	queue        order.Queue
+	found        found
+}
+
+// found is how the last search for repositories went.
+type found struct {
+	mutex  sync.Mutex
+	at     time.Time // of the last one that worked
+	failed error
 }
 
 // Requests that each side can have at the same time. So a flood from one of them does not stop the other.
@@ -102,7 +112,7 @@ type Refusal string
 func (r Refusal) Error() string { return string(r) }
 
 // missing is also the answer if it exists, so that nobody can find out what a token must not see.
-const missing Refusal = "This does not exist, or this access token may not see it."
+const missing Refusal = view.Missing
 
 // customer is who has given an order. Without a token, it is a person on the web page.
 type customer struct {
@@ -266,10 +276,15 @@ func (d *Desk) byID(ctx context.Context, id int64) (store.Known, error) {
 // @relation(REV-085, scope=function)
 func (d *Desk) Search(ctx context.Context) error {
 	found, err := d.keys.Repositories(ctx)
-	if err != nil {
-		return err
+	if err == nil {
+		err = d.store.KeepInstalled(ctx, d.settings.URL, found, d.now())
 	}
-	return d.store.KeepInstalled(ctx, d.settings.URL, found, d.now())
+	d.found.mutex.Lock()
+	defer d.found.mutex.Unlock()
+	if d.found.failed = err; err == nil {
+		d.found.at = d.now()
+	}
+	return err
 }
 
 // act carries out the order of a program, and keeps the result, which only its token can read.

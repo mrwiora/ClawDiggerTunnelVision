@@ -134,7 +134,7 @@ func TestRepositories(t *testing.T) {
 	}
 	_ = s.Finish(ctx, claimed.Lease, "failed", "x")
 	access(control.Ending) // the cost of the batch is not known yet
-	_ = s.Settle(ctx, store.Batch{ID: "b", Job: job, Model: "m"}, 0, noon)
+	_ = s.Settle(ctx, store.Batch{ID: "b", Job: job, Model: "m"}, store.Used{}, 0, noon)
 	access(control.None)
 	// Somebody else takes over the name, and gets nothing of it.
 	_ = s.Activate(ctx, id("a/on"), store.Publish)

@@ -185,7 +185,7 @@ func TestBudgetsBesidesTheLimits(t *testing.T) {
 	if !begin("2", Dollar, ofRepository) || !begin("2mole", Dollar, ofRepository) {
 		t.Error("the budget of a repository holds up another one")
 	}
-	if err := s.Spend(ctx, jobs["1mole"].Lease, "m", 3*Dollar/2, start); err != nil {
+	if err := s.Spend(ctx, jobs["1mole"].Lease, Used{Model: "m"}, 3*Dollar/2, start); err != nil {
 		t.Fatal(err)
 	}
 	request := func(job string, limits Limits) Verdict {
@@ -262,7 +262,7 @@ func TestTwoWorkersNeverHaveTheSamePullRequest(t *testing.T) {
 func TestWorkerThatDisappears(t *testing.T) {
 	s, _ := filled(t, 1)
 	old := claim(t, s, start)
-	if err := s.Paid(ctx, old.Lease, "", "x", 0, Place{0, 1}, []byte("paid"), start); err != nil {
+	if err := s.Paid(ctx, old.Lease, "", Used{Model: "x"}, 0, Place{0, 1}, []byte("paid"), start); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Alive(ctx, old.Lease, start.Add(50*time.Second), time.Minute); err != nil {
@@ -282,7 +282,7 @@ func TestWorkerThatDisappears(t *testing.T) {
 	// The old worker was only slow, and must not disturb the new one.
 	for name, err := range map[string]error{
 		"alive": s.Alive(ctx, old.Lease, now, time.Hour), "finish": s.Finish(ctx, old.Lease, "done", ""),
-		"postpone": s.Postpone(ctx, old.Lease, now, ""), "answer": s.Paid(ctx, old.Lease, "", "x", 0, Place{0, 1}, []byte("x"), start),
+		"postpone": s.Postpone(ctx, old.Lease, now, ""), "answer": s.Paid(ctx, old.Lease, "", Used{Model: "x"}, 0, Place{0, 1}, []byte("x"), start),
 	} {
 		if !errors.Is(err, ErrLeaseLost) {
 			t.Error(name, err)
@@ -295,7 +295,7 @@ func TestWorkerThatDisappears(t *testing.T) {
 		t.Error("request", err)
 	}
 	// But what it has cost is paid.
-	if err := s.Spend(ctx, old.Lease, "m", Dollar, now); err != nil {
+	if err := s.Spend(ctx, old.Lease, Used{Model: "m"}, Dollar, now); err != nil {
 		t.Error(err)
 	}
 	if cost := must[Money](t)(s.Cost(ctx, job.Job)); cost != Dollar {
@@ -397,7 +397,7 @@ func TestBeginReservesTheEstimate(t *testing.T) {
 		t.Error(verdict)
 	}
 	// What is spent does not count twice, once as the estimate and once as the cost.
-	if err := s.Spend(ctx, first.Lease, "m", 3*Dollar, start); err != nil {
+	if err := s.Spend(ctx, first.Lease, Used{Model: "m"}, 3*Dollar, start); err != nil {
 		t.Fatal(err)
 	}
 	third := claim(t, s, start)
@@ -432,7 +432,7 @@ func TestHardLimits(t *testing.T) {
 	if verdict := must[Verdict](t)(s.Begin(ctx, job.Lease, 5*Dollar, hard, start)); !verdict.Start {
 		t.Fatal(verdict)
 	}
-	if err := s.Paid(ctx, job.Lease, "", "m", 5*Dollar+Dollar/2, Place{}, []byte("x"), start); err != nil {
+	if err := s.Paid(ctx, job.Lease, "", Used{Model: "m"}, 5*Dollar+Dollar/2, Place{}, []byte("x"), start); err != nil {
 		t.Fatal(err)
 	}
 	// A review that has begun goes on, until a request could exceed the limit.
@@ -469,7 +469,7 @@ func TestWorkersCannotExceedAHardLimitTogether(t *testing.T) {
 					return
 				}
 				if verdict.Start {
-					if err := s.Spend(ctx, job.Lease, "m", most, start); err != nil {
+					if err := s.Spend(ctx, job.Lease, Used{Model: "m"}, most, start); err != nil {
 						t.Error(err)
 					}
 				}
@@ -503,7 +503,7 @@ func TestRequestOfAWorkerThatDisappearedStillCounts(t *testing.T) {
 	if request(other, Dollar/10, now) || request(again, Dollar/10, now) {
 		t.Error("the answer for the earlier worker can still come and cost money")
 	}
-	if err := s.Spend(ctx, gone.Lease, "m", Dollar/2, now); err != nil {
+	if err := s.Spend(ctx, gone.Lease, Used{Model: "m"}, Dollar/2, now); err != nil {
 		t.Fatal(err)
 	}
 	if !request(again, Dollar/2, now) || request(other, 1, now) {
@@ -525,7 +525,7 @@ func TestReviewsThatHaveBegunDoNotHoldUpEachOther(t *testing.T) {
 		}
 	}
 	for i, cost := range []Money{Dollar / 2, 0} {
-		if err := s.Paid(ctx, jobs[i].Lease, "", "m", cost, Place{}, []byte("x"), start); err != nil {
+		if err := s.Paid(ctx, jobs[i].Lease, "", Used{Model: "m"}, cost, Place{}, []byte("x"), start); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -643,7 +643,7 @@ func TestWindowsFitToTheSpending(t *testing.T) {
 	for range 300 {
 		now = now.Add(time.Duration(rand.IntN(5*3600)) * time.Second)
 		one := entry{now, Money(rand.IntN(1000))}
-		if err := s.Spend(ctx, job.Lease, "m", one.cost, now); err != nil {
+		if err := s.Spend(ctx, job.Lease, Used{Model: "m"}, one.cost, now); err != nil {
 			t.Fatal(err)
 		}
 		all = append(all, one)
@@ -690,7 +690,7 @@ func TestMonth(t *testing.T) {
 	s, _ := filled(t, 1)
 	job := claim(t, s, start)
 	for _, at := range []time.Time{start.AddDate(0, -1, 0), start} {
-		if err := s.Spend(ctx, job.Lease, "m", Dollar, at); err != nil {
+		if err := s.Spend(ctx, job.Lease, Used{Model: "m"}, Dollar, at); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -702,7 +702,7 @@ func TestMonth(t *testing.T) {
 func TestWrongAmounts(t *testing.T) {
 	s, _ := filled(t, 1)
 	job := claim(t, s, start)
-	if s.Spend(ctx, job.Lease, "m", -1, start) == nil {
+	if s.Spend(ctx, job.Lease, Used{Model: "m"}, -1, start) == nil {
 		t.Error("negative cost")
 	}
 	if _, err := s.Begin(ctx, job.Lease, -1, plain, start); err == nil {
@@ -767,7 +767,7 @@ func TestOrderKeepsItsPayer(t *testing.T) {
 	s, _ := filled(t)
 	ordered := add(t, s, Order{Repository: 1, Number: 1, Head: "x", Requested: true, Payer: "mole", Ready: start})
 	job := claim(t, s, start)
-	if err := s.Spend(ctx, job.Lease, "m", Dollar, start); err != nil {
+	if err := s.Spend(ctx, job.Lease, Used{Model: "m"}, Dollar, start); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Postpone(ctx, job.Lease, start, "later"); err != nil {
@@ -829,7 +829,7 @@ func TestSkippedOrderReplacesNothingThatHasBegun(t *testing.T) {
 		s, _ := filled(t, 1)
 		job := claim(t, s, start)
 		if paid {
-			if err := s.Paid(ctx, job.Lease, "", "x", 0, Place{0, 0}, []byte("x"), start); err != nil {
+			if err := s.Paid(ctx, job.Lease, "", Used{Model: "x"}, 0, Place{0, 0}, []byte("x"), start); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -955,7 +955,7 @@ func TestSizesAndTold(t *testing.T) {
 	if before, err := s.Before(ctx, job); before != nil || err != nil {
 		t.Error(before, err)
 	}
-	if err := s.Spend(ctx, job.Lease, "m", 7, start); err != nil {
+	if err := s.Spend(ctx, job.Lease, Used{Model: "m"}, 7, start); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.KeepReview(ctx, job.Lease, Review{Base: "b", Unread: []string{"x"}, Model: "m", Lines: 9, Data: []byte("{}"), Text: "T"}, false, start); err != nil {
@@ -996,7 +996,7 @@ func TestWaitingReviewsDoNotHoldUpEachOther(t *testing.T) {
 		t.Error("waits for one that waits for it:", verdict)
 	}
 	// With an answer, the rest stays reserved.
-	if err := s.Paid(ctx, job.Lease, "", "m", Dollar, Place{}, []byte("x"), start); err != nil {
+	if err := s.Paid(ctx, job.Lease, "", Used{Model: "m"}, Dollar, Place{}, []byte("x"), start); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Postpone(ctx, job.Lease, start.Add(time.Hour), "x"); err != nil {
@@ -1019,7 +1019,7 @@ func TestTakingOverABatch(t *testing.T) {
 		add(t, s, Order{Repository: id, Number: number + 1, Head: "x", Ready: start})
 		job := claim(t, s, start)
 		_ = must[Verdict](t)(s.Begin(ctx, job.Lease, 5*Dollar, wide, start))
-		if err := errors.Join(s.Keep(ctx, job.Lease, Kept{Model: "m", Batched: start}), s.Paid(ctx, job.Lease, "", "m", Dollar, Place{}, []byte("x"), start),
+		if err := errors.Join(s.Keep(ctx, job.Lease, Kept{Model: "m", Batched: start}), s.Paid(ctx, job.Lease, "", Used{Model: "m"}, Dollar, Place{}, []byte("x"), start),
 			s.Postpone(ctx, job.Lease, start.Add(time.Hour), "")); err != nil {
 			t.Fatal(err)
 		}
@@ -1057,11 +1057,11 @@ func TestBatchStaysWithItsPayer(t *testing.T) {
 	if going := must[bool](t)(s.Hurry(ctx, job.Job, Order{Comment: 0, Payer: "two", Way: "api", Force: false}, nil, start)); !going {
 		t.Fatal("not taken over")
 	}
-	if err := s.Settle(ctx, Batch{ID: "b", Job: job.Job, Model: "m"}, 5, start); err != nil {
+	if err := s.Settle(ctx, Batch{ID: "b", Job: job.Job, Model: "m"}, Used{Model: "m"}, 5, start); err != nil {
 		t.Fatal(err)
 	}
 	job = claim(t, s, start)
-	if err := s.Spend(ctx, job.Lease, "m", 3, start); err != nil || job.Way != "api" {
+	if err := s.Spend(ctx, job.Lease, Used{Model: "m"}, 3, start); err != nil || job.Way != "api" {
 		t.Fatal(job.Way, err)
 	}
 	limits := plain

@@ -164,7 +164,11 @@ func (p *Payer) paid(ctx context.Context, at store.Place, question, batch string
 	if err != nil {
 		return nil, err
 	}
-	return answer, p.Store.Paid(context.WithoutCancel(ctx), p.Lease, batch, p.Model, cost, at, data, p.Now())
+	return answer, p.Store.Paid(context.WithoutCancel(ctx), p.Lease, batch, usedBy(p.Model, message.Usage), cost, at, data, p.Now())
+}
+
+func usedBy(name string, usage model.Usage) store.Used {
+	return store.Used{Model: name, Input: usage.Input + usage.Write + usage.Read, Output: usage.Output}
 }
 
 func (p *Payer) send(ctx context.Context, at store.Place, question string, request *Request) (*Answer, error) {
@@ -177,14 +181,15 @@ func (p *Payer) send(ctx context.Context, at store.Place, question string, reque
 	if failed == nil {
 		return p.paid(ctx, at, question, "", message)
 	}
-	cost := money.Money(0)
+	cost, used := money.Money(0), store.Used{Model: p.Model}
 	if message != nil {
+		used = usedBy(p.Model, message.Usage)
 		var err error
 		if cost, err = model.Cost(p.Model, message.Usage, false); err != nil {
 			return nil, err
 		}
 	}
-	if err := p.Store.Spend(context.WithoutCancel(ctx), p.Lease, p.Model, cost, p.Now()); err != nil {
+	if err := p.Store.Spend(context.WithoutCancel(ctx), p.Lease, used, cost, p.Now()); err != nil {
 		return nil, err
 	}
 	return nil, p.problem(ctx, failed)
@@ -206,7 +211,7 @@ func (p *Payer) order(ctx context.Context, at store.Place, question string, requ
 			// The batch can exist, and nobody knows its ID. So it counts with the most that it can cost.
 			cost = request.MostInBatch
 		}
-		if err := p.Store.Spend(always, p.Lease, p.Model, cost, p.Now()); err != nil {
+		if err := p.Store.Spend(always, p.Lease, store.Used{Model: p.Model}, cost, p.Now()); err != nil {
 			return err
 		}
 		return p.problem(ctx, failed)
@@ -248,7 +253,7 @@ func (p *Payer) fetch(ctx context.Context, at store.Place, known kept) (*Answer,
 		return p.paid(ctx, at, known.Question, known.Batch, result.Message)
 	}
 	// The API takes no money for an error, and for what the model has not begun with.
-	if err := p.Store.Paid(ctx, p.Lease, known.Batch, p.Model, 0, at, []byte("{}"), p.Now()); err != nil {
+	if err := p.Store.Paid(ctx, p.Lease, known.Batch, store.Used{Model: p.Model}, 0, at, []byte("{}"), p.Now()); err != nil {
 		return nil, err
 	}
 	if result.Failed != "" {
@@ -309,11 +314,12 @@ func settle(ctx context.Context, from *store.Store, api Claude, batch store.Batc
 	if err != nil && !isGone(err) {
 		return err
 	}
-	var cost money.Money
+	cost, used := money.Money(0), store.Used{Model: batch.Model}
 	if result.Message != nil {
+		used = usedBy(batch.Model, result.Message.Usage)
 		if cost, err = model.Cost(batch.Model, result.Message.Usage, true); err != nil {
 			return err
 		}
 	}
-	return from.Settle(ctx, batch, cost, now)
+	return from.Settle(ctx, batch, used, cost, now)
 }

@@ -43,7 +43,7 @@ func (r *review) whole(ctx context.Context) error {
 		return err
 	}
 	r.batches = state.Batch
-	limits, err := Limits(w.Settings.Limits)
+	limits, err := store.LimitsOf(w.Settings.Limits)
 	if err != nil {
 		return err
 	}

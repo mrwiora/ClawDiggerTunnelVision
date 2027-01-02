@@ -26,6 +26,7 @@ func (d *Desk) API() http.Handler {
 		found, err := d.describe(r, token)
 		reply(w, found, err)
 	}))
+	d.reads(mux)
 	mux.HandleFunc("POST /v1/actions", d.withToken(d.postAction))
 	mux.HandleFunc("GET /v1/actions/{id}", d.withToken(func(w http.ResponseWriter, r *http.Request, token store.Token) {
 		action, err := d.store.Action(r.Context(), r.PathValue("id"), token.ID)
@@ -143,6 +144,7 @@ type wish struct {
 // never gets the secret of a token that exists already.
 func (d *Desk) Web() http.Handler {
 	mux := http.NewServeMux()
+	d.pages(mux)
 	mux.HandleFunc("POST /v1/sign-in", d.signIn)
 	mux.HandleFunc("POST /v1/orders", d.postOrder)
 	mux.HandleFunc("POST /v1/tokens", d.postToken)
@@ -243,14 +245,8 @@ func (d *Desk) listTokens(w http.ResponseWriter, r *http.Request) {
 	if !read(w, r, &given) {
 		return
 	}
-	all, err := d.tokens.Of(r.Context(), rights.Creator(given.Person))
-	shown := make([]*shownToken, 0, len(all))
-	for _, token := range all {
-		one, failed := d.describe(r, token)
-		err = errors.Join(err, failed)
-		shown = append(shown, one)
-	}
-	reply(w, map[string]any{"tokens": shown}, err)
+	shown, err := d.tokensOf(r.Context(), rights.Creator(given.Person))
+	reply(w, shown, err)
 }
 
 // rights that a person has chosen on the form.

@@ -274,7 +274,7 @@ func TestBudgetThatIsUsedUp(t *testing.T) {
 	if err != nil || job == nil || job.Payer == "" {
 		t.Fatal(job, err)
 	}
-	if err := w.store.Spend(t.Context(), job.Lease, "m", store.Dollar, w.now); err != nil {
+	if err := w.store.Spend(t.Context(), job.Lease, store.Used{Model: "m"}, store.Dollar, w.now); err != nil {
 		t.Fatal(err)
 	}
 	w.pull.Head = "def"
@@ -388,7 +388,7 @@ func (w *world) begun(payer string) *store.Job {
 	if _, err := w.store.Begin(ctx, job.Lease, 5*store.Dollar, store.Limits{FiveHours: wide, Week: wide, Month: wide, MonthStartsOn: 1}, w.now); err != nil {
 		w.Fatal(err)
 	}
-	if err := errors.Join(w.store.Paid(ctx, job.Lease, "", "m", store.Dollar, store.Place{}, []byte("x"), w.now),
+	if err := errors.Join(w.store.Paid(ctx, job.Lease, "", store.Used{Model: "m"}, store.Dollar, store.Place{}, []byte("x"), w.now),
 		w.store.Postpone(ctx, job.Lease, w.now.Add(time.Hour), store.LimitMark+"x")); err != nil {
 		w.Fatal(err)
 	}

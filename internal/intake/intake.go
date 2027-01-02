@@ -16,6 +16,7 @@ import (
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/approval"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/config"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/github"
+	"github.com/the78mole/ClawDiggerTunnelVision/internal/life"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/order"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/platform"
 	"github.com/the78mole/ClawDiggerTunnelVision/internal/rights"
@@ -160,14 +161,11 @@ func (i *Intake) Poll(ctx context.Context) {
 		}
 	}
 	if ctx.Err() == nil {
-		if err := i.store.Sign(ctx, Sign, i.now()); err != nil {
+		if err := i.store.Sign(ctx, life.Poll, i.now()); err != nil {
 			slog.Error("no sign of life", "error", err)
 		}
 	}
 }
-
-// Sign is the name of the sign of life after every regular look.
-const Sign = "poll"
 
 // Wake looks at once at the repositories that a webhook has named.
 //

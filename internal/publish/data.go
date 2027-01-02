@@ -84,12 +84,14 @@ type Review struct {
 	Usage        Usage       `json:"usage"`
 	Findings     []Finding   `json:"findings"`
 	Fixed        []Fixed     `json:"fixed"`
+	Dropped      []Fixed     `json:"dropped"` // by the counter-check, or because there were too many
 	Reports      []Report    `json:"reports"`
 	Requirements []string    `json:"requirements"`
 	Criteria     []Criterion `json:"criteria"`
 	// Only for whole repositories.
 	Parts   struct{ Done, Total int } `json:"parts"`
 	LeftOut []string                  `json:"left_out"`
+	Ended   string                    `json:"ended"` // why not all parts were reviewed
 }
 
 // Criterion of the OpenSSF.

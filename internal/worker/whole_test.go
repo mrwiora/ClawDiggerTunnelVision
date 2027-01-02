@@ -193,7 +193,7 @@ func TestReasonsAgainstAPart(t *testing.T) {
 			w.answers = answers(4)
 			w.next()
 			if name == "wait" { // somebody else has used the limit
-				if err := w.Store.Spend(t.Context(), store.Lease{Job: 1}, "m", 500_000, w.now); err != nil {
+				if err := w.Store.Spend(t.Context(), store.Lease{Job: 1}, store.Used{Model: "m"}, 500_000, w.now); err != nil {
 					t.Fatal(err)
 				}
 			}

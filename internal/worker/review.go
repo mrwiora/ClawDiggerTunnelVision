@@ -232,7 +232,7 @@ func (r *review) decide() error {
 		}
 	}
 	r.settings.Model = r.kept.Model
-	limits, err := Limits(w.Settings.Limits)
+	limits, err := store.LimitsOf(w.Settings.Limits)
 	r.payer = &engine.Payer{
 		Store: w.Store, Claude: w.Claude, Lease: job.Lease, Limits: limits, Model: r.kept.Model, Now: w.Now, Batch: r.batched(),
 		Hurry: job.Requested || r.batched() && w.Now().Sub(r.kept.Batched) > batchPatience,
@@ -252,25 +252,6 @@ func newMarker() string {
 func describedBy(job *store.Job) string { return job.Title + "\n\n" + job.Body }
 
 func (r *review) batched() bool { return !r.kept.Batched.IsZero() }
-
-// Limits of the settings, as the database needs them.
-func Limits(from config.Limits) (store.Limits, error) {
-	to := store.Limits{FiveHours: store.Limit{Amount: from.FiveHours}, Week: store.Limit{Amount: from.Week},
-		Month: store.Limit{Amount: from.Month}, MonthStartsOn: from.MonthStartsOn}
-	for _, name := range from.Hard {
-		switch name {
-		case "five_hours":
-			to.FiveHours.Hard = true
-		case "week":
-			to.Week.Hard = true
-		case "month":
-			to.Month.Hard = true
-		default: // a limit that was meant to be hard must never become a soft one
-			return store.Limits{}, fmt.Errorf("unknown hard limit %q", name)
-		}
-	}
-	return to, nil
-}
 
 // task says to the engine what to review.
 func (r *review) task(ctx context.Context, repository *mirror.Repository) (engine.Job, error) {
