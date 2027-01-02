@@ -25,32 +25,28 @@ import (
 
 const maxQuestion = 4 << 10
 
-// Advise is for drafts of security advisories. GitHub does not document the name of this right for tokens, but tells
-// it once somebody has given it to the app.
-const Advise = "advise"
-
 // What tokens may do, by their purpose. A token never gets more, even if the app has more rights.
 var purposes = map[string]github.Permissions{
-	"read": {"contents": "read", "metadata": "read", "pull_requests": "read"},
+	github.Reading: {"contents": "read", "metadata": "read", "pull_requests": "read"},
 	// Only for the few requests that write comments.
-	"comment": {"metadata": "read", "pull_requests": "write"},
+	github.Commenting: {"metadata": "read", "pull_requests": "write"},
 	// GitHub closes conversations only for those who may write code. Also to propose the settings file of a repository.
-	"close": {"contents": "write", "metadata": "read", "pull_requests": "write"},
-	"issue": {"issues": "write", "metadata": "read"},
+	github.Closing:       {"contents": "write", "metadata": "read", "pull_requests": "write"},
+	github.WritingIssues: {"issues": "write", "metadata": "read"},
 	// For a reaction in a pull request, if "comment" is not enough. GitHub only documents "issues" for it, but refuses
 	// that alone there.
-	"react":         {"issues": "write", "metadata": "read", "pull_requests": "write"},
-	"check":         {"checks": "write", "metadata": "read"},
-	"read-checks":   {"checks": "read", "metadata": "read"},
-	"read-statuses": {"metadata": "read", "statuses": "read"},
+	github.Reacting:        {"issues": "write", "metadata": "read", "pull_requests": "write"},
+	github.Checking:        {"checks": "write", "metadata": "read"},
+	github.ReadingChecks:   {"checks": "read", "metadata": "read"},
+	github.ReadingStatuses: {"metadata": "read", "statuses": "read"},
 }
 
-// Rights that the app needs for all purposes. Only with closes, it may also close conversations. Advise is not part of
-// them, as GitHub does not document the name of its right.
+// Rights that the app needs for all purposes. Only with closes, it may also close conversations. github.Advising is not part
+// of them: GitHub does not document the name of its right, but tells it once somebody has given it to the app.
 func Rights(closes bool) github.Permissions {
 	all := github.Permissions{}
 	for purpose, rights := range purposes {
-		if purpose == "close" && !closes {
+		if purpose == github.Closing && !closes {
 			continue
 		}
 		for right, level := range rights {
@@ -63,7 +59,7 @@ func Rights(closes bool) github.Permissions {
 }
 
 // What is still possible while the service finishes its work in a repository that was deactivated.
-var whileEnding = map[string]bool{"read": true, "check": true}
+var whileEnding = map[string]bool{github.Reading: true, github.Checking: true}
 
 // Repositories knows where the service is active.
 type Repositories interface {
@@ -103,7 +99,7 @@ func (b *broker) token(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rights, known := purposes[question.Purpose]
-	if !known && question.Purpose != Advise {
+	if !known && question.Purpose != github.Advising {
 		refuse(w, http.StatusBadRequest, "unknown purpose")
 		return
 	}
@@ -113,7 +109,7 @@ func (b *broker) token(w http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusForbidden, "the repository is not active")
 		return
 	}
-	if question.Purpose == Advise {
+	if question.Purpose == github.Advising {
 		var err error
 		if rights, err = b.advising(r.Context(), question.Repository); err != nil {
 			answer(w, nil, err)

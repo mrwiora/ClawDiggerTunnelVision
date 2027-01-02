@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import json
+import re
 import socketserver
 import threading
 from collections.abc import Iterator
@@ -141,12 +142,14 @@ def test_checkers_have_no_network_and_no_keys() -> None:
 
 
 def test_purposes_are_those_of_the_broker() -> None:
-    text = (ROOT / "internal" / "broker" / "broker.go").read_text(encoding="utf-8")
-    table = text[text.index("var purposes"):text.index("// What is still possible")]
+    client = (ROOT / "internal" / "github" / "client.go").read_text(encoding="utf-8")
+    purposes = dict(re.findall(r'^\t(\w+)\s+= "([a-z-]+)"', client[client.index("What a token is for"):client.index("// REST does not know")], re.MULTILINE))
     names = {value for name, value in vars(github).items() if name.isupper() and isinstance(value, str)
-             and name.split("_")[0] in ("READING", "COMMENTING", "CLOSING", "WRITING", "REACTING", "CHECKING")}
-    assert names == set(RIGHTS)
-    assert all(f'"{name}":' in table for name in names)
+             and name.split("_")[0] in ("READING", "COMMENTING", "CLOSING", "WRITING", "REACTING", "CHECKING", "ADVISING")}
+    assert names == set(purposes.values()) == {*RIGHTS, "advise"}
+    broker = (ROOT / "internal" / "broker" / "broker.go").read_text(encoding="utf-8")
+    table = broker[broker.index("var purposes"):broker.index("// What is still possible")]
+    assert all(f"github.{name}:" in table for name, value in purposes.items() if value != "advise")
 
 
 @pytest.mark.parametrize("missing", ["app_id", "private_key_file"])

@@ -104,18 +104,18 @@ func check(t *testing.T, key *rsa.PrivateKey, proof string) {
 	}
 }
 
-var reading = Permissions{"contents": "read", "metadata": "read"}
+var readingCode = Permissions{"contents": "read", "metadata": "read"}
 
 func TestTokenForOneRepositoryIsKept(t *testing.T) {
 	s := start(t)
-	first, isNew, err := s.app.Token(context.Background(), "a/b", reading)
+	first, isNew, err := s.app.Token(context.Background(), "a/b", readingCode)
 	if err != nil || !isNew || first.Secret != "t1" {
 		t.Fatal(first.Secret, isNew, err)
 	}
 	if s.bodies[0] != `{"permissions":{"contents":"read","metadata":"read"},"repositories":["b"]}` {
 		t.Error(s.bodies[0])
 	}
-	if same, isNew, _ := s.app.Token(context.Background(), "A/B", reading); isNew || same.Secret != "t1" {
+	if same, isNew, _ := s.app.Token(context.Background(), "A/B", readingCode); isNew || same.Secret != "t1" {
 		t.Error("the token is not used again")
 	}
 	s.rights = `{"metadata": "read"}`
@@ -124,7 +124,7 @@ func TestTokenForOneRepositoryIsKept(t *testing.T) {
 	}
 	s.rights = `{"contents": "read"}`
 	s.app.tokens["a/b "+`{"contents":"read","metadata":"read"}`] = Token{"old", time.Now().Add(4 * time.Minute)}
-	if late, isNew, err := s.app.Token(context.Background(), "a/b", reading); err != nil || !isNew || late.Secret == "old" {
+	if late, isNew, err := s.app.Token(context.Background(), "a/b", readingCode); err != nil || !isNew || late.Secret == "old" {
 		t.Error("a token that soon ends is used", err)
 	}
 	if strings.Contains(fmt.Sprintf("%v %s", first, first), "t1") {
@@ -150,7 +150,7 @@ func TestAnswersThatDoNotFit(t *testing.T) {
 			}
 			return false
 		}
-		if token, _, err := s.app.Token(context.Background(), "a/b", reading); err == nil {
+		if token, _, err := s.app.Token(context.Background(), "a/b", readingCode); err == nil {
 			t.Errorf("%s: %q is accepted", name, token.Secret)
 		}
 	}
@@ -180,7 +180,7 @@ func TestErrors(t *testing.T) {
 			fmt.Fprint(w, one.text)
 			return true
 		}
-		_, _, err := s.app.Token(context.Background(), "a/b", reading)
+		_, _, err := s.app.Token(context.Background(), "a/b", readingCode)
 		of := (*Error)(nil)
 		if !errors.As(err, &of) || of.Status != one.want {
 			t.Errorf("%d: %v", one.status, err)
@@ -191,11 +191,11 @@ func TestErrors(t *testing.T) {
 	}
 	s := start(t)
 	s.Close()
-	_, _, err := s.app.Token(context.Background(), "a/b", reading)
+	_, _, err := s.app.Token(context.Background(), "a/b", readingCode)
 	if of := (*Error)(nil); !errors.As(err, &of) || of.Status != 0 {
 		t.Error(err)
 	}
-	if _, _, err := s.app.Token(context.Background(), "a/../b", reading); err == nil {
+	if _, _, err := s.app.Token(context.Background(), "a/../b", readingCode); err == nil {
 		t.Error("a wrong name is accepted")
 	}
 }
