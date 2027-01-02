@@ -631,12 +631,15 @@ func TestEverythingThatNeedsAPerson(t *testing.T) {
 //
 // @relation(REV-950, scope=function)
 func TestRepositoryThatNobodyReaches(t *testing.T) {
-	w := begin(t, "web: {open_to_everyone: true}\n", "a/typo")
+	w := begin(t, "", "a/typo")
+	w.signIn()
 	w.has(w.get("/"), "The GitHub App is not installed in", `href="/repositories/a/typo"`)
 	w.has(w.get("/repositories"), "a/typo")
-	w.has(w.get("/repositories/a/typo"), "a/typo")
-	if got := w.send("POST", "/repositories/a/typo", "action=pause", nil); got.status >= 500 {
-		t.Error(got)
+	page := w.get("/repositories/a/typo")
+	w.has(page, "a/typo")
+	w.hasNot(page, `value="pause"`, `value="deep"`) // nothing of that would work
+	if page := w.get("/tokens"); strings.Contains(page, "a/typo") {
+		t.Error("a token cannot belong to it")
 	}
 }
 

@@ -7,7 +7,7 @@
 {{- ""}}<td>{{if .Publishes}}{{$.T "Writes into pull requests"}}{{else}}{{$.T "Results only on this page"}}{{end}}</td>
 {{- ""}}<td class="right" data-label="{{$.Plain "Reviews"}}:">{{$.Number .Reviews}}</td><td class="right" data-label="{{$.Plain "Pull requests"}}:">{{$.Number .Pulls}}</td>
 {{- ""}}<td class="right" data-label="{{$.Plain "Cost, last {} days" $.CostDays}}:">{{$.Money .Recent}}</td><td class="right" data-label="{{$.Plain "Cost in total"}}:">{{$.Money .Cost}}</td>
-{{- ""}}<td><div class="row"><form class="switch" method="post" action="{{address .Name}}">{{template "pause" $.With .}}</form>{{template "details" $.With .}}</div></td></tr>{{end}}</tbody></table></div>{{else}}<p class="quiet">{{.T "None."}}</p>{{end}}</section>
+{{- ""}}<td><div class="row">{{if not .IsUnknown}}<form class="switch" method="post" action="{{address .Name}}">{{template "pause" $.With .}}</form>{{end}}{{template "details" $.With .}}</div></td></tr>{{end}}</tbody></table></div>{{else}}<p class="quiet">{{.T "None."}}</p>{{end}}</section>
 {{- if $r.Offered}}<section aria-labelledby="offered"><h2 id="offered">{{.T "Offered"}}</h2><p class="quiet">{{.T "The GitHub App is installed here. Nothing is reviewed, written or paid until you activate one."}}</p><ul class="lines">
 {{- range $r.Offered}}<li>{{mark "offered"}}<div><h3>{{.Name}}</h3><p class="quiet">{{$.T "Not activated"}}{{if or .Reviews .Cost}}. {{$.T "Reviews"}}: {{$.Number .Reviews}}, {{$.T "Cost in total"}}: {{$.Money .Cost}}{{end}}</p></div>
 {{- ""}}<div class="row">{{template "activate" $.With .}}{{template "details" $.With .}}</div></li>{{end}}</ul></section>{{end}}{{end}}
@@ -23,10 +23,10 @@
 {{- if not .X.IsOlder}}{{if $r.IsActive}}<p class="row">{{template "state" .With $r}}{{if $r.Publishes}}<span class="quiet">{{.T "Writes into pull requests"}}</span>{{end}}</p>
 {{- if or $r.Paused (not $r.Publishes)}}<p class="quiet measure">{{if $r.Paused}}{{.T "Nothing new is reviewed here."}} {{if $r.Publishes}}{{.T "New pull requests and commands get a comment that says so."}} {{end}}
 {{- .T "When the pause ends, the reviews that were left out in open pull requests start by themselves."}}{{end}}{{if not $r.Publishes}} {{.T "Results only stand on this page, nothing is written on GitHub."}}{{end}}</p>{{end}}
-{{- ""}}<div class="row"><form class="switch" method="post" action="{{address $r.Name}}">{{template "pause" .With $r}}{{if not $r.IsFixed}}<button name="action" value="deactivate">{{.T "Deactivate"}}</button>{{end}}</form>{{template "on-github" .}}</div>
+{{- ""}}<div class="row">{{if not $r.IsUnknown}}<form class="switch" method="post" action="{{address $r.Name}}">{{template "pause" .With $r}}{{if not $r.IsFixed}}<button name="action" value="deactivate">{{.T "Deactivate"}}</button>{{end}}</form>{{end}}{{template "on-github" .}}</div>
 {{- else}}<p>{{template "state" .With $r}}</p><p class="quiet measure">{{.T "The service does nothing here. Once you activate the repository, it reviews new pull requests within your limits, obeys commands and writes both into the pull requests. If {} is missing, it opens a pull request for it. Pull requests that are open already are only reviewed after a command." .File}}</p>
 {{- ""}}<div class="row">{{template "activate" .With $r}}{{template "on-github" .}}</div>{{end}}{{end}}</div>
-{{- if not .X.IsOlder}}<div class="panel">{{if $r.IsActive}}<section aria-labelledby="whole"><h2 id="whole">{{.T "Whole repository"}}</h2>{{template "whole" .}}</section><div class="stack wide-gap">{{template "figures" .}}
+{{- if not .X.IsOlder}}<div class="panel">{{if and $r.IsActive (not $r.IsUnknown)}}<section aria-labelledby="whole"><h2 id="whole">{{.T "Whole repository"}}</h2>{{template "whole" .}}</section><div class="stack wide-gap">{{template "figures" .}}
 {{- ""}}<section aria-labelledby="setup"><h2 id="setup">{{.T "Settings of the repository"}}</h2>{{template "setup" .}}</section></div>{{else}}{{template "figures" .}}{{end}}</div>
 {{- ""}}<section aria-labelledby="commands"><h2 id="commands">{{.T "Commands"}}</h2>{{template "commands" .}}</section>{{end}}
 {{- ""}}<section aria-labelledby="reviews"><h2 id="reviews">{{if .X.IsOlder}}{{.T "Older reviews"}}{{else}}{{.T "Reviews"}}{{end}}</h2>{{template "reviews" .With .X.Page.Reviews}}</section>{{end}}

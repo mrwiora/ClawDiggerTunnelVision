@@ -150,6 +150,7 @@ type Repository struct {
 	IsActive   bool       `json:"is_active"`
 	IsFixed    bool       `json:"is_fixed"`   // by the settings of the service
 	IsMissing  bool       `json:"is_missing"` // the GitHub App is not installed there
+	IsUnknown  bool       `json:"is_unknown"` // the service has never reached it, so there is nothing to pause or to review
 	Publishes  bool       `json:"publishes"`
 	Paused     *time.Time `json:"paused"`
 	HasUnknown bool       `json:"has_unknown"`
